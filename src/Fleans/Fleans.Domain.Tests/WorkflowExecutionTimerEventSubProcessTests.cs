@@ -259,6 +259,79 @@ public class WorkflowExecutionTimerEventSubProcessTests
     }
 
     [TestMethod]
+    public void HandleTimerFired_NonInterruptingBoundedCycle_InSubProcess_CountsPerSubProcessInstance()
+    {
+        var innerStart = new StartEvent("innerStart");
+        var innerTask = new TaskActivity("innerTask");
+        var innerEnd = new EndEvent("innerEnd");
+        var innerEsp = BuildTimerEventSubProcess(
+            "innerEvtSub", "R2/PT1H", "innerTimerStart", TimerType.Cycle, isInterrupting: false);
+        var sub1 = new SubProcess("sub1")
+        {
+            Activities = [innerStart, innerTask, innerEnd, innerEsp],
+            SequenceFlows =
+            [
+                new SequenceFlow("inner_sf1", innerStart, innerTask),
+                new SequenceFlow("inner_sf2", innerTask, innerEnd),
+            ],
+        };
+        var start = new StartEvent("start1");
+        var end = new EndEvent("end1");
+
+        var (execution, state) = CreateStarted(
+            [start, sub1, end],
+            [new("seq1", start, sub1), new("seq2", sub1, end)]);
+
+        var startEntry = state.Entries.First();
+        execution.MarkExecuting(startEntry.ActivityInstanceId);
+        execution.MarkCompleted(startEntry.ActivityInstanceId, new ExpandoObject());
+        execution.ResolveTransitions(
+        [
+            new CompletedActivityTransitions(startEntry.ActivityInstanceId, "start1",
+                [new ActivityTransition(sub1)])
+        ]);
+        var subEntry = state.GetActiveActivities().First(e => e.ActivityId == "sub1");
+        execution.MarkExecuting(subEntry.ActivityInstanceId);
+        execution.ProcessCommands(
+            [new OpenSubProcessCommand(sub1, subEntry.VariablesId)],
+            subEntry.ActivityInstanceId);
+
+        var first = execution.HandleTimerFired("innerTimerStart", subEntry.ActivityInstanceId);
+        Assert.IsTrue(first.OfType<RegisterTimerEffect>().Any(r =>
+            r.TimerActivityId == "innerTimerStart" && r.HostActivityInstanceId == subEntry.ActivityInstanceId));
+        Assert.AreEqual(1, state.GetTimerCycleState(subEntry.ActivityInstanceId, "innerTimerStart")!
+            .ParseCycle().RepeatCount, "the count is keyed by the sub-process instance");
+        Assert.IsNull(state.GetTimerCycleState(state.Id, "innerTimerStart"));
+
+        var second = execution.HandleTimerFired("innerTimerStart", subEntry.ActivityInstanceId);
+        Assert.IsFalse(second.OfType<RegisterTimerEffect>().Any(),
+            "R2: the second fire is the last, nothing is re-armed");
+    }
+
+    [TestMethod]
+    public void HandleTimerFired_NonInterruptingInfiniteCycle_KeepsReArmingWithoutTracking()
+    {
+        var start = new StartEvent("start1");
+        var task = new TaskActivity("task1");
+        var end = new EndEvent("end1");
+        var esp = BuildTimerEventSubProcess(
+            "evtSub1", "R/PT1H", "timerStart1", TimerType.Cycle, isInterrupting: false);
+
+        var (execution, state) = CreateStarted(
+            [start, task, end, esp],
+            [new("seq1", start, task), new("seq2", task, end)]);
+        execution.ClearUncommittedEvents();
+
+        for (var i = 0; i < 3; i++)
+            Assert.IsTrue(execution.HandleTimerFired("timerStart1", state.Id).OfType<RegisterTimerEffect>().Any(),
+                "R/: every fire re-arms");
+
+        Assert.IsNull(state.GetTimerCycleState(state.Id, "timerStart1"));
+        Assert.IsFalse(execution.GetUncommittedEvents().OfType<TimerCycleUpdated>().Any(),
+            "an infinite cycle journals no count");
+    }
+
+    [TestMethod]
     public void CancelInstance_ClearsEventSubCycleTracking_WhenTheScopeCloses()
     {
         var start = new StartEvent("start1");
@@ -271,11 +344,11 @@ public class WorkflowExecutionTimerEventSubProcessTests
             [start, task, end, esp],
             [new("seq1", start, task), new("seq2", task, end)]);
 
+        execution.MarkExecutionStarted();
         execution.HandleTimerFired("timerStart1", state.Id);
         Assert.AreEqual(2, state.GetTimerCycleState(state.Id, "timerStart1")!.ParseCycle().RepeatCount,
             "R3: two repetitions are left after the first fire");
 
-        execution.MarkExecutionStarted();
         var effects = execution.CancelInstance("stop");
 
         Assert.IsTrue(effects.OfType<UnregisterTimerEffect>().Any(u =>

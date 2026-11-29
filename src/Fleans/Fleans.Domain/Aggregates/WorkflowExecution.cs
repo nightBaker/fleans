@@ -3460,10 +3460,12 @@ public partial class WorkflowExecution
             && timerStart.TimerDefinition.Type == TimerType.Cycle)
         {
             var hostId = enclosingScopeContainerId ?? _state.Id;
-            var currentCycle = _state.GetTimerCycleState(hostId, timerStart.ActivityId)
-                ?? timerStart.TimerDefinition;
+            var tracked = _state.GetTimerCycleState(hostId, timerStart.ActivityId);
+            var currentCycle = tracked ?? timerStart.TimerDefinition;
             var nextCycle = currentCycle.DecrementCycle();
-            Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId, nextCycle));
+            // An infinite cycle (R/) and a single repetition change nothing worth journaling.
+            if (!ReferenceEquals(nextCycle, currentCycle) && (nextCycle is not null || tracked is not null))
+                Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId, nextCycle));
             if (nextCycle is not null)
             {
                 effects.Add(new RegisterTimerEffect(
@@ -3617,11 +3619,12 @@ public partial class WorkflowExecution
         var list = new List<IInfrastructureEffect>();
         foreach (var (_, timerStart) in scope.GetEventSubProcessTimers())
         {
-            if (timerStart.ActivityId == skipStartEventActivityId) continue;
-            list.Add(new UnregisterTimerEffect(_state.Id, hostId, timerStart.ActivityId));
-            // The scope closes: a cycle's remaining repetitions go with its listener (#1136).
+            // The scope closes: a cycle's remaining repetitions go with its listener, skipped or
+            // not (#1136).
             if (_state.GetTimerCycleState(hostId, timerStart.ActivityId) is not null)
                 Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId, null));
+            if (timerStart.ActivityId == skipStartEventActivityId) continue;
+            list.Add(new UnregisterTimerEffect(_state.Id, hostId, timerStart.ActivityId));
         }
         foreach (var (_, messageStart) in scope.GetEventSubProcessMessages())
         {
