@@ -20,7 +20,7 @@ public class WorkflowExecutionTimerEventSubProcessTests
 {
     private static EventSubProcess BuildTimerEventSubProcess(
         string id, string duration, string timerStartId,
-        TimerType timerType = TimerType.Duration)
+        TimerType timerType = TimerType.Duration, bool isInterrupting = true)
     {
         var timerStart = new TimerStartEvent(
             timerStartId, new TimerDefinition(timerType, duration));
@@ -34,7 +34,7 @@ public class WorkflowExecutionTimerEventSubProcessTests
                 new SequenceFlow($"{id}_sf1", timerStart, handler),
                 new SequenceFlow($"{id}_sf2", handler, end),
             ],
-            IsInterrupting = true,
+            IsInterrupting = isInterrupting,
         };
     }
 
@@ -227,6 +227,61 @@ public class WorkflowExecutionTimerEventSubProcessTests
         // Interrupting ESP does not re-register cycle timer (peer listeners unregistered)
         Assert.IsFalse(effects.Any(e => e is RegisterTimerEffect),
             "Interrupting cycle timer should not produce a re-registration effect");
+    }
+
+    [TestMethod]
+    public void HandleTimerFired_NonInterruptingBoundedCycle_StopsAfterItsRepetitions()
+    {
+        // #1136: the remaining repetitions are tracked in state, not re-read from the definition.
+        var start = new StartEvent("start1");
+        var task = new TaskActivity("task1");
+        var end = new EndEvent("end1");
+        var esp = BuildTimerEventSubProcess(
+            "evtSub1", "R2/PT1H", "timerStart1", TimerType.Cycle, isInterrupting: false);
+
+        var (execution, state) = CreateStarted(
+            [start, task, end, esp],
+            [new("seq1", start, task), new("seq2", task, end)]);
+
+        var first = execution.HandleTimerFired("timerStart1", state.Id);
+        Assert.AreEqual(1, first.OfType<RegisterTimerEffect>().Count(r => r.TimerActivityId == "timerStart1"),
+            "R2: the first fire re-arms the one repetition left");
+        Assert.AreEqual(1, state.GetTimerCycleState(state.Id, "timerStart1")!.ParseCycle().RepeatCount,
+            "one repetition is left in state");
+
+        var second = execution.HandleTimerFired("timerStart1", state.Id);
+        Assert.IsFalse(second.OfType<RegisterTimerEffect>().Any(),
+            "R2: the second fire is the last, nothing is re-armed");
+        Assert.IsNull(state.GetTimerCycleState(state.Id, "timerStart1"),
+            "an exhausted cycle leaves no tracking behind");
+        Assert.AreEqual(2, state.Entries.Count(e => e.ActivityId == "evtSub1"),
+            "the handler ran once per fire");
+    }
+
+    [TestMethod]
+    public void CancelInstance_ClearsEventSubCycleTracking_WhenTheScopeCloses()
+    {
+        var start = new StartEvent("start1");
+        var task = new TaskActivity("task1");
+        var end = new EndEvent("end1");
+        var esp = BuildTimerEventSubProcess(
+            "evtSub1", "R3/PT1H", "timerStart1", TimerType.Cycle, isInterrupting: false);
+
+        var (execution, state) = CreateStarted(
+            [start, task, end, esp],
+            [new("seq1", start, task), new("seq2", task, end)]);
+
+        execution.HandleTimerFired("timerStart1", state.Id);
+        Assert.AreEqual(2, state.GetTimerCycleState(state.Id, "timerStart1")!.ParseCycle().RepeatCount,
+            "R3: two repetitions are left after the first fire");
+
+        execution.MarkExecutionStarted();
+        var effects = execution.CancelInstance("stop");
+
+        Assert.IsTrue(effects.OfType<UnregisterTimerEffect>().Any(u =>
+            u.TimerActivityId == "timerStart1" && u.HostActivityInstanceId == state.Id));
+        Assert.IsNull(state.GetTimerCycleState(state.Id, "timerStart1"),
+            "a closed scope leaves no cycle tracking behind");
     }
 
     [TestMethod]

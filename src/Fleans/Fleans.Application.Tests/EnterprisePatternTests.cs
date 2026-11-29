@@ -779,7 +779,6 @@ public class EnterprisePatternTests : WorkflowTestBase
     // ---------- Repeating timer on a non-interrupting event sub-process ----------
 
     [TestMethod]
-    [Ignore("Blocked by #1136")]
     public async Task NonInterruptingTimerEventSubProcess_WithABoundedCycle_StopsAfterItsRepetitions()
     {
         var start = new StartEvent("start");
