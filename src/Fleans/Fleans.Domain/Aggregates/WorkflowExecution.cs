@@ -1803,9 +1803,10 @@ public partial class WorkflowExecution
     /// <summary>
     /// At-least-once ticks (#1137): <see cref="Fleans.Domain.Events.TimerCycleUpdated"/> records each fire of a
     /// non-interrupting timer for its host. Returns null when the tick is due; otherwise the
-    /// effects of ignoring it — none for a spent timer, and for a cycle repetition that already
-    /// fired (a tick due no later than the recorded one) the re-arm of the next repetition, since
-    /// the callback grain re-arms only from the reply it may have lost.
+    /// effects of ignoring it — none for a spent timer or a tick older than the last fired one,
+    /// and for a repeat of the last fired repetition the re-arm of the next one, since the callback
+    /// grain re-arms only from the reply it may have lost. An older tick (a leftover reminder)
+    /// re-arms nothing: that would push back the repetition already scheduled.
     /// </summary>
     private IReadOnlyList<IInfrastructureEffect>? IgnoredTickEffects(
         Guid hostId, string timerActivityId, DateTimeOffset? dueAt)
@@ -1816,6 +1817,8 @@ public partial class WorkflowExecution
             return [];
         if (dueAt is null || fired.FiredDueAt is not { } firedDueAt || dueAt > firedDueAt)
             return null;
+        if (dueAt < firedDueAt)
+            return [];
         return [new RegisterTimerEffect(_state.Id, hostId, timerActivityId, fired.ToTimerDefinition().GetDueTime())];
     }
 
@@ -1884,12 +1887,21 @@ public partial class WorkflowExecution
 
         if (activity is MultipleBoundaryEvent multiBoundaryTimer)
         {
-            return HandleBoundaryEventFired(
+            var multiEffects = HandleBoundaryEventFired(
                 multiBoundaryTimer, multiBoundaryTimer.AttachedToActivityId,
                 multiBoundaryTimer.IsInterrupting, entry, new ExpandoObject(),
                 skipTimerActivityId: multiBoundaryTimer.ActivityId,
                 skipMessageName: null,
                 skipSignalName: null);
+            // Its timer is not re-armed (a cycle included): once fired it is spent for the host (#1137).
+            if (!multiBoundaryTimer.IsInterrupting
+                && multiBoundaryTimer.Definitions.OfType<TimerEventDef>().FirstOrDefault() is { } timerDef)
+                Emit(new TimerCycleUpdated(entry.ActivityInstanceId, multiBoundaryTimer.ActivityId,
+                    timerDef.TimerDefinition.Type == TimerType.Cycle
+                        ? timerDef.TimerDefinition.ToExhaustedCycle()
+                        : timerDef.TimerDefinition,
+                    dueAt));
+            return multiEffects;
         }
 
         // Multiple intermediate catch timer: cancel siblings, then complete

@@ -110,7 +110,8 @@ public interface IWorkflowInstanceGrain : IWorkflowInstanceCallback, IWorkflowEx
     Task<bool> HandleMessageDelivery(string activityId, Guid hostActivityInstanceId, ExpandoObject variables);
     Task HandleBoundaryMessageFired(string boundaryActivityId, Guid hostActivityInstanceId);
     /// <summary>
-    /// Delivers a timer tick; returns the due time of a cycle's next repetition to re-arm.
+    /// Delivers a timer tick; returns the delay until a cycle's next repetition, to re-arm the
+    /// reminder with (null: nothing to re-arm).
     /// <paramref name="dueAt"/> is when the tick fell due: a redelivered tick of a repetition that
     /// already fired is ignored (#1137). Null (tests) skips that check.
     /// </summary>
