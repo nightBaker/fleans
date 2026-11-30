@@ -4,9 +4,9 @@ using static Microsoft.Playwright.Assertions;
 namespace Fleans.E2E.Tests.PageObjects;
 
 /// <summary>
-/// Wraps Fleans.Web's <c>/events</c> page (<c>Events.razor</c>): five read-only sections
+/// Wraps Fleans.Web's <c>/events</c> page (<c>Events.razor</c>): five sections
 /// projecting registered start events and active message/signal subscriptions, each paged
-/// (#754). The page only re-queries on Refresh or a new search; the E2E SQLite file is shared,
+/// (#754). The page re-queries on Refresh, search, or event delivery; the E2E SQLite file is shared,
 /// so specs search for their own unique suffix to keep their rows on the first page.
 /// </summary>
 public sealed class EventsPage
@@ -29,6 +29,20 @@ public sealed class EventsPage
     public ILocator ConditionalStartGrid => _page.GetByTestId("events-conditional-start-grid");
     public ILocator MessageSubscriptionsGrid => _page.GetByTestId("events-message-subscriptions-grid");
     public ILocator SignalSubscriptionsGrid => _page.GetByTestId("events-signal-subscriptions-grid");
+
+    public ILocator DeliveryStatus => _page.GetByTestId("events-delivery-status");
+
+    public async Task SendMessageAsync(string name)
+    {
+        await MessageSubscriptionRow(name).GetByTestId("events-send-message").ClickAsync();
+        await _page.GetByTestId("events-delivery-confirm").ClickAsync();
+    }
+
+    public async Task BroadcastSignalAsync(string name)
+    {
+        await SignalSubscriptionRow(name).GetByTestId("events-send-signal").ClickAsync();
+        await _page.GetByTestId("events-delivery-confirm").ClickAsync();
+    }
 
     public async Task OpenAsync()
     {
