@@ -161,6 +161,9 @@ Rules:
 - A cycle **repeats** on a timer start event, a non-interrupting boundary event and a
   non-interrupting event sub-process. On an intermediate catch event or an interrupting boundary,
   only its first interval counts — the timer fires once.
+- `R<n>` counts per waiting scope: a non-interrupting boundary or event sub-process fires `n` times
+  and then stops, and each new instance of the activity or sub-process it belongs to counts from
+  `n` again.
 - The expression is not checked when the BPMN is parsed; an invalid one fails when the timer is
   scheduled.
 

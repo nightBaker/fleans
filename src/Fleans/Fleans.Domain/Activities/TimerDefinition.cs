@@ -52,6 +52,17 @@ public record TimerDefinition(
         return new TimerDefinition(TimerType.Cycle, $"R{repeatCount - 1}/{parts[1]}");
     }
 
+    /// <summary>
+    /// The zero-count cycle a bounded cycle leaves behind once its last repetition fired, so a
+    /// late tick finds it spent rather than untracked and starting over (#1136).
+    /// </summary>
+    public TimerDefinition ToExhaustedCycle()
+        => new(TimerType.Cycle, $"R0/{Expression.Split('/')[1]}");
+
+    /// <summary>True for the marker <see cref="ToExhaustedCycle"/> returns.</summary>
+    public bool IsExhaustedCycle()
+        => Type == TimerType.Cycle && ParseCycle().RepeatCount == 0;
+
     public (int? RepeatCount, TimeSpan Interval) ParseCycle()
     {
         var parts = Expression.Split('/');

@@ -226,7 +226,7 @@ public sealed class InstanceJournal
         UserTaskFailed e => ($"{activity} user task failed: [{e.ErrorCode}] {e.ErrorMessage}", "error"),
         UserTaskCancelled e => ($"{activity} user task cancelled{(e.Reason is null ? "" : $": {e.Reason}")}", "warning"),
         EscalationUncaughtRaised e => ($"Escalation {e.EscalationCode} from {e.SourceActivityId} not caught", "warning"),
-        TimerCycleUpdated e => ($"{e.TimerActivityId} timer cycle {(e.RemainingCycle is null ? "finished" : "updated")}", "info"),
+        TimerCycleUpdated e => ($"{e.TimerActivityId} timer cycle {(e.RemainingCycle is null || e.RemainingCycle.IsExhaustedCycle() ? "finished" : "updated")}", "info"),
         ConditionalWatcherRegistered e => ($"{activity} watches: {e.ConditionExpression}", "info"),
         ConditionalWatcherFired => ($"{activity} condition fired", "ok"),
         ConditionalWatcherCleared => ($"{activity} condition watcher cleared", "info"),

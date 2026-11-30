@@ -1776,6 +1776,10 @@ public partial class WorkflowExecution
             // ESP timer: root-scope guard is _state.IsCompleted; SubProcess-scoped guard
             // is the container entry being missing or completed (mirrors
             // TryActivateTimerEventSubProcess).
+            // A spent bounded cycle is stale too (#1136).
+            if (_state.GetTimerCycleState(hostActivityInstanceId, timerActivityId) is { } cycle
+                && cycle.IsExhaustedCycle())
+                return true;
             if (hostActivityInstanceId == _state.Id)
                 return _state.IsCompleted;
             var containerEntry = _state.FindEntry(hostActivityInstanceId);
@@ -3440,6 +3444,13 @@ public partial class WorkflowExecution
                 && e.ScopeId == enclosingScopeContainerId))
             return [];
 
+        // A bounded cycle that already fired its last repetition in this scope is spent: a late
+        // tick (a reminder whose removal failed) neither runs the handler nor restarts the count.
+        var hostId = enclosingScopeContainerId ?? _state.Id;
+        var tracked = _state.GetTimerCycleState(hostId, timerStart.ActivityId);
+        if (tracked is not null && tracked.IsExhaustedCycle())
+            return [];
+
         var enclosingScopeVariablesId = ResolveEnclosingScopeVariablesId(enclosingScopeContainerId);
         var effects = new List<IInfrastructureEffect>();
 
@@ -3454,15 +3465,23 @@ public partial class WorkflowExecution
         // the callback grain self-deactivates. For interrupting cycle, the peer
         // unregister path invoked by SpawnEventSubProcessHandler will tear the
         // subscription down — we only re-register for non-interrupting cycle.
+        // The remaining repetitions live in state per (scope host, timer start), like a boundary
+        // cycle timer's; the definition only seeds the first fire. The last repetition leaves an
+        // exhausted marker that the scope's close removes (#1136).
         if (!eventSubProcess.IsInterrupting
             && timerStart.TimerDefinition.Type == TimerType.Cycle)
         {
-            var nextCycle = timerStart.TimerDefinition.DecrementCycle();
+            var currentCycle = tracked ?? timerStart.TimerDefinition;
+            var nextCycle = currentCycle.DecrementCycle();
+            // An infinite cycle (R/) returns itself: nothing to journal.
+            if (!ReferenceEquals(nextCycle, currentCycle))
+                Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId,
+                    nextCycle ?? currentCycle.ToExhaustedCycle()));
             if (nextCycle is not null)
             {
                 effects.Add(new RegisterTimerEffect(
                     _state.Id,
-                    enclosingScopeContainerId ?? _state.Id,
+                    hostId,
                     timerStart.ActivityId,
                     nextCycle.GetDueTime()));
             }
@@ -3599,6 +3618,9 @@ public partial class WorkflowExecution
     /// — the same value used at registration — so unsubscribe targets the same
     /// subscription entry. Callers pass the enclosing scope's variables id (e.g. the
     /// SubProcess host's variables or the root variables).
+    ///
+    /// Also drops the remaining-repetition count of each unregistered cycle timer, so a closed
+    /// scope leaves no cycle tracking behind.
     /// </summary>
     private List<IInfrastructureEffect> BuildEventSubProcessPeerUnregisterEffects(
         IWorkflowDefinition scope, Guid? scopeContainerId, Guid scopeVariablesId,
@@ -3608,6 +3630,10 @@ public partial class WorkflowExecution
         var list = new List<IInfrastructureEffect>();
         foreach (var (_, timerStart) in scope.GetEventSubProcessTimers())
         {
+            // The scope closes: a cycle's remaining repetitions go with its listener, skipped or
+            // not (#1136).
+            if (_state.GetTimerCycleState(hostId, timerStart.ActivityId) is not null)
+                Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId, null));
             if (timerStart.ActivityId == skipStartEventActivityId) continue;
             list.Add(new UnregisterTimerEffect(_state.Id, hostId, timerStart.ActivityId));
         }
