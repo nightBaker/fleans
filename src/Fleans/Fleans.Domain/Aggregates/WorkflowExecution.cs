@@ -1319,14 +1319,20 @@ public partial class WorkflowExecution
             if (throwerFailed)
                 failEffects.AddRange(FailActivity(failedThrower!.ActivityId, failedThrower.ActivityInstanceId, failure));
 
-            // Throws that waited for this walk wanted the same compensation, so they fail with it
-            // too rather than wait forever (#1141).
+            // A waiting throw that wanted what this walk failed to compensate fails with it rather
+            // than wait forever; one aimed at another activity runs its own walk now (#1141).
             foreach (var queued in walk.QueuedThrows)
-                if (_state.FindEntry(queued.ThrowerActivityInstanceId) is { IsCompleted: false } queuedThrower)
+            {
+                if (_state.FindEntry(queued.ThrowerActivityInstanceId) is not { IsCompleted: false } queuedThrower)
+                    continue;
+                if (TargetsOverlap(walk.TargetActivityRef, queued.TargetActivityRef))
                     failEffects.AddRange(FailActivity(queuedThrower.ActivityId, queuedThrower.ActivityInstanceId, failure));
+                else
+                    PerformCompensationWalk(queued.ThrowerActivityInstanceId, queued.TargetActivityRef);
+            }
 
             if (throwerFailed)
-                return ([], failEffects);
+                return (CompletedQueuedThrows(walk), failEffects);
 
             // A cancel end event is complete before its walk starts, so nothing is left to fail:
             // the Transaction itself takes the failure (ActivatePendingHazardBoundaries).
@@ -1336,7 +1342,7 @@ public partial class WorkflowExecution
                 && outcome.Outcome == TransactionOutcome.Cancelled)
                 SetTransactionOutcomeHazard(txId, handlerEntry.ErrorCode, errorMessage);
 
-            return ([], failEffects);
+            return (CompletedQueuedThrows(walk), failEffects);
         }
 
         // Handler completed successfully; find the compensable activity def ID via the boundary.
@@ -1384,13 +1390,23 @@ public partial class WorkflowExecution
         if (ReferenceEquals(_state.GetCompensationWalk(scopeId), walk))
             return ([], []);
 
-        var completedThrowerIds = new List<Guid> { walk.ThrowerActivityInstanceId };
-        completedThrowerIds.AddRange(walk.QueuedThrows
-            .Select(q => _state.FindEntry(q.ThrowerActivityInstanceId))
-            .Where(e => e is { IsCompleted: true, IsCancelled: false, ErrorCode: null })
-            .Select(e => e!.ActivityInstanceId));
+        var completedThrowerIds = new List<Guid>();
+        if (_state.FindEntry(walk.ThrowerActivityInstanceId) is not { IsCancelled: true })
+            completedThrowerIds.Add(walk.ThrowerActivityInstanceId);
+        completedThrowerIds.AddRange(CompletedQueuedThrows(walk));
         return (completedThrowerIds, []);
     }
+
+    /// <summary>Queued throws of an ended walk that completed and take their outgoing flow.</summary>
+    private List<Guid> CompletedQueuedThrows(CompensationWalkState walk)
+        => walk.QueuedThrows
+            .Select(q => _state.FindEntry(q.ThrowerActivityInstanceId))
+            .Where(e => e is { IsCompleted: true, IsCancelled: false, ErrorCode: null })
+            .Select(e => e!.ActivityInstanceId)
+            .ToList();
+
+    /// <summary>Two throws want some of the same compensation: either is a broadcast, or both name one activity.</summary>
+    private static bool TargetsOverlap(string? a, string? b) => a is null || b is null || a == b;
 
     /// <summary>
     /// The variable scope a compensation walk runs in: the root scope, or the execution scope a
@@ -4038,10 +4054,20 @@ public partial class WorkflowExecution
     }
 
     /// <summary>
-    /// Recursively cancels all active entries within a scope (and their nested scope children).
+    /// Recursively cancels all active entries within a scope (and their nested scope children),
+    /// then aborts the scope's own compensation walk: its handler and thrower are gone, and a
+    /// walk left behind would treat the cancelled handler as a success and make a later throw in
+    /// the scope — a transaction's cancel or Hazard walk — wait for it forever (#1141).
     /// </summary>
     private List<IInfrastructureEffect> CancelScopeChildren(
         Guid scopeId, string cancellationReason = "Scope cancelled by boundary event")
+    {
+        var effects = CancelScopeChildrenRecursive(scopeId, cancellationReason);
+        AbortCompensationWalk(scopeId, cancellationReason);
+        return effects;
+    }
+
+    private List<IInfrastructureEffect> CancelScopeChildrenRecursive(Guid scopeId, string cancellationReason)
     {
         var effects = new List<IInfrastructureEffect>();
         foreach (var entry in _state.GetActiveActivities()
@@ -4049,7 +4075,7 @@ public partial class WorkflowExecution
         {
             // Recursively cancel nested scope children first
             if (_state.HasActiveChildrenInScope(entry.ActivityInstanceId))
-                effects.AddRange(CancelScopeChildren(entry.ActivityInstanceId, cancellationReason));
+                effects.AddRange(CancelScopeChildrenRecursive(entry.ActivityInstanceId, cancellationReason));
 
             Emit(new ActivityCancelled(
                 entry.ActivityInstanceId,
