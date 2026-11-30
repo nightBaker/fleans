@@ -4,6 +4,10 @@
 @using Fleans.Application
 @using Fleans.Application.QueryModels
 @using Microsoft.FluentUI.AspNetCore.Components
+@using System.Dynamic
+@using System.Text.Json
+@using Newtonsoft.Json
+@inject IWorkflowCommandService CommandService
 @inject IWorkflowQueryService QueryService
 
 <PageTitle>Events</PageTitle>
@@ -31,6 +35,42 @@
                 </FluentButton>
             </FluentStack>
         </FluentMessageBar>
+    }
+
+    @if (deliveryStatus is not null)
+    {
+        <div data-testid="events-delivery-status">
+            <FluentMessageBar Intent="@deliveryIntent">@deliveryStatus</FluentMessageBar>
+        </div>
+    }
+
+    @if (pendingDelivery is { } delivery)
+    {
+        <FluentDialog Modal="true" TrapFocus="true" data-testid="events-delivery-dialog">
+            <FluentDialogHeader Visible="true">@(delivery.IsSignal ? "Broadcast signal" : "Send message")</FluentDialogHeader>
+            <FluentDialogBody>
+                <p><strong>@delivery.Name</strong></p>
+                @if (delivery.IsSignal)
+                {
+                    <p>This broadcasts to all matching subscriptions and start events.</p>
+                }
+                else
+                {
+                    <p>Correlation key: @(delivery.CorrelationKey ?? "—")</p>
+                    <FluentTextArea Label="Variables (optional JSON object)" @bind-Value="variablesJson" Immediate="true"
+                                    Disabled="@isSending" data-testid="events-variables" />
+                }
+                @if (deliveryError is not null)
+                {
+                    <FluentMessageBar Intent="MessageIntent.Error">@deliveryError</FluentMessageBar>
+                }
+            </FluentDialogBody>
+            <FluentDialogFooter>
+                <FluentButton Appearance="Appearance.Accent" @onclick="SendAsync" Disabled="@isSending"
+                              data-testid="events-delivery-confirm">@(delivery.IsSignal ? "Broadcast signal" : "Send message")</FluentButton>
+                <FluentButton @onclick="CancelDelivery" Disabled="@isSending">Cancel</FluentButton>
+            </FluentDialogFooter>
+        </FluentDialog>
     }
 
     <FluentTextField @bind-Value="search" @bind-Value:after="SearchAsync" Placeholder="Search by name or process key"
@@ -74,7 +114,7 @@
 
     <FluentLabel Typo="Typography.H4">Active Message Subscriptions</FluentLabel>
     <FluentDataGrid @ref="messageSubscriptionsGrid" ItemsProvider="@messageSubscriptionsProvider" Pagination="@messageSubscriptionsPagination" TGridItem="MessageSubscriptionRow"
-                    data-testid="events-message-subscriptions-grid" GridTemplateColumns="1.2fr 1fr 1fr 1fr 1fr">
+                    data-testid="events-message-subscriptions-grid" GridTemplateColumns="1.2fr 1fr 1fr 1fr 1fr minmax(max-content, 1fr)">
         <EmptyContent><span>No active message subscriptions.</span></EmptyContent>
         <ChildContent>
             <PropertyColumn Title="Message Name" Property="@(r => r.MessageName)" />
@@ -90,13 +130,17 @@
                 <span id="@($"msg-ai-{context.ActivityInstanceId}")">@Truncate(aiId)</span>
                 <FluentTooltip Anchor="@($"msg-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
+            <TemplateColumn Title="Actions">
+                <FluentButton @onclick="@(() => OpenDelivery(new(false, context.MessageName, context.CorrelationKey)))"
+                              Disabled="@isSending" data-testid="events-send-message">Send message</FluentButton>
+            </TemplateColumn>
         </ChildContent>
     </FluentDataGrid>
     <FluentPaginator State="@messageSubscriptionsPagination" />
 
     <FluentLabel Typo="Typography.H4">Active Signal Subscriptions</FluentLabel>
     <FluentDataGrid @ref="signalSubscriptionsGrid" ItemsProvider="@signalSubscriptionsProvider" Pagination="@signalSubscriptionsPagination" TGridItem="SignalSubscriptionRow"
-                    data-testid="events-signal-subscriptions-grid" GridTemplateColumns="1.2fr 1fr 1fr 1fr">
+                    data-testid="events-signal-subscriptions-grid" GridTemplateColumns="1.2fr 1fr 1fr 1fr minmax(max-content, 1fr)">
         <EmptyContent><span>No active signal subscriptions.</span></EmptyContent>
         <ChildContent>
             <PropertyColumn Title="Signal Name" Property="@(r => r.SignalName)" />
@@ -110,6 +154,10 @@
                 @{ var aiId = context.ActivityInstanceId.ToString(); }
                 <span id="@($"sig-ai-{context.ActivityInstanceId}")">@Truncate(aiId)</span>
                 <FluentTooltip Anchor="@($"sig-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
+            </TemplateColumn>
+            <TemplateColumn Title="Actions">
+                <FluentButton @onclick="@(() => OpenDelivery(new(true, context.SignalName, null)))"
+                              Disabled="@isSending" data-testid="events-send-signal">Broadcast signal</FluentButton>
             </TemplateColumn>
         </ChildContent>
     </FluentDataGrid>
@@ -140,6 +188,103 @@
     private string? search;
     private bool isLoading;
     private string? loadErrorMessage;
+
+    private sealed record EventDelivery(bool IsSignal, string Name, string? CorrelationKey);
+
+    private EventDelivery? pendingDelivery;
+    private string? variablesJson;
+    private string? deliveryError;
+    private string? deliveryStatus;
+    private MessageIntent deliveryIntent;
+    private bool isSending;
+
+    private void OpenDelivery(EventDelivery delivery)
+    {
+        if (isSending) return;
+        pendingDelivery = delivery;
+        variablesJson = null;
+        deliveryStatus = null;
+        deliveryError = null;
+    }
+
+    private void CancelDelivery()
+    {
+        if (!isSending)
+            pendingDelivery = null;
+    }
+
+    private async Task SendAsync()
+    {
+        if (isSending || pendingDelivery is not { } delivery) return;
+
+        var variables = new ExpandoObject();
+        if (!delivery.IsSignal && !string.IsNullOrWhiteSpace(variablesJson))
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(variablesJson);
+                if (json.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    deliveryError = "Variables must be a JSON object.";
+                    return;
+                }
+
+                variables = JsonConvert.DeserializeObject<ExpandoObject>(variablesJson)!;
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or Newtonsoft.Json.JsonException)
+            {
+                deliveryError = "Enter a valid JSON object.";
+                return;
+            }
+        }
+
+        deliveryError = null;
+        isSending = true;
+        try
+        {
+            if (delivery.IsSignal)
+            {
+                var result = await CommandService.SendSignal(delivery.Name);
+                ShowDeliveryResult(delivery, result.DeliveredCount > 0 || result.WorkflowInstanceIds?.Count > 0,
+                    $"Signal delivered to {result.DeliveredCount} subscription(s).", result.WorkflowInstanceIds,
+                    result.Errors);
+            }
+            else
+            {
+                var result = await CommandService.SendMessage(delivery.Name, delivery.CorrelationKey, variables);
+                ShowDeliveryResult(delivery, result.Delivered, "Message delivered.", result.WorkflowInstanceIds);
+            }
+
+            pendingDelivery = null;
+        }
+        catch (Exception)
+        {
+            deliveryError = "Could not confirm delivery. Check the workflow state before trying again.";
+        }
+        finally
+        {
+            isSending = false;
+        }
+
+        if (pendingDelivery is null)
+            await RefreshAsync();
+    }
+
+    private void ShowDeliveryResult(EventDelivery delivery, bool delivered, string success,
+        List<Guid>? instanceIds, List<string>? errors = null)
+    {
+        var hasErrors = errors is { Count: > 0 };
+        deliveryIntent = delivered
+            ? (hasErrors ? MessageIntent.Warning : MessageIntent.Success)
+            : MessageIntent.Error;
+        deliveryStatus = delivered ? success : hasErrors
+            ? $"Delivery failed for '{delivery.Name}'."
+            : $"No subscription or start event found for '{delivery.Name}'.";
+        if (instanceIds is { Count: > 0 })
+            deliveryStatus += $" Started workflow instances: {string.Join(", ", instanceIds)}.";
+        if (hasErrors)
+            deliveryStatus += $" {string.Join(" ", errors!)}";
+    }
 
     protected override void OnInitialized()
     {

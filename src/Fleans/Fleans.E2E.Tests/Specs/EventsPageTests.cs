@@ -124,10 +124,10 @@ public class EventsPageTests : WorkflowE2ETestBase
         ]);
 
         // Deliver the message (correlated by key) and broadcast the signal.
-        var delivery = await ApiClient.SendMessageAsync(msgName, correlationKey);
-        Assert.IsTrue(delivery.Delivered, "Message should correlate to the waiting instance.");
-        var broadcast = await ApiClient.SendSignalAsync(sigName);
-        Assert.AreEqual(1, broadcast.DeliveredCount, "Signal should reach exactly the one subscriber.");
+        await events.SendMessageAsync(msgName);
+        await Expect(events.DeliveryStatus).ToContainTextAsync("Message delivered.");
+        await events.BroadcastSignalAsync(sigName);
+        await Expect(events.DeliveryStatus).ToContainTextAsync("Signal delivered to 1 subscription(s).");
         await ApiClient.WaitForCompletionAsync(msgInstance.WorkflowInstanceId);
         await ApiClient.WaitForCompletionAsync(sigInstance.WorkflowInstanceId);
 
