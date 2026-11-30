@@ -371,6 +371,10 @@ public partial class WorkflowInstance
         Message = "Compensation walk for scope {ScopeId} aborted: {Reason}")]
     private partial void LogCompensationWalkAborted(Guid? scopeId, string reason);
 
+    [LoggerMessage(EventId = 1119, Level = LogLevel.Information,
+        Message = "Compensation throw {ThrowerActivityInstanceId} waits for the running walk of scope {ScopeId}")]
+    private partial void LogCompensationThrowQueued(Guid throwerActivityInstanceId, Guid? scopeId);
+
     [LoggerMessage(EventId = 1118, Level = LogLevel.Information,
         Message = "Aborting {Count} descendant compensation walk(s) for outer transaction {TxInstanceId}")]
     private partial void LogAbortingDescendantWalks(int count, Guid txInstanceId);

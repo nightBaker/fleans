@@ -197,6 +197,16 @@ public record CompensationWalkStarted(
     [property: Id(2)] int HandlerCount,
     [property: Id(3)] Guid ThrowerActivityInstanceId) : WorkflowEvent;
 
+/// <summary>
+/// A compensation throw reached a scope whose walk is still running. It waits for that walk and
+/// is dispatched again when it ends, so the same snapshots are not compensated twice (#1141).
+/// </summary>
+[GenerateSerializer, Alias("ev.CompensationThrowQueued")]
+public record CompensationThrowQueued(
+    [property: Id(0)] Guid? ScopeId,
+    [property: Id(1)] Guid ThrowerActivityInstanceId,
+    [property: Id(2)] string? TargetActivityRef) : WorkflowEvent;
+
 [GenerateSerializer, Alias("ev.CompensationHandlerSpawned")]
 public record CompensationHandlerSpawned(
     [property: Id(0)] Guid HandlerInstanceId,

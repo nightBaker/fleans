@@ -1179,6 +1179,14 @@ public partial class WorkflowExecution
         var throwerEntry = _state.GetEntry(throwerActivityInstanceId);
         var scopeId = CompensationScopeOf(throwerEntry); // null = root scope
 
+        // One walk per scope: a second throw waits for the running one instead of replacing it,
+        // which would compensate the same snapshots twice and strand the first thrower (#1141).
+        if (_state.GetCompensationWalk(scopeId) is not null)
+        {
+            Emit(new CompensationThrowQueued(scopeId, throwerActivityInstanceId, targetActivityRef));
+            return;
+        }
+
         var scopeDef = GetScopeDefinition(scopeId);
 
         var snapshots = _state.CompensationLog
@@ -1234,6 +1242,11 @@ public partial class WorkflowExecution
             // Complete the thrower so it can transition to its outgoing flow
             if (!throwerEntry.IsCompleted)
                 Emit(new ActivityCompleted(throwerInstanceId, throwerEntry.VariablesId, new System.Dynamic.ExpandoObject()));
+            // Throws that waited for this walk run now, over what it left uncompensated: most
+            // complete at once, the first with work left starts the next walk (#1141).
+            foreach (var queued in walk.QueuedThrows.ToList())
+                if (_state.FindEntry(queued.ThrowerActivityInstanceId) is { IsCompleted: false })
+                    PerformCompensationWalk(queued.ThrowerActivityInstanceId, queued.TargetActivityRef);
             return;
         }
 
@@ -1282,13 +1295,13 @@ public partial class WorkflowExecution
     /// whose cancellation could not be compensated ends in Hazard instead of Cancelled.
     /// </para>
     /// </summary>
-    public (Guid? CompletedThrowerId, IReadOnlyList<IInfrastructureEffect> Effects) AdvanceCompensationWalkIfHandlerCompleted()
+    public (IReadOnlyList<Guid> CompletedThrowerIds, IReadOnlyList<IInfrastructureEffect> Effects) AdvanceCompensationWalkIfHandlerCompleted()
     {
         var walk = _state.GetActiveWalkWithHandler();
-        if (walk is null) return (null, []);
+        if (walk is null) return ([], []);
 
         var handlerEntry = _state.FindEntry(walk.CurrentHandlerInstanceId.Value);
-        if (handlerEntry is null || !handlerEntry.IsCompleted) return (null, []);
+        if (handlerEntry is null || !handlerEntry.IsCompleted) return ([], []);
 
         if (handlerEntry.ErrorCode is not null)
         {
@@ -1299,10 +1312,21 @@ public partial class WorkflowExecution
                 handlerEntry.ErrorCode,
                 errorMessage));
 
+            var failure = new CustomTaskFailedActivityException(handlerEntry.ErrorCode, errorMessage);
+            var failEffects = new List<IInfrastructureEffect>();
             var failedThrower = _state.FindEntry(walk.ThrowerActivityInstanceId);
-            if (failedThrower is { IsCompleted: false })
-                return (null, FailActivity(failedThrower.ActivityId, failedThrower.ActivityInstanceId,
-                    new CustomTaskFailedActivityException(handlerEntry.ErrorCode, errorMessage)));
+            var throwerFailed = failedThrower is { IsCompleted: false };
+            if (throwerFailed)
+                failEffects.AddRange(FailActivity(failedThrower!.ActivityId, failedThrower.ActivityInstanceId, failure));
+
+            // Throws that waited for this walk wanted the same compensation, so they fail with it
+            // too rather than wait forever (#1141).
+            foreach (var queued in walk.QueuedThrows)
+                if (_state.FindEntry(queued.ThrowerActivityInstanceId) is { IsCompleted: false } queuedThrower)
+                    failEffects.AddRange(FailActivity(queuedThrower.ActivityId, queuedThrower.ActivityInstanceId, failure));
+
+            if (throwerFailed)
+                return ([], failEffects);
 
             // A cancel end event is complete before its walk starts, so nothing is left to fail:
             // the Transaction itself takes the failure (ActivatePendingHazardBoundaries).
@@ -1312,7 +1336,7 @@ public partial class WorkflowExecution
                 && outcome.Outcome == TransactionOutcome.Cancelled)
                 SetTransactionOutcomeHazard(txId, handlerEntry.ErrorCode, errorMessage);
 
-            return (null, []);
+            return ([], failEffects);
         }
 
         // Handler completed successfully; find the compensable activity def ID via the boundary.
@@ -1353,12 +1377,19 @@ public partial class WorkflowExecution
 
         AdvanceCompensationWalk(scopeId, scopeDef, remainingSnapshots);
 
-        // If the walk completed (no more handlers), the thrower was completed inside AdvanceCompensationWalk.
-        // Return its instance ID so the caller can compute transitions for it.
-        if (_state.GetCompensationWalk(scopeId) is null)
-            return (walk.ThrowerActivityInstanceId, []);
+        // If the walk completed (no more handlers), the thrower was completed inside AdvanceCompensationWalk,
+        // and so were the queued throws that found nothing left; a queued throw with work left may
+        // already run the scope's next walk (#1141). Return the completed ones so the caller can
+        // compute their transitions.
+        if (ReferenceEquals(_state.GetCompensationWalk(scopeId), walk))
+            return ([], []);
 
-        return (null, []);
+        var completedThrowerIds = new List<Guid> { walk.ThrowerActivityInstanceId };
+        completedThrowerIds.AddRange(walk.QueuedThrows
+            .Select(q => _state.FindEntry(q.ThrowerActivityInstanceId))
+            .Where(e => e is { IsCompleted: true, IsCancelled: false, ErrorCode: null })
+            .Select(e => e!.ActivityInstanceId));
+        return (completedThrowerIds, []);
     }
 
     /// <summary>
@@ -4571,6 +4602,9 @@ public partial class WorkflowExecution
             case CompensationWalkStarted e:
                 if (e.HandlerCount > 0)
                     _state.StartCompensationWalk(e.ScopeId, new CompensationWalkState(e.ScopeId, e.TargetActivityRef, e.ThrowerActivityInstanceId));
+                break;
+            case CompensationThrowQueued e:
+                _state.QueueCompensationThrow(e.ScopeId, new QueuedCompensationThrow(e.ThrowerActivityInstanceId, e.TargetActivityRef));
                 break;
             case CompensationHandlerSpawned e:
                 _state.SetCompensationHandlerInstanceId(e.ScopeId, e.HandlerInstanceId, e.CompensatedActivityInstanceId);

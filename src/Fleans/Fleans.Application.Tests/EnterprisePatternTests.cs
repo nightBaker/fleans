@@ -186,7 +186,6 @@ public class EnterprisePatternTests : WorkflowTestBase
     }
 
     [TestMethod]
-    [Ignore("Blocked by #1141")]
     public async Task TwoCompensationThrowers_InOneScope_CompensateOnce_AndBothComplete()
     {
         var start = new StartEvent("start");
@@ -218,6 +217,45 @@ public class EnterprisePatternTests : WorkflowTestBase
 
         Assert.AreEqual(1, snapshot.CompletedActivities.Count(a => a.ActivityId == "cancelBooking"),
             "the booking is cancelled once");
+    }
+
+    [TestMethod]
+    public async Task TwoCompensationThrowers_InOneScope_FailingHandler_FailsBoth_AndRunsOnce()
+    {
+        var start = new StartEvent("start");
+        var book = AutoTask("book");
+        var fork = new ParallelGateway("fork", IsFork: true);
+        var undo1 = new CompensationIntermediateThrowEvent("undo1", null);
+        var undo2 = new CompensationIntermediateThrowEvent("undo2", null);
+        var end1 = new EndEvent("end1");
+        var end2 = new EndEvent("end2");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "two-compensation-throwers-failing",
+            Activities =
+            [
+                start, book, fork, undo1, undo2, end1, end2,
+                new CompensationBoundaryEvent("cbBook", "book", "cancelBooking"),
+                new ScriptTask("cancelBooking", "FAIL", "csharp")
+            ],
+            SequenceFlows =
+            [
+                new("f1", start, book), new("f2", book, fork),
+                new("f3", fork, undo1), new("f4", fork, undo2),
+                new("f5", undo1, end1), new("f6", undo2, end2)
+            ]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var snapshot = await WaitForCondition(grain.GetPrimaryKey(), s => s.IsCompleted);
+
+        Assert.IsTrue(snapshot.IsFailed, "the rollback failed, so the instance fails");
+        Assert.AreEqual(1, snapshot.CompletedActivities.Count(a => a.ActivityId == "cancelBooking"),
+            "the waiting throw does not run the failed handler again");
+        Assert.AreEqual(0, snapshot.ActiveActivities.Count, "no thrower is left waiting");
+        Assert.IsFalse(snapshot.CompletedActivityIds.Contains("end1") || snapshot.CompletedActivityIds.Contains("end2"),
+            "neither thrower moves on past a failed compensation");
     }
 
     // ---------- A compensation handler that fails ----------
