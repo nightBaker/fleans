@@ -434,6 +434,9 @@ public partial class WorkflowExecution
                 .Select(w => w.CurrentHandlerInstanceId!.Value))
             .ToHashSet();
 
+        // A finished host's timer tracking goes too: every tick for it is stale anyway (#1137).
+        _state.RemoveTimerTrackingOfFinishedHosts();
+
         return _state.RemoveFinishedHistory(entry =>
             entry.ErrorCode is not null
             || IsRootEndEvent(entry)
@@ -1776,9 +1779,9 @@ public partial class WorkflowExecution
             // ESP timer: root-scope guard is _state.IsCompleted; SubProcess-scoped guard
             // is the container entry being missing or completed (mirrors
             // TryActivateTimerEventSubProcess).
-            // A spent bounded cycle is stale too (#1136).
-            if (_state.GetTimerCycleState(hostActivityInstanceId, timerActivityId) is { } cycle
-                && cycle.IsExhaustedCycle())
+            // A spent timer is stale too: a bounded cycle past its last repetition (#1136) or a
+            // non-interrupting one-shot that already fired (#1137).
+            if (IsSpentTimer(hostActivityInstanceId, timerActivityId))
                 return true;
             if (hostActivityInstanceId == _state.Id)
                 return _state.IsCompleted;
@@ -1788,9 +1791,35 @@ public partial class WorkflowExecution
 
         // Regular timer (intermediate catch, boundary, multiple-event boundary,
         // multiple-intermediate-catch): host entry must be present and not completed
-        // (mirrors HandleTimerFired's :1262-1265 stale guard).
+        // (mirrors HandleTimerFired's stale guard), and the timer not spent for it.
         var entry = _state.FindEntry(hostActivityInstanceId);
-        return entry is null || entry.IsCompleted || IsIterationAsBoundaryHost(timerActivityId, entry);
+        return entry is null || entry.IsCompleted || IsIterationAsBoundaryHost(timerActivityId, entry)
+            || IsSpentTimer(hostActivityInstanceId, timerActivityId);
+    }
+
+    private bool IsSpentTimer(Guid hostId, string timerActivityId)
+        => _state.FindTimerTracking(hostId, timerActivityId) is { } tracked && tracked.IsSpent();
+
+    /// <summary>
+    /// At-least-once ticks (#1137): <see cref="Fleans.Domain.Events.TimerCycleUpdated"/> records each fire of a
+    /// non-interrupting timer for its host. Returns null when the tick is due; otherwise the
+    /// effects of ignoring it — none for a spent timer or a tick older than the last fired one,
+    /// and for a repeat of the last fired repetition the re-arm of the next one, since the callback
+    /// grain re-arms only from the reply it may have lost. An older tick (a leftover reminder)
+    /// re-arms nothing: that would push back the repetition already scheduled.
+    /// </summary>
+    private IReadOnlyList<IInfrastructureEffect>? IgnoredTickEffects(
+        Guid hostId, string timerActivityId, DateTimeOffset? dueAt)
+    {
+        if (_state.FindTimerTracking(hostId, timerActivityId) is not { } fired)
+            return null;
+        if (fired.IsSpent())
+            return [];
+        if (dueAt is null || fired.FiredDueAt is not { } firedDueAt || dueAt > firedDueAt)
+            return null;
+        if (dueAt < firedDueAt)
+            return [];
+        return [new RegisterTimerEffect(_state.Id, hostId, timerActivityId, fired.ToTimerDefinition().GetDueTime())];
     }
 
     /// <summary>
@@ -1803,8 +1832,12 @@ public partial class WorkflowExecution
                 is BoundaryTimerEvent or MultipleBoundaryEvent or MessageBoundaryEvent
                 or SignalBoundaryEvent or ConditionalBoundaryEvent;
 
+    /// <param name="dueAt">
+    /// When the delivered tick fell due (the reminder registration's first tick). A tick of a
+    /// repetition that already fired is ignored (#1137); null skips that check.
+    /// </param>
     public IReadOnlyList<IInfrastructureEffect> HandleTimerFired(
-        string timerActivityId, Guid hostActivityInstanceId)
+        string timerActivityId, Guid hostActivityInstanceId, DateTimeOffset? dueAt = null)
     {
         timerActivityId = CurrentActivityId(timerActivityId);
         if (IsUnknownActivity(timerActivityId))
@@ -1822,13 +1855,17 @@ public partial class WorkflowExecution
             return TryActivateTimerEventSubProcess(
                 espMatch.Value.EventSubProcess,
                 espMatch.Value.EnclosingScope,
-                hostActivityInstanceId);
+                hostActivityInstanceId,
+                dueAt);
         }
 
         // Stale guard: if entry is no longer active, ignore
         var entry = _state.FindEntry(hostActivityInstanceId);
         if (entry is null || entry.IsCompleted || IsIterationAsBoundaryHost(timerActivityId, entry))
             return [];
+
+        if (IgnoredTickEffects(hostActivityInstanceId, timerActivityId, dueAt) is { } ignored)
+            return ignored;
 
         // Look up the activity type in the definition
         var activity = _definition.GetActivityAcrossScopes(timerActivityId);
@@ -1844,17 +1881,27 @@ public partial class WorkflowExecution
                 boundaryTimer.IsInterrupting, entry, new ExpandoObject(),
                 skipTimerActivityId: boundaryTimer.ActivityId,
                 skipMessageName: null,
-                skipSignalName: null);
+                skipSignalName: null,
+                timerDueAt: dueAt);
         }
 
         if (activity is MultipleBoundaryEvent multiBoundaryTimer)
         {
-            return HandleBoundaryEventFired(
+            var multiEffects = HandleBoundaryEventFired(
                 multiBoundaryTimer, multiBoundaryTimer.AttachedToActivityId,
                 multiBoundaryTimer.IsInterrupting, entry, new ExpandoObject(),
                 skipTimerActivityId: multiBoundaryTimer.ActivityId,
                 skipMessageName: null,
                 skipSignalName: null);
+            // Its timer is not re-armed (a cycle included): once fired it is spent for the host (#1137).
+            if (!multiBoundaryTimer.IsInterrupting
+                && multiBoundaryTimer.Definitions.OfType<TimerEventDef>().FirstOrDefault() is { } timerDef)
+                Emit(new TimerCycleUpdated(entry.ActivityInstanceId, multiBoundaryTimer.ActivityId,
+                    timerDef.TimerDefinition.Type == TimerType.Cycle
+                        ? timerDef.TimerDefinition.ToExhaustedCycle()
+                        : timerDef.TimerDefinition,
+                    dueAt));
+            return multiEffects;
         }
 
         // Multiple intermediate catch timer: cancel siblings, then complete
@@ -3417,7 +3464,8 @@ public partial class WorkflowExecution
     private IReadOnlyList<IInfrastructureEffect> TryActivateTimerEventSubProcess(
         EventSubProcess eventSubProcess,
         IWorkflowDefinition enclosingScope,
-        Guid scopeContainerHostId)
+        Guid scopeContainerHostId,
+        DateTimeOffset? dueAt)
     {
         var timerStart = eventSubProcess.Activities.OfType<TimerStartEvent>().First();
 
@@ -3444,12 +3492,13 @@ public partial class WorkflowExecution
                 && e.ScopeId == enclosingScopeContainerId))
             return [];
 
-        // A bounded cycle that already fired its last repetition in this scope is spent: a late
-        // tick (a reminder whose removal failed) neither runs the handler nor restarts the count.
+        // A spent timer (a bounded cycle past its last repetition, a non-interrupting one-shot
+        // that fired) or a redelivered tick of a repetition that fired neither runs the handler
+        // nor restarts the count (#1136, #1137).
         var hostId = enclosingScopeContainerId ?? _state.Id;
+        if (IgnoredTickEffects(hostId, timerStart.ActivityId, dueAt) is { } ignored)
+            return ignored;
         var tracked = _state.GetTimerCycleState(hostId, timerStart.ActivityId);
-        if (tracked is not null && tracked.IsExhaustedCycle())
-            return [];
 
         var enclosingScopeVariablesId = ResolveEnclosingScopeVariablesId(enclosingScopeContainerId);
         var effects = new List<IInfrastructureEffect>();
@@ -3469,14 +3518,18 @@ public partial class WorkflowExecution
         // cycle timer's; the definition only seeds the first fire. The last repetition leaves an
         // exhausted marker that the scope's close removes (#1136).
         if (!eventSubProcess.IsInterrupting
-            && timerStart.TimerDefinition.Type == TimerType.Cycle)
+            && timerStart.TimerDefinition.Type != TimerType.Cycle)
+        {
+            // A non-interrupting one-shot fired: it is spent for this scope (#1137).
+            Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId, timerStart.TimerDefinition, dueAt));
+        }
+        else if (!eventSubProcess.IsInterrupting)
         {
             var currentCycle = tracked ?? timerStart.TimerDefinition;
             var nextCycle = currentCycle.DecrementCycle();
-            // An infinite cycle (R/) returns itself: nothing to journal.
-            if (!ReferenceEquals(nextCycle, currentCycle))
-                Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId,
-                    nextCycle ?? currentCycle.ToExhaustedCycle()));
+            // Journaled for an infinite cycle (R/) too: the fired tick's due time is recorded.
+            Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId,
+                nextCycle ?? currentCycle.ToExhaustedCycle(), dueAt));
             if (nextCycle is not null)
             {
                 effects.Add(new RegisterTimerEffect(
@@ -3722,7 +3775,8 @@ public partial class WorkflowExecution
         ExpandoObject deliveredVariables,
         string? skipTimerActivityId,
         string? skipMessageName,
-        string? skipSignalName)
+        string? skipSignalName,
+        DateTimeOffset? timerDueAt = null)
     {
         var effects = new List<IInfrastructureEffect>();
         Guid variablesId;
@@ -3740,7 +3794,13 @@ public partial class WorkflowExecution
             variablesId = Guid.NewGuid();
             Emit(new VariableScopeCloned(variablesId, hostEntry.VariablesId, Detached: true));
 
-            // A cycle timer re-arms with one repetition fewer (tracked state, else the definition).
+            // A one-shot timer is spent for its host once it fired (#1137).
+            if (boundaryActivity is BoundaryTimerEvent { TimerDefinition.Type: not TimerType.Cycle } oneShot)
+                Emit(new TimerCycleUpdated(
+                    hostEntry.ActivityInstanceId, oneShot.ActivityId, oneShot.TimerDefinition, timerDueAt));
+
+            // A cycle timer re-arms with one repetition fewer (tracked state, else the definition);
+            // the last repetition leaves the exhausted marker, so a late tick is stale (#1136).
             if (boundaryActivity is BoundaryTimerEvent boundaryTimer
                 && boundaryTimer.TimerDefinition.Type == TimerType.Cycle)
             {
@@ -3748,7 +3808,8 @@ public partial class WorkflowExecution
                     hostEntry.ActivityInstanceId, boundaryTimer.ActivityId)
                     ?? boundaryTimer.TimerDefinition;
                 var nextCycle = currentCycle.DecrementCycle();
-                Emit(new TimerCycleUpdated(hostEntry.ActivityInstanceId, boundaryTimer.ActivityId, nextCycle));
+                Emit(new TimerCycleUpdated(hostEntry.ActivityInstanceId, boundaryTimer.ActivityId,
+                    nextCycle ?? currentCycle.ToExhaustedCycle(), timerDueAt));
                 if (nextCycle is not null)
                     effects.Add(new RegisterTimerEffect(
                         _state.Id, hostEntry.ActivityInstanceId, boundaryTimer.ActivityId, nextCycle.GetDueTime()));
@@ -4435,7 +4496,7 @@ public partial class WorkflowExecution
                     released.ReleaseCustomTaskClaim();
                 break;
             case TimerCycleUpdated e:
-                _state.SetTimerCycleState(e.HostActivityInstanceId, e.TimerActivityId, e.RemainingCycle);
+                _state.SetTimerCycleState(e.HostActivityInstanceId, e.TimerActivityId, e.RemainingCycle, e.FiredDueAt);
                 break;
             case ConditionalWatcherRegistered e:
                 _state.AddConditionalWatcher(e.ActivityInstanceId, e.ActivityId, e.ConditionExpression, e.VariablesId);

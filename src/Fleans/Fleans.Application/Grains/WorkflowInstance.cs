@@ -1123,7 +1123,7 @@ public partial class WorkflowInstance :
 
     // ── Event Handling ──────────────────────────────────────────────────
 
-    public async Task<TimeSpan?> HandleTimerFired(string timerActivityId, Guid hostActivityInstanceId)
+    public async Task<TimeSpan?> HandleTimerFired(string timerActivityId, Guid hostActivityInstanceId, DateTimeOffset? dueAt = null)
     {
         await EnsureExecution();
         SetWorkflowRequestContext();
@@ -1147,7 +1147,7 @@ public partial class WorkflowInstance :
         _firedTimer = (timerActivityId, hostActivityInstanceId);
         try
         {
-            return await RunTimerFired(timerActivityId, hostActivityInstanceId);
+            return await RunTimerFired(timerActivityId, hostActivityInstanceId, dueAt);
         }
         finally
         {
@@ -1157,9 +1157,9 @@ public partial class WorkflowInstance :
 
     private (string TimerActivityId, Guid HostActivityInstanceId)? _firedTimer;
 
-    private async Task<TimeSpan?> RunTimerFired(string timerActivityId, Guid hostActivityInstanceId)
+    private async Task<TimeSpan?> RunTimerFired(string timerActivityId, Guid hostActivityInstanceId, DateTimeOffset? dueAt)
     {
-        var effects = _execution!.HandleTimerFired(timerActivityId, hostActivityInstanceId);
+        var effects = _execution!.HandleTimerFired(timerActivityId, hostActivityInstanceId, dueAt);
 
         // Intercept RegisterTimerEffect for cycle re-registration: return the DueTime
         // instead of calling callbackGrain.Activate() — avoids Orleans non-reentrant

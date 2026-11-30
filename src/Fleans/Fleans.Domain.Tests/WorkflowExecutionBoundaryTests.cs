@@ -523,6 +523,49 @@ public class WorkflowExecutionBoundaryTests
     }
 
     [TestMethod]
+    public void NonInterruptingBoundaryTimer_CycleTimer_AnOlderTickThanTheLastFired_FiresAndReArmsNothing()
+    {
+        var boundaryTimer = new BoundaryTimerEvent(
+            "bt1", "task1", new TimerDefinition(TimerType.Cycle, "R5/PT1H"), IsInterrupting: false);
+        var handler = new ScriptTask("handler1", "return 'h';");
+        var (execution, state, taskEntry) = CreateWithExecutingTask(
+            [boundaryTimer, handler],
+            [new("seq-bt", boundaryTimer, handler)]);
+        var first = DateTimeOffset.UtcNow;
+        execution.HandleTimerFired("bt1", taskEntry.ActivityInstanceId, first);
+        execution.HandleTimerFired("bt1", taskEntry.ActivityInstanceId, first.AddHours(1));
+        var handlers = state.GetActiveActivities().Count(e => e.ActivityId == "bt1");
+
+        // A leftover reminder of the first repetition ticks again (#1137).
+        var effects = execution.HandleTimerFired("bt1", taskEntry.ActivityInstanceId, first);
+
+        Assert.AreEqual(2, handlers);
+        Assert.AreEqual(0, effects.Count, "re-arming would push back the repetition already scheduled");
+        Assert.AreEqual(handlers, state.GetActiveActivities().Count(e => e.ActivityId == "bt1"));
+    }
+
+    [TestMethod]
+    public void NonInterruptingMultipleBoundary_TimerTickRedelivered_FiresOnce()
+    {
+        var boundary = new MultipleBoundaryEvent("multi1", "task1",
+            [new TimerEventDef(new TimerDefinition(TimerType.Duration, "PT1H")), new SignalEventDef("sig1")],
+            IsInterrupting: false);
+        var handler = new ScriptTask("handler1", "return 'h';");
+        var (execution, state, taskEntry) = CreateWithExecutingTask(
+            [boundary, handler],
+            [new("seq-multi", boundary, handler)]);
+        var dueAt = DateTimeOffset.UtcNow;
+
+        execution.HandleTimerFired("multi1", taskEntry.ActivityInstanceId, dueAt);
+        var redelivered = execution.HandleTimerFired("multi1", taskEntry.ActivityInstanceId, dueAt);
+
+        Assert.AreEqual(0, redelivered.Count);
+        Assert.AreEqual(1, state.GetActiveActivities().Count(e => e.ActivityId == "multi1"),
+            "one timer, one boundary path (#1137)");
+        Assert.IsTrue(execution.IsTimerFireStale("multi1", taskEntry.ActivityInstanceId));
+    }
+
+    [TestMethod]
     public void NonInterruptingBoundaryTimer_InfiniteCycle_ShouldAlwaysReRegister()
     {
         var boundaryTimer = new BoundaryTimerEvent(

@@ -543,14 +543,23 @@ public class WorkflowInstanceState
     }
 
     public TimerDefinition? GetTimerCycleState(Guid hostActivityInstanceId, string timerActivityId)
-        => TimerCycleTracking
-            .FirstOrDefault(t => t.HostActivityInstanceId == hostActivityInstanceId && t.TimerActivityId == timerActivityId)
-            ?.ToTimerDefinition();
+        => FindTimerTracking(hostActivityInstanceId, timerActivityId)?.ToTimerDefinition();
 
-    public void SetTimerCycleState(Guid hostActivityInstanceId, string timerActivityId, TimerDefinition? definition)
-    {
-        var existing = TimerCycleTracking
+    public TimerCycleTrackingState? FindTimerTracking(Guid hostActivityInstanceId, string timerActivityId)
+        => TimerCycleTracking
             .FirstOrDefault(t => t.HostActivityInstanceId == hostActivityInstanceId && t.TimerActivityId == timerActivityId);
+
+    /// <summary>
+    /// Drops the tracking of timers whose host is no longer active (pruned at snapshots, like
+    /// finished entries): any tick for such a host is stale whether or not its row is left.
+    /// </summary>
+    public int RemoveTimerTrackingOfFinishedHosts()
+        => TimerCycleTracking.RemoveAll(t => t.HostActivityInstanceId != Id && !HasActiveEntry(t.HostActivityInstanceId));
+
+    public void SetTimerCycleState(
+        Guid hostActivityInstanceId, string timerActivityId, TimerDefinition? definition, DateTimeOffset? firedDueAt = null)
+    {
+        var existing = FindTimerTracking(hostActivityInstanceId, timerActivityId);
 
         if (definition is null)
         {
@@ -561,11 +570,11 @@ public class WorkflowInstanceState
         }
         else if (existing is not null)
         {
-            existing.UpdateFrom(definition);
+            existing.UpdateFrom(definition, firedDueAt);
         }
         else
         {
-            TimerCycleTracking.Add(new TimerCycleTrackingState(hostActivityInstanceId, timerActivityId, definition, Id));
+            TimerCycleTracking.Add(new TimerCycleTrackingState(hostActivityInstanceId, timerActivityId, definition, Id, firedDueAt));
         }
     }
 

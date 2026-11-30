@@ -181,6 +181,8 @@ internal static class FleanModelConfiguration
 
             entity.Property(e => e.TimerActivityId).HasMaxLength(256);
             entity.Property(e => e.TimerExpression).HasMaxLength(512);
+            // Read only by the engine from the snapshot (Orleans binary), never from this table (#1137).
+            entity.Ignore(e => e.FiredDueAt);
         });
 
         modelBuilder.Entity<TimerStartEventSchedulerState>(entity =>
