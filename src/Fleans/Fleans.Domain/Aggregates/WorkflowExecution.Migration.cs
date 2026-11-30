@@ -139,7 +139,8 @@ public partial class WorkflowExecution
             return false;
 
         return wait.Timer is not { Type: TimerType.Cycle }
-            || _state.GetTimerCycleState(host.ActivityInstanceId, mappedId) is null;
+            || _state.FindTimerTracking(host.ActivityInstanceId, mappedId) is not { } tracked
+            || tracked.IsSpent();
     }
 
     private void AddCleanup(ActivityInstanceEntry entry, Wait wait, List<IInfrastructureEffect> cleanups)

@@ -401,7 +401,7 @@ public class WorkflowExecutionTimerEventSubProcessTests
     }
 
     [TestMethod]
-    public void HandleTimerFired_NonInterruptingInfiniteCycle_KeepsReArmingWithoutTracking()
+    public void HandleTimerFired_NonInterruptingInfiniteCycle_KeepsReArming_AndIgnoresARedeliveredTick()
     {
         var start = new StartEvent("start1");
         var task = new TaskActivity("task1");
@@ -414,13 +414,21 @@ public class WorkflowExecutionTimerEventSubProcessTests
             [new("seq1", start, task), new("seq2", task, end)]);
         execution.ClearUncommittedEvents();
 
+        var due = DateTimeOffset.UtcNow;
         for (var i = 0; i < 3; i++)
-            Assert.IsTrue(execution.HandleTimerFired("timerStart1", state.Id).OfType<RegisterTimerEffect>().Any(),
+            Assert.IsTrue(execution.HandleTimerFired("timerStart1", state.Id, due.AddHours(i)).OfType<RegisterTimerEffect>().Any(),
                 "R/: every fire re-arms");
+        var handlers = state.GetActiveActivities().Count(e => e.ActivityId == "evtSub1");
 
-        Assert.IsNull(state.GetTimerCycleState(state.Id, "timerStart1"));
-        Assert.IsFalse(execution.GetUncommittedEvents().OfType<TimerCycleUpdated>().Any(),
-            "an infinite cycle journals no count");
+        // The last repetition's tick again (its reply was lost): re-armed, not fired (#1137).
+        var redelivered = execution.HandleTimerFired("timerStart1", state.Id, due.AddHours(2));
+
+        Assert.AreEqual(3, handlers, "R/: one handler per fire");
+        Assert.AreEqual(TimeSpan.FromHours(1), redelivered.OfType<RegisterTimerEffect>().Single().DueTime);
+        Assert.AreEqual(handlers, state.GetActiveActivities().Count(e => e.ActivityId == "evtSub1"),
+            "a redelivered tick spawns no handler");
+        Assert.AreEqual("R/PT1H", state.GetTimerCycleState(state.Id, "timerStart1")!.Expression,
+            "an infinite cycle keeps no count, only the fired tick's due time");
     }
 
     [TestMethod]

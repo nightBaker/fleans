@@ -109,7 +109,12 @@ public interface IWorkflowInstanceGrain : IWorkflowInstanceCallback, IWorkflowEx
     /// <summary>Delivers a correlated message. <c>false</c> when nothing in the instance consumed it (a stale subscription, #847).</summary>
     Task<bool> HandleMessageDelivery(string activityId, Guid hostActivityInstanceId, ExpandoObject variables);
     Task HandleBoundaryMessageFired(string boundaryActivityId, Guid hostActivityInstanceId);
-    Task<TimeSpan?> HandleTimerFired(string timerActivityId, Guid hostActivityInstanceId);
+    /// <summary>
+    /// Delivers a timer tick; returns the due time of a cycle's next repetition to re-arm.
+    /// <paramref name="dueAt"/> is when the tick fell due: a redelivered tick of a repetition that
+    /// already fired is ignored (#1137). Null (tests) skips that check.
+    /// </summary>
+    Task<TimeSpan?> HandleTimerFired(string timerActivityId, Guid hostActivityInstanceId, DateTimeOffset? dueAt = null);
     // operationId (#976): fixed by the signal bucket per subscription and broadcast, so a delivery
     // the stream redelivers is applied once (same ledger as the child callbacks above).
     [AlwaysInterleave]

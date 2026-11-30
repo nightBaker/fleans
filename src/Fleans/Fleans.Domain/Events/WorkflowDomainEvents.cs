@@ -161,11 +161,14 @@ public record CustomTaskClaimed(
 [GenerateSerializer, Alias("ev.CustomTaskClaimReleased")]
 public record CustomTaskClaimReleased([property: Id(0)] Guid ActivityInstanceId, [property: Id(1)] Guid DispatchId) : WorkflowEvent;
 
-// Timer cycle tracking
+// Timer fire tracking: a non-interrupting timer's remaining cycle (or, for a one-shot timer, its
+// own definition: it fired and is spent), and the due time of the tick that fired it, so a
+// redelivered tick of the same repetition is recognised (#1137). Null RemainingCycle drops the row.
 [GenerateSerializer, Alias("ev.TimerCycleUpdated")]
 public record TimerCycleUpdated(
     [property: Id(0)] Guid HostActivityInstanceId, [property: Id(1)] string TimerActivityId,
-    [property: Id(2)] Activities.TimerDefinition? RemainingCycle) : WorkflowEvent;
+    [property: Id(2)] Activities.TimerDefinition? RemainingCycle,
+    [property: Id(3)] DateTimeOffset? FiredDueAt = null) : WorkflowEvent;
 
 // Conditional event watchers
 [GenerateSerializer, Alias("ev.ConditionalWatcherRegistered")]

@@ -11,7 +11,28 @@ public partial class TimerCallbackGrain : Grain, ITimerCallbackGrain, IRemindabl
     private const string ReminderName = "timer-callback";
     // A delivery that failed retries under this name, registered at the first failure, so its
     // FirstTickTime marks when the failures started rather than when the timer fell due (#854).
+    // The name carries the failed tick's due time (UTC ticks after the ':'), so a retry tells the
+    // instance which tick it repeats (#1137).
     private const string RetryReminderName = "timer-callback-retry";
+
+    private static string RetryReminderNameFor(DateTime dueAt) => $"{RetryReminderName}:{dueAt.Ticks}";
+
+    private static bool IsRetryReminder(string reminderName)
+        => reminderName == RetryReminderName || reminderName.StartsWith(RetryReminderName + ":", StringComparison.Ordinal);
+
+    /// <summary>
+    /// When the delivered tick fell due: the registration's first tick, or for a retry the due
+    /// time of the tick whose delivery failed (null when the name carries none).
+    /// </summary>
+    internal static DateTimeOffset? TickDueAt(string reminderName, TickStatus status)
+    {
+        if (reminderName == ReminderName)
+            return new DateTimeOffset(DateTime.SpecifyKind(status.FirstTickTime, DateTimeKind.Utc));
+        var separator = reminderName.IndexOf(':');
+        return separator > 0 && long.TryParse(reminderName.AsSpan(separator + 1), out var ticks)
+            ? new DateTimeOffset(ticks, TimeSpan.Zero)
+            : null;
+    }
 
     private readonly TimerDeliveryLimiter _deliveryLimiter;
     private readonly ILogger<TimerCallbackGrain> _logger;
@@ -34,29 +55,34 @@ public partial class TimerCallbackGrain : Grain, ITimerCallbackGrain, IRemindabl
     public async Task Cancel()
     {
         var (workflowInstanceId, _, timerActivityId) = ParseKey();
-        foreach (var name in new[] { ReminderName, RetryReminderName })
+        try
         {
-            try
+            foreach (var reminder in await this.GetReminders())
             {
-                var reminder = await this.GetReminder(name);
-                if (reminder != null)
+                if (reminder.ReminderName != ReminderName && !IsRetryReminder(reminder.ReminderName))
+                    continue;
+                try
                 {
                     await this.UnregisterReminder(reminder);
                     LogCancelled(workflowInstanceId, timerActivityId);
                 }
+                catch (Exception ex)
+                {
+                    // Reminder may be gone already — that's fine
+                    LogCancelFailed(workflowInstanceId, timerActivityId, ex);
+                }
             }
-            catch (Exception ex)
-            {
-                // Reminder may not exist — that's fine
-                LogCancelFailed(workflowInstanceId, timerActivityId, ex);
-            }
+        }
+        catch (Exception ex)
+        {
+            LogCancelFailed(workflowInstanceId, timerActivityId, ex);
         }
         DeactivateOnIdle();
     }
 
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
-        if (reminderName is not (ReminderName or RetryReminderName))
+        if (reminderName != ReminderName && !IsRetryReminder(reminderName))
             return;
 
         var (workflowInstanceId, hostActivityInstanceId, timerActivityId) = ParseKey();
@@ -93,14 +119,16 @@ public partial class TimerCallbackGrain : Grain, ITimerCallbackGrain, IRemindabl
         LogReminderFired(workflowInstanceId, timerActivityId);
 
         // Call back to WorkflowInstance first — if this fails, the periodic
-        // reminder will fire again and retry. HandleTimerFired is idempotent
-        // (stale-timer guards check if the activity is still active).
+        // reminder will fire again and retry. HandleTimerFired is idempotent: stale-timer guards
+        // check that the host is still active, and the tick's due time lets the instance ignore a
+        // repetition that already fired when the first call's reply was lost (#1137).
         // Returns non-null TimeSpan when a cycle timer needs re-registration.
         TimeSpan? cycleReRegistration;
         try
         {
             var workflowInstance = GrainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId);
-            cycleReRegistration = await workflowInstance.HandleTimerFired(timerActivityId, hostActivityInstanceId);
+            cycleReRegistration = await workflowInstance.HandleTimerFired(
+                timerActivityId, hostActivityInstanceId, TickDueAt(reminderName, status));
         }
         catch (Exception ex)
         {
@@ -148,7 +176,8 @@ public partial class TimerCallbackGrain : Grain, ITimerCallbackGrain, IRemindabl
             // First failure: move the retries to the retry reminder, whose FirstTickTime then
             // dates the failures. Time the tick spent deferred or lagging doesn't count (#854).
             LogDeliveryFailedRetrying(workflowInstanceId, timerActivityId, ex);
-            await this.RegisterOrUpdateReminder(RetryReminderName, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+            await this.RegisterOrUpdateReminder(
+                RetryReminderNameFor(status.FirstTickTime), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
             var reminder = await this.GetReminder(ReminderName);
             if (reminder != null)
                 await this.UnregisterReminder(reminder);

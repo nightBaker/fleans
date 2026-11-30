@@ -818,7 +818,6 @@ public class EnterprisePatternTests : WorkflowTestBase
     // ---------- At-least-once timer tick ----------
 
     [TestMethod]
-    [Ignore("Blocked by #1137")]
     public async Task RedeliveredTimerTick_FiresANonInterruptingBoundaryTimerOnce()
     {
         var start = new StartEvent("start");
@@ -849,12 +848,98 @@ public class EnterprisePatternTests : WorkflowTestBase
 
         // The callback grain delivers the tick again when the first call's reply is lost or its
         // reminder could not be removed; a one-shot (duration) timer is still due once.
-        await grain.HandleTimerFired("sla", host.ActivityInstanceId);
-        await grain.HandleTimerFired("sla", host.ActivityInstanceId);
+        var dueAt = DateTimeOffset.UtcNow;
+        await grain.HandleTimerFired("sla", host.ActivityInstanceId, dueAt);
+        var second = await grain.HandleTimerFired("sla", host.ActivityInstanceId, dueAt);
 
         var snapshot = await QueryService.GetStateSnapshot(instanceId);
         Assert.AreEqual(1, snapshot!.ActiveActivities.Count(a => a.ActivityId == "escalate"),
             "one timer, one escalation");
+        Assert.IsNull(second, "a one-shot timer re-arms nothing");
+        Assert.IsTrue(snapshot.ActiveActivities.Any(a => a.ActivityId == "task"), "the host keeps running");
+    }
+
+    [TestMethod]
+    public async Task RedeliveredTimerTick_OfACycleRepetition_ReArmsWithoutFiringAgain()
+    {
+        var start = new StartEvent("start");
+        var task = new TaskActivity("task");
+        var end = new EndEvent("end");
+        var remind = new TaskActivity("remind");
+        var remindEnd = new EndEvent("remindEnd");
+        var reminder = new BoundaryTimerEvent("reminder", "task", new TimerDefinition(TimerType.Cycle, "R3/PT1H"), IsInterrupting: false);
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "redelivered-cycle-tick",
+            Activities = [start, task, end, remind, remindEnd, reminder],
+            SequenceFlows =
+            [
+                new("f1", start, task), new("f2", task, end),
+                new("f3", reminder, remind), new("f4", remind, remindEnd)
+            ]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var instanceId = grain.GetPrimaryKey();
+        var host = (await QueryService.GetStateSnapshot(instanceId))!.ActiveActivities.Single(a => a.ActivityId == "task");
+        var firstDue = DateTimeOffset.UtcNow;
+
+        // The first repetition fires; its reply is lost, so the retry delivers the same tick again.
+        var afterFirst = await grain.HandleTimerFired("reminder", host.ActivityInstanceId, firstDue);
+        var afterRetry = await grain.HandleTimerFired("reminder", host.ActivityInstanceId, firstDue);
+        var afterRetrySnapshot = await QueryService.GetStateSnapshot(instanceId);
+
+        // The re-armed second repetition falls due later and fires.
+        var afterSecond = await grain.HandleTimerFired("reminder", host.ActivityInstanceId, firstDue.AddHours(1));
+        var afterSecondSnapshot = await QueryService.GetStateSnapshot(instanceId);
+
+        Assert.AreEqual(TimeSpan.FromHours(1), afterFirst, "R3: two repetitions are left after the first");
+        Assert.AreEqual(TimeSpan.FromHours(1), afterRetry,
+            "the redelivered tick re-arms the next repetition the lost reply would have re-armed");
+        Assert.AreEqual(1, afterRetrySnapshot!.ActiveActivities.Count(a => a.ActivityId == "remind"),
+            "the redelivered tick does not fire the repetition again");
+        Assert.AreEqual(TimeSpan.FromHours(1), afterSecond, "R3: one repetition is left after the second");
+        Assert.AreEqual(2, afterSecondSnapshot!.ActiveActivities.Count(a => a.ActivityId == "remind"),
+            "the next repetition still fires");
+    }
+
+    [TestMethod]
+    public async Task RedeliveredTimerTick_FiresANonInterruptingTimerEventSubProcessOnce()
+    {
+        var start = new StartEvent("start");
+        var task = new TaskActivity("task");
+        var end = new EndEvent("end");
+        var remindStart = new TimerStartEvent("remindStart", new TimerDefinition(TimerType.Duration, "PT1H"));
+        var remind = new TaskActivity("remind");
+        var remindEnd = new EndEvent("remindEnd");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "redelivered-tick-esp",
+            Activities =
+            [
+                start, task, end,
+                new EventSubProcess("reminder")
+                {
+                    Activities = [remindStart, remind, remindEnd],
+                    SequenceFlows = [new("r1", remindStart, remind), new("r2", remind, remindEnd)],
+                    IsInterrupting = false
+                }
+            ],
+            SequenceFlows = [new("f1", start, task), new("f2", task, end)]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var instanceId = grain.GetPrimaryKey();
+
+        var dueAt = DateTimeOffset.UtcNow;
+        await grain.HandleTimerFired("remindStart", instanceId, dueAt);
+        await grain.HandleTimerFired("remindStart", instanceId, dueAt);
+
+        var snapshot = await QueryService.GetStateSnapshot(instanceId);
+        Assert.AreEqual(1, snapshot!.ActiveActivities.Count(a => a.ActivityId == "remind"),
+            "one timer, one handler");
     }
 
     // ---------- Non-interrupting boundary that fires more than once ----------

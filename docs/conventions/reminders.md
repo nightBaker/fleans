@@ -87,11 +87,18 @@ the bound holds cluster-wide (about silos × the value), not as a cap on one sil
   only turn into a logged failure.
 - **A failing delivery is retried for a day, then dropped (#854).** A delivery that throws (an
   instance that can no longer activate, say) is retried every minute. The first failure (Warning
-  10009) replaces the `timer-callback` reminder with `timer-callback-retry`, so the retry
+  10009) replaces the `timer-callback` reminder with `timer-callback-retry:{ticks}`, so the retry
   reminder's `FirstTickTime` dates the failures — time the tick spent deferred or lagging before it
   first failed doesn't count. Once the retries have failed for longer than
   `TimerCallbackGrain.GiveUpAfter` (1 day), Error 10008 is logged and the reminder is removed
   instead of ticking forever.
+- **A repeated tick fires a timer once (#1137).** `TimerCallbackGrain` passes the tick's due time
+  to `HandleTimerFired`: the reminder's `FirstTickTime`, or for a retry the due time of the tick
+  that failed, which the retry reminder carries in its name (`timer-callback-retry:{ticks}`;
+  `Cancel` removes every `timer-callback*` reminder of the grain). The instance records the due
+  time of each non-interrupting timer fire, so a tick that comes again after a lost reply or a
+  failed unregister fires nothing; for a cycle it only returns the next repetition's interval to
+  re-arm. Details: `docs/conventions/invariants.md` (stream-redelivery guard 6).
 - **Timer start events are idempotent per tick (#751).** `TimerStartEventSchedulerGrain` saves the
   id of the instance a tick starts before starting it, so a tick redelivered after a crash starts
   the same instance again (a no-op) rather than a second one. A tick for a process that is

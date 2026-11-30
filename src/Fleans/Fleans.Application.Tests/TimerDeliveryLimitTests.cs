@@ -78,7 +78,10 @@ public class TimerDeliveryLimitTests : WorkflowTestBase
 
         // Assert — lag is not failure: the delivery keeps retrying under the retry reminder.
         Assert.IsNull(await ReadReminder(timerGrain, TimerReminderName));
-        Assert.IsNotNull(await ReadReminder(timerGrain, RetryReminderName), "the failure is retried, not abandoned");
+        var retry = await ReadRetryReminder(timerGrain);
+        Assert.IsNotNull(retry, "the failure is retried, not abandoned");
+        Assert.AreEqual($"{RetryReminderName}:{lagged.FirstTickTime.Ticks}", retry.ReminderName,
+            "the retry carries the due time of the tick it repeats (#1137)");
     }
 
     [TestMethod]
@@ -94,7 +97,7 @@ public class TimerDeliveryLimitTests : WorkflowTestBase
 
         // Assert — no reminder is left ticking.
         Assert.IsNull(await ReadReminder(timerGrain, TimerReminderName));
-        Assert.IsNull(await ReadReminder(timerGrain, RetryReminderName));
+        Assert.IsNull(await ReadRetryReminder(timerGrain));
     }
 
     private ITimerCallbackGrain FailingTimerGrain() =>
@@ -189,6 +192,10 @@ public class TimerDeliveryLimitTests : WorkflowTestBase
     private async Task<ReminderEntry?> ReadReminder(ITimerCallbackGrain timerGrain, string name) =>
         await SiloServices(Cluster.Primary).GetRequiredService<IReminderTable>()
             .ReadRow(timerGrain.GetGrainId(), name);
+
+    private async Task<ReminderEntry?> ReadRetryReminder(ITimerCallbackGrain timerGrain) =>
+        (await SiloServices(Cluster.Primary).GetRequiredService<IReminderTable>().ReadRows(timerGrain.GetGrainId()))
+            .Reminders.FirstOrDefault(r => r.ReminderName.StartsWith(RetryReminderName, StringComparison.Ordinal));
 
     private static TickStatus Tick() => new(DateTime.UtcNow, TimeSpan.FromMinutes(1), DateTime.UtcNow);
 
