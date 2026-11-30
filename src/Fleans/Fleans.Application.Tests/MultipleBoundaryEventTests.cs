@@ -9,7 +9,8 @@ namespace Fleans.Application.Tests;
 /// <summary>
 /// An interrupting multiple boundary event (message + signal + timer) on a task: whichever definition fires first
 /// interrupts the task and takes the boundary path once, and the other definitions are released, so a later
-/// message or signal reaches nobody.
+/// message or signal reaches nobody. A non-interrupting one fires on every message or signal while the task is
+/// active, and releases them all when the task completes (#1138).
 /// </summary>
 [TestClass]
 public class MultipleBoundaryEventTests : WorkflowTestBase
@@ -44,6 +45,69 @@ public class MultipleBoundaryEventTests : WorkflowTestBase
         await run.Instance.HandleTimerFired("anyEvent", run.TaskInstanceId);
 
         await AssertBoundaryTakenOnce(run, messageReleased: false);
+    }
+
+    [TestMethod]
+    public async Task NonInterrupting_FiresOnEveryMessageAndSignal_WhileTheTaskIsActive()
+    {
+        // Arrange — start → task1 → end; non-interrupting multiple boundary (two messages, one signal) on task1.
+        var orderId = $"order-{Guid.NewGuid():N}";
+        var signalName = $"multiBoundaryUpdate-{Guid.NewGuid():N}";
+        var task = new TaskActivity("task1");
+        var boundary = new MultipleBoundaryEvent("anyUpdate", "task1",
+            [new MessageEventDef("msgA"), new MessageEventDef("msgB"), new SignalEventDef("sig1")],
+            IsInterrupting: false);
+        var start = new StartEvent("start");
+        var end = new EndEvent("end");
+        var record = new TaskActivity("record");
+        var recordEnd = new EndEvent("record_end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "multiple-boundary-non-interrupting",
+            Activities = [start, task, end, boundary, record, recordEnd],
+            SequenceFlows =
+            [
+                new SequenceFlow("f1", start, task),
+                new SequenceFlow("f2", task, end),
+                new SequenceFlow("f3", boundary, record),
+                new SequenceFlow("f4", record, recordEnd)
+            ],
+            Messages =
+            [
+                new MessageDefinition("msgA", "multiBoundaryUpdateA", "orderId"),
+                new MessageDefinition("msgB", "multiBoundaryUpdateB", "orderId")
+            ],
+            Signals = [new SignalDefinition("sig1", signalName)]
+        };
+        var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        var instanceId = instance.GetPrimaryKey();
+        dynamic vars = new ExpandoObject();
+        vars.orderId = orderId;
+        await instance.StartWorkflow(workflow, variables: (ExpandoObject)vars);
+        var messageA = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.Build("multiBoundaryUpdateA", orderId));
+        var messageB = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.Build("multiBoundaryUpdateB", orderId));
+
+        // Act — message A twice, then the signal twice.
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("multiBoundaryUpdateA", orderId), "first message A");
+        Assert.IsTrue(await messageA.DeliverMessage(new ExpandoObject()), "second message A");
+        Assert.AreEqual(1, await BroadcastSignalWhenSubscribed(signalName), "first signal");
+        await WaitForCondition(instanceId, s => s.ActiveActivities.Count(a => a.ActivityId == "record") == 3);
+        Assert.AreEqual(1, await BroadcastSignalWhenSubscribed(signalName, timeoutMs: 5000), "second signal");
+
+        // Assert — every trigger took the boundary path and the task is still active.
+        var running = await WaitForCondition(instanceId,
+            s => s.ActiveActivities.Count(a => a.ActivityId == "record") == 4, timeoutMs: 5000);
+        Assert.AreEqual(4, running.ActiveActivities.Count(a => a.ActivityId == "record"), "one path per trigger");
+        Assert.IsTrue(running.ActiveActivityIds.Contains("task1"), "the task keeps running");
+
+        // Completing the task releases every definition: message B was never delivered, A was re-armed.
+        await instance.CompleteActivity("task1", new ExpandoObject());
+        await WaitForCondition(instanceId, s => s.CompletedActivityIds.Contains("end"));
+        Assert.IsFalse(await messageA.DeliverMessage(new ExpandoObject()), "message A is released");
+        Assert.IsFalse(await messageB.DeliverMessage(new ExpandoObject()), "message B is released");
+        Assert.AreEqual(0, await BroadcastSignal(signalName), "the signal is released");
     }
 
     private sealed record Run(IWorkflowInstanceGrain Instance, Guid InstanceId, Guid TaskInstanceId, string OrderId, string SignalName);

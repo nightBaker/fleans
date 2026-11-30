@@ -21,6 +21,24 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task Subscribe_BySameSubscriberAgain_IsNoOp_AndKeepsTheSubscription()
+    {
+        // Arrange — a non-interrupting multiple boundary re-arms every message it waits for (#1138).
+        var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>($"sm-test/same-{Guid.NewGuid():N}");
+        var (instanceId, hostId) = (Guid.NewGuid(), Guid.NewGuid());
+        await grain.Subscribe(instanceId, "boundary1", hostId);
+
+        // Act
+        await grain.Subscribe(instanceId, "boundary1", hostId);
+
+        // Assert — still one subscriber: another one is a duplicate, and an unsubscribe empties it.
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await grain.Subscribe(instanceId, "boundary1", Guid.NewGuid()));
+        await grain.Unsubscribe();
+        Assert.IsFalse(await grain.DeliverMessage(new ExpandoObject()));
+    }
+
+    [TestMethod]
     public async Task Unsubscribe_OnEmpty_IsNoOp()
     {
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>("sm-test/key3");
