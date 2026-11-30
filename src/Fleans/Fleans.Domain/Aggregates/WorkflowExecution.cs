@@ -1955,26 +1955,30 @@ public partial class WorkflowExecution
             // For message boundaries, the fired message's subscription was already removed
             // by DeliverMessage. Skip it in unsubscribe to avoid deadlocks.
             var firedMessageDef = _definition.GetMessageDefinition(boundaryMessage.MessageDefinitionId);
+            // Resolved before anything is emitted: a key that fails to resolve leaves no half-applied fire.
+            var rearm = BuildBoundaryResubscribeEffects(boundaryMessage, entry, messages: true);
             return [.. HandleBoundaryEventFired(
                 boundaryMessage, boundaryMessage.AttachedToActivityId,
                 boundaryMessage.IsInterrupting, entry, variables,
                 skipTimerActivityId: null,
                 skipMessageName: firedMessageDef.Name,
                 skipSignalName: null),
-                .. BuildBoundaryResubscribeEffects(boundaryMessage, entry, messages: true)];
+                .. rearm];
         }
 
         if (activity is MultipleBoundaryEvent multiBoundaryMsg)
         {
             // Message subscription was already removed by the correlation grain.
             // HandleBoundaryEventFired + boundary unsubscribe will clean up remaining watchers.
+            // Resolved before anything is emitted: a key that fails to resolve leaves no half-applied fire.
+            var rearm = BuildBoundaryResubscribeEffects(multiBoundaryMsg, entry, messages: true);
             return [.. HandleBoundaryEventFired(
                 multiBoundaryMsg, multiBoundaryMsg.AttachedToActivityId,
                 multiBoundaryMsg.IsInterrupting, entry, variables,
                 skipTimerActivityId: null,
                 skipMessageName: null,
                 skipSignalName: null),
-                .. BuildBoundaryResubscribeEffects(multiBoundaryMsg, entry, messages: true)];
+                .. rearm];
         }
 
         // Multiple intermediate catch message: cancel siblings, then complete.
@@ -2031,25 +2035,27 @@ public partial class WorkflowExecution
             // For signal boundaries, the fired signal's subscription was already removed.
             // Skip it in unsubscribe to avoid deadlocks.
             var firedSignalDef = _definition.GetSignalDefinition(boundarySignal.SignalDefinitionId);
+            var rearm = BuildBoundaryResubscribeEffects(boundarySignal, entry, messages: false);
             return [.. HandleBoundaryEventFired(
                 boundarySignal, boundarySignal.AttachedToActivityId,
                 boundarySignal.IsInterrupting, entry, new ExpandoObject(),
                 skipTimerActivityId: null,
                 skipMessageName: null,
                 skipSignalName: firedSignalDef.Name),
-                .. BuildBoundaryResubscribeEffects(boundarySignal, entry, messages: false)];
+                .. rearm];
         }
 
         if (activity is MultipleBoundaryEvent multiBoundarySignal)
         {
             // Signal subscription was already removed by the signal correlation grain.
+            var rearm = BuildBoundaryResubscribeEffects(multiBoundarySignal, entry, messages: false);
             return [.. HandleBoundaryEventFired(
                 multiBoundarySignal, multiBoundarySignal.AttachedToActivityId,
                 multiBoundarySignal.IsInterrupting, entry, new ExpandoObject(),
                 skipTimerActivityId: null,
                 skipMessageName: null,
                 skipSignalName: null),
-                .. BuildBoundaryResubscribeEffects(multiBoundarySignal, entry, messages: false)];
+                .. rearm];
         }
 
         // Multiple intermediate catch signal: cancel siblings, then complete
@@ -3877,7 +3883,8 @@ public partial class WorkflowExecution
     /// boundary fire again while its host stays active (#1138). For a multiple boundary every
     /// definition of the fired kind subscribes again; a subscriber that is still subscribed is a
     /// no-op in both correlation grains. Both grains are [Reentrant] and buffer a subscribe that
-    /// arrives mid-delivery, as for a non-interrupting event sub-process.
+    /// arrives mid-delivery, as for a non-interrupting event sub-process. The key resolves against
+    /// the host's execution scope, as at registration (<see cref="BoundarableActivity"/>).
     /// </summary>
     private List<IInfrastructureEffect> BuildBoundaryResubscribeEffects(
         Activity boundaryActivity, ActivityInstanceEntry hostEntry, bool messages)
@@ -3899,7 +3906,7 @@ public partial class WorkflowExecution
             {
                 var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                 effects.Add(new SubscribeMessageEffect(
-                    messageDef.Name, ResolveCorrelationKey(messageDef, hostEntry.VariablesId),
+                    messageDef.Name, ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId),
                     _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId));
             }
             else if (!messages && definition is SignalEventDef sigDef)

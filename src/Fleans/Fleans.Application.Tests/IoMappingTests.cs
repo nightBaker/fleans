@@ -718,6 +718,34 @@ public class IoMappingTests : WorkflowTestBase
         CollectionAssert.DoesNotContain(snapshot.CompletedActivityIds, "end");
     }
 
+    [TestMethod]
+    public async Task NonInterruptingMessageBoundary_OnTaskWithInputs_ReArmsOnTheKeyItRegisteredWith()
+    {
+        // Arrange — the correlation variable exists only in the task's input scope, where the
+        // boundary registered its subscription (#1138).
+        var orderId = $"order-{Guid.NewGuid():N}";
+        var task = new TaskActivity("task") { InputMappings = [new InputMapping("=orderRef", "orderId")] };
+        var boundary = new MessageBoundaryEvent("statusUpdate", "task", "msg", IsInterrupting: false);
+        var record = new TaskActivity("record");
+        var recordEnd = new EndEvent("recordEnd");
+        var workflow = Linear("io-repeated-message-boundary", task);
+        workflow.Activities.AddRange([boundary, record, recordEnd]);
+        workflow.SequenceFlows.AddRange([new SequenceFlow("f3", boundary, record), new SequenceFlow("f4", record, recordEnd)]);
+        workflow.Messages.Add(new MessageDefinition("msg", "ioOrderStatus", "orderId"));
+        var instance = await Start(workflow, Vars(("orderRef", orderId)));
+        var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.Build("ioOrderStatus", orderId));
+
+        // Act
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioOrderStatus", orderId), "first status update");
+        var second = await correlation.DeliverMessage(new ExpandoObject());
+
+        // Assert
+        Assert.IsTrue(second, "the boundary re-armed on the input-scope key");
+        var snapshot = await QueryService.GetStateSnapshot(instance.GetPrimaryKey());
+        Assert.AreEqual(2, snapshot!.ActiveActivities.Count(a => a.ActivityId == "record"));
+    }
+
     // --- helpers ---
 
     private static ExpandoObject Vars(params (string Key, object? Value)[] entries)
