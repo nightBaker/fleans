@@ -1776,6 +1776,10 @@ public partial class WorkflowExecution
             // ESP timer: root-scope guard is _state.IsCompleted; SubProcess-scoped guard
             // is the container entry being missing or completed (mirrors
             // TryActivateTimerEventSubProcess).
+            // A spent bounded cycle is stale too (#1136).
+            if (_state.GetTimerCycleState(hostActivityInstanceId, timerActivityId) is { } cycle
+                && cycle.IsExhaustedCycle())
+                return true;
             if (hostActivityInstanceId == _state.Id)
                 return _state.IsCompleted;
             var containerEntry = _state.FindEntry(hostActivityInstanceId);
@@ -3440,6 +3444,13 @@ public partial class WorkflowExecution
                 && e.ScopeId == enclosingScopeContainerId))
             return [];
 
+        // A bounded cycle that already fired its last repetition in this scope is spent: a late
+        // tick (a reminder whose removal failed) neither runs the handler nor restarts the count.
+        var hostId = enclosingScopeContainerId ?? _state.Id;
+        var tracked = _state.GetTimerCycleState(hostId, timerStart.ActivityId);
+        if (tracked is not null && tracked.IsExhaustedCycle())
+            return [];
+
         var enclosingScopeVariablesId = ResolveEnclosingScopeVariablesId(enclosingScopeContainerId);
         var effects = new List<IInfrastructureEffect>();
 
@@ -3455,17 +3466,17 @@ public partial class WorkflowExecution
         // unregister path invoked by SpawnEventSubProcessHandler will tear the
         // subscription down — we only re-register for non-interrupting cycle.
         // The remaining repetitions live in state per (scope host, timer start), like a boundary
-        // cycle timer's; the definition only seeds the first fire (#1136).
+        // cycle timer's; the definition only seeds the first fire. The last repetition leaves an
+        // exhausted marker that the scope's close removes (#1136).
         if (!eventSubProcess.IsInterrupting
             && timerStart.TimerDefinition.Type == TimerType.Cycle)
         {
-            var hostId = enclosingScopeContainerId ?? _state.Id;
-            var tracked = _state.GetTimerCycleState(hostId, timerStart.ActivityId);
             var currentCycle = tracked ?? timerStart.TimerDefinition;
             var nextCycle = currentCycle.DecrementCycle();
-            // An infinite cycle (R/) and a single repetition change nothing worth journaling.
-            if (!ReferenceEquals(nextCycle, currentCycle) && (nextCycle is not null || tracked is not null))
-                Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId, nextCycle));
+            // An infinite cycle (R/) returns itself: nothing to journal.
+            if (!ReferenceEquals(nextCycle, currentCycle))
+                Emit(new TimerCycleUpdated(hostId, timerStart.ActivityId,
+                    nextCycle ?? currentCycle.ToExhaustedCycle()));
             if (nextCycle is not null)
             {
                 effects.Add(new RegisterTimerEffect(

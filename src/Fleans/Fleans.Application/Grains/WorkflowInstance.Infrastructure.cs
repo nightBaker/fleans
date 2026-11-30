@@ -1227,7 +1227,7 @@ public partial class WorkflowInstance
                 LogUserTaskUnregistered(userTaskUnreg.ActivityInstanceId);
                 break;
             case TimerCycleUpdated timerCycle:
-                LogTimerCycleUpdated(timerCycle.HostActivityInstanceId, timerCycle.TimerActivityId, timerCycle.RemainingCycle is not null);
+                LogTimerCycleUpdated(timerCycle.HostActivityInstanceId, timerCycle.TimerActivityId, timerCycle.RemainingCycle is { } remaining && !remaining.IsExhaustedCycle());
                 break;
             case ConditionalWatcherRegistered condReg:
                 LogConditionalWatcherRegistered(condReg.ConditionExpression, condReg.ActivityId);
