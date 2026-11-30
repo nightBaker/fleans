@@ -73,6 +73,15 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                     LogSubscribed(grainKey, workflowInstanceId, activityId);
                     break;
 
+                // The same subscriber again (a non-interrupting multiple boundary re-arming every
+                // message it waits for, #1138) is a no-op; another one is a duplicate.
+                case MessageSubscriptionStatus.Subscribed
+                    when _state.State.Subscription is { } current
+                         && current.WorkflowInstanceId == workflowInstanceId
+                         && current.ActivityId == activityId
+                         && current.HostActivityInstanceId == hostActivityInstanceId:
+                    break;
+
                 case MessageSubscriptionStatus.Subscribed:
                     throw new InvalidOperationException(
                         $"Duplicate subscription: grain '{grainKey}' already has a subscriber.");

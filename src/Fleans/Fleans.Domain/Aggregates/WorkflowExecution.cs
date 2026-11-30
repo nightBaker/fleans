@@ -1955,24 +1955,26 @@ public partial class WorkflowExecution
             // For message boundaries, the fired message's subscription was already removed
             // by DeliverMessage. Skip it in unsubscribe to avoid deadlocks.
             var firedMessageDef = _definition.GetMessageDefinition(boundaryMessage.MessageDefinitionId);
-            return HandleBoundaryEventFired(
+            return [.. HandleBoundaryEventFired(
                 boundaryMessage, boundaryMessage.AttachedToActivityId,
                 boundaryMessage.IsInterrupting, entry, variables,
                 skipTimerActivityId: null,
                 skipMessageName: firedMessageDef.Name,
-                skipSignalName: null);
+                skipSignalName: null),
+                .. BuildBoundaryResubscribeEffects(boundaryMessage, entry, messages: true)];
         }
 
         if (activity is MultipleBoundaryEvent multiBoundaryMsg)
         {
             // Message subscription was already removed by the correlation grain.
             // HandleBoundaryEventFired + boundary unsubscribe will clean up remaining watchers.
-            return HandleBoundaryEventFired(
+            return [.. HandleBoundaryEventFired(
                 multiBoundaryMsg, multiBoundaryMsg.AttachedToActivityId,
                 multiBoundaryMsg.IsInterrupting, entry, variables,
                 skipTimerActivityId: null,
                 skipMessageName: null,
-                skipSignalName: null);
+                skipSignalName: null),
+                .. BuildBoundaryResubscribeEffects(multiBoundaryMsg, entry, messages: true)];
         }
 
         // Multiple intermediate catch message: cancel siblings, then complete.
@@ -2029,23 +2031,25 @@ public partial class WorkflowExecution
             // For signal boundaries, the fired signal's subscription was already removed.
             // Skip it in unsubscribe to avoid deadlocks.
             var firedSignalDef = _definition.GetSignalDefinition(boundarySignal.SignalDefinitionId);
-            return HandleBoundaryEventFired(
+            return [.. HandleBoundaryEventFired(
                 boundarySignal, boundarySignal.AttachedToActivityId,
                 boundarySignal.IsInterrupting, entry, new ExpandoObject(),
                 skipTimerActivityId: null,
                 skipMessageName: null,
-                skipSignalName: firedSignalDef.Name);
+                skipSignalName: firedSignalDef.Name),
+                .. BuildBoundaryResubscribeEffects(boundarySignal, entry, messages: false)];
         }
 
         if (activity is MultipleBoundaryEvent multiBoundarySignal)
         {
             // Signal subscription was already removed by the signal correlation grain.
-            return HandleBoundaryEventFired(
+            return [.. HandleBoundaryEventFired(
                 multiBoundarySignal, multiBoundarySignal.AttachedToActivityId,
                 multiBoundarySignal.IsInterrupting, entry, new ExpandoObject(),
                 skipTimerActivityId: null,
                 skipMessageName: null,
-                skipSignalName: null);
+                skipSignalName: null),
+                .. BuildBoundaryResubscribeEffects(multiBoundarySignal, entry, messages: false)];
         }
 
         // Multiple intermediate catch signal: cancel siblings, then complete
@@ -3865,6 +3869,48 @@ public partial class WorkflowExecution
         }
 
         return effects.AsReadOnly();
+    }
+
+    /// <summary>
+    /// Re-arms a non-interrupting message (<paramref name="messages"/>) or signal boundary after it
+    /// fired: the correlation grain consumed its subscription on delivery, and BPMN lets the
+    /// boundary fire again while its host stays active (#1138). For a multiple boundary every
+    /// definition of the fired kind subscribes again; a subscriber that is still subscribed is a
+    /// no-op in both correlation grains. Both grains are [Reentrant] and buffer a subscribe that
+    /// arrives mid-delivery, as for a non-interrupting event sub-process.
+    /// </summary>
+    private List<IInfrastructureEffect> BuildBoundaryResubscribeEffects(
+        Activity boundaryActivity, ActivityInstanceEntry hostEntry, bool messages)
+    {
+        var (isInterrupting, definitions) = boundaryActivity switch
+        {
+            MessageBoundaryEvent m => (m.IsInterrupting, (List<EventDefinition>)[new MessageEventDef(m.MessageDefinitionId)]),
+            SignalBoundaryEvent s => (s.IsInterrupting, [new SignalEventDef(s.SignalDefinitionId)]),
+            MultipleBoundaryEvent multi => (multi.IsInterrupting, multi.Definitions),
+            _ => (true, [])
+        };
+
+        var effects = new List<IInfrastructureEffect>();
+        if (isInterrupting) return effects;
+
+        foreach (var definition in definitions)
+        {
+            if (messages && definition is MessageEventDef msgDef)
+            {
+                var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
+                effects.Add(new SubscribeMessageEffect(
+                    messageDef.Name, ResolveCorrelationKey(messageDef, hostEntry.VariablesId),
+                    _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId));
+            }
+            else if (!messages && definition is SignalEventDef sigDef)
+            {
+                effects.Add(new SubscribeSignalEffect(
+                    _definition.GetSignalDefinition(sigDef.SignalDefinitionId).Name,
+                    _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId));
+            }
+        }
+
+        return effects;
     }
 
     /// <summary>

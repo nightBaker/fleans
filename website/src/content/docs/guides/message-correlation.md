@@ -224,6 +224,10 @@ A long-running workflow correlates against more than one message at different po
 
 Each catch resolves its key against the variable scope at the moment it is reached, so the second catch can correlate on a value computed only after the first one completed. Pair this with [Variables and Scope](/fleans/guides/variables-and-scope/) to reason about which scope the variable lives in when the subscription registers.
 
+### Pattern 4 — Repeated updates while a task runs (non-interrupting boundary)
+
+A non-interrupting message boundary (`cancelActivity="false"`) on a task takes the boundary path on **every** message with its key while the task is active, for example each status update of one order: after a delivery the subscription is armed again, so the next `POST /Execution/message` with the same key returns `delivered: true` too. When the task completes, the subscription is released and a later message returns 404. A non-interrupting signal boundary behaves the same way for repeated broadcasts.
+
 ## Common pitfalls
 
 :::caution[Forgetting the `=` prefix]

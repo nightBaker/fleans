@@ -945,7 +945,6 @@ public class EnterprisePatternTests : WorkflowTestBase
     // ---------- Non-interrupting boundary that fires more than once ----------
 
     [TestMethod]
-    [Ignore("Blocked by #1138")]
     public async Task NonInterruptingMessageBoundary_ReceivesEveryMessage_WhileItsHostIsActive()
     {
         var start = new StartEvent("start");
@@ -984,7 +983,6 @@ public class EnterprisePatternTests : WorkflowTestBase
     }
 
     [TestMethod]
-    [Ignore("Blocked by #1138")]
     public async Task NonInterruptingSignalBoundary_ReceivesEveryBroadcast_WhileItsHostIsActive()
     {
         var start = new StartEvent("start");
