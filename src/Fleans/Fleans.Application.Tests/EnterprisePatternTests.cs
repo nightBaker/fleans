@@ -585,10 +585,10 @@ public class EnterprisePatternTests : WorkflowTestBase
             "the compensation throw failed with its handler");
         Assert.IsFalse(snapshot.CompletedActivities.Any(a => a.ActivityId == "errEnd"),
             "the handler does not continue past the failed compensation");
+        Assert.IsTrue(snapshot.IsFailed, "the failed rollback is caught by nothing, so the instance fails (#1142)");
     }
 
     [TestMethod]
-    [Ignore("Blocked by #1142")]
     public async Task FailedActivity_InsideAnErrorEventSubProcess_FailsTheInstance()
     {
         var workflow = SagaWorkflow(new ScriptTask("notify", "FAIL", "csharp"));
@@ -599,6 +599,131 @@ public class EnterprisePatternTests : WorkflowTestBase
 
         Assert.IsTrue(snapshot.IsFailed,
             "the error handler itself failed and nothing caught it: the instance must end as failed");
+    }
+
+    [TestMethod]
+    public async Task FailedActivity_InsideAnErrorEventSubProcess_OfASubProcess_FailsTheSubProcess()
+    {
+        var subStart = new StartEvent("subStart");
+        var charge = new ScriptTask("charge", "FAIL", "csharp");
+        var subEnd = new EndEvent("subEnd");
+        var errStart = new ErrorStartEvent("errStart", null);
+        var notify = new ScriptTask("notify", "FAIL", "csharp");
+        var errEnd = new EndEvent("errEnd");
+        var order = new SubProcess("order")
+        {
+            Activities =
+            [
+                subStart, charge, subEnd,
+                new EventSubProcess("rollback")
+                {
+                    Activities = [errStart, notify, errEnd],
+                    SequenceFlows = [new("e1", errStart, notify), new("e2", notify, errEnd)],
+                    IsInterrupting = true
+                }
+            ],
+            SequenceFlows = [new("s1", subStart, charge), new("s2", charge, subEnd)]
+        };
+        var start = new StartEvent("start");
+        var after = AutoTask("after");
+        var end = new EndEvent("end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "failed-handler-in-sub-process",
+            Activities = [start, order, after, end],
+            SequenceFlows = [new("f1", start, order), new("f2", order, after), new("f3", after, end)]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var snapshot = await WaitForCondition(grain.GetPrimaryKey(), s => s.IsCompleted);
+
+        Assert.IsTrue(snapshot.IsFailed, "the failed handler fails the sub-process, and nothing catches that");
+        Assert.IsFalse(snapshot.CompletedActivities.Any(a => a.ActivityId == "after"),
+            "the process does not continue past the sub-process as if the handler had succeeded");
+        Assert.IsNotNull(snapshot.CompletedActivities.Single(a => a.ActivityId == "order").ErrorState,
+            "the sub-process itself failed");
+    }
+
+    [TestMethod]
+    public async Task FailedActivity_InsideAnErrorEventSubProcess_OfATransaction_FailsTheInstance()
+    {
+        var txStart = new StartEvent("txStart");
+        var charge = new ScriptTask("charge", "FAIL", "csharp");
+        var txEnd = new EndEvent("txEnd");
+        var errStart = new ErrorStartEvent("errStart", null);
+        var notify = new ScriptTask("notify", "FAIL", "csharp");
+        var errEnd = new EndEvent("errEnd");
+        var tx = new Transaction("tx")
+        {
+            Activities =
+            [
+                txStart, charge, txEnd,
+                new EventSubProcess("rollback")
+                {
+                    Activities = [errStart, notify, errEnd],
+                    SequenceFlows = [new("e1", errStart, notify), new("e2", notify, errEnd)],
+                    IsInterrupting = true
+                }
+            ],
+            SequenceFlows = [new("t1", txStart, charge), new("t2", charge, txEnd)]
+        };
+        var start = new StartEvent("start");
+        var end = new EndEvent("end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "failed-handler-in-transaction",
+            Activities = [start, tx, end],
+            SequenceFlows = [new("f1", start, tx), new("f2", tx, end)]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var snapshot = await WaitForCondition(grain.GetPrimaryKey(), s => s.IsCompleted);
+
+        Assert.IsTrue(snapshot.IsFailed, "the transaction ends in Hazard and nothing catches its failure");
+        Assert.IsFalse(snapshot.CompletedActivities.Any(a => a.ActivityId == "end"),
+            "the process does not continue past the transaction");
+    }
+
+    [TestMethod]
+    public async Task FailedActivity_InsideAnErrorEventSubProcess_CaughtByItsOwnBoundary_CompletesTheInstance()
+    {
+        var start = new StartEvent("start");
+        var charge = new ScriptTask("charge", "FAIL", "csharp");
+        var end = new EndEvent("end");
+        var errStart = new ErrorStartEvent("errStart", null);
+        var notify = new ScriptTask("notify", "FAIL", "csharp");
+        var errEnd = new EndEvent("errEnd");
+        var notifyFailed = new BoundaryErrorEvent("notifyFailed", "notify", null);
+        var fallbackEnd = new EndEvent("fallbackEnd");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "failed-handler-caught-inside",
+            Activities =
+            [
+                start, charge, end,
+                new EventSubProcess("rollback")
+                {
+                    Activities = [errStart, notify, errEnd, notifyFailed, fallbackEnd],
+                    SequenceFlows =
+                    [
+                        new("e1", errStart, notify), new("e2", notify, errEnd),
+                        new("e3", notifyFailed, fallbackEnd)
+                    ],
+                    IsInterrupting = true
+                }
+            ],
+            SequenceFlows = [new("f1", start, charge), new("f2", charge, end)]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var snapshot = await WaitForCondition(grain.GetPrimaryKey(), s => s.IsCompleted);
+
+        Assert.IsFalse(snapshot.IsFailed, "the boundary inside the handler caught its failure");
+        Assert.IsTrue(snapshot.CompletedActivities.Any(a => a.ActivityId == "fallbackEnd"),
+            "the boundary path reaches the handler's end");
     }
 
     [TestMethod]

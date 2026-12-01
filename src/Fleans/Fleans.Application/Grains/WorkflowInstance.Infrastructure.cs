@@ -297,7 +297,12 @@ public partial class WorkflowInstance
         if (hazardEffects.Count > 0)
             await PerformEffects(hazardEffects);
 
+        var scopeEventCountBefore = _execution.GetUncommittedEvents().Count;
         var (scopeEffects, completedHostIds, orphanedScopeIds) = _execution!.CompleteFinishedSubProcessScopes();
+        // A scope host the pass failed (an event sub-process whose handler failed, #1142) may have
+        // left a Transaction with nothing but failures: its Hazard flow starts in another pass.
+        var scopeHostFailed = _execution.GetUncommittedEvents().Skip(scopeEventCountBefore)
+            .OfType<ActivityFailed>().Any();
 
         // Advance compensation walk if the current handler has finished.
         // Called after scope completions so that any SubProcess-scoped handler completions
@@ -399,7 +404,7 @@ public partial class WorkflowInstance
         // that scope completes in another pass, as nothing else would run the loop again (#1134).
         // A walk that failed its thrower may have left a Transaction with nothing but the failure:
         // its Hazard flow starts in another pass too (#1135).
-        if (hazardHostFailed || completedThrowerId.HasValue || walkFailed)
+        if (hazardHostFailed || completedThrowerId.HasValue || walkFailed || scopeHostFailed)
             return [.. orphanedScopeIds, .. await HandleScopeCompletions(definition)];
 
         return orphanedScopeIds;
