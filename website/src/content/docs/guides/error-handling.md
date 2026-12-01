@@ -191,6 +191,16 @@ process, to the call activity of its parent). A sub-process does not fail when
 the error was caught inside it and that path reached an end, or when another of
 its branches reached an end event — it completes and the process goes on.
 
+An **event sub-process whose handler fails** follows the same rule. If an
+activity inside the handler fails and nothing catches it (an error event
+sub-process never catches errors from inside itself), the event sub-process
+fails with that error instead of completing: at the root the instance ends as
+**Failed**, and inside an embedded sub-process the sub-process fails and the
+failure continues outward from it. A saga rollback whose compensation handler
+fails inside an error event sub-process ends the same way. An error boundary
+on the failing handler activity still catches it, and the handler then
+completes normally.
+
 Before this behaviour existed, such an instance silently stayed *Running* with
 no active activities. If you need the workflow to continue instead, attach an
 error boundary event (a catch-all one with no `errorRef` works) or add an error

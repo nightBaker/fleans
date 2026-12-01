@@ -2256,19 +2256,37 @@ public partial class WorkflowExecution
                     : entry.VariablesId;
 
                 // A failed child whose error an error event sub-process of this scope caught is
-                // handled: the handler's end closes the scope like any other path (#1123). So is
-                // one a boundary event inside the scope caught, and one that left another branch
-                // to reach an end of the scope — the sub-process completes, as the process does
-                // at the root (TryDeferredWorkflowCompletion). EventSubProcesses have no boundary
-                // events, so an unhandled handler failure still closes the scope (the failure
-                // stays visible on the failed child entry).
+                // handled: the handler's end closes the scope like any other path (#1123) — unless
+                // that handler failed itself (#1142). So is one a boundary event inside the scope
+                // caught, and one that left another branch to reach an end of the scope — the
+                // sub-process completes, as the process does at the root
+                // (TryDeferredWorkflowCompletion).
                 // The latest failure is the one that left the scope: an error end event on the path
                 // of a caught failure rethrows under its own code.
+                var latestFailedChild = scopeEntries.Where(e => e.ErrorCode is not null)
+                    .OrderBy(e => e.CompletedAt ?? DateTimeOffset.MinValue)
+                    .LastOrDefault();
+
+                // An event sub-process whose handler failed with nothing caught and no token left
+                // fails too (#1142). Its failure was already searched for a catcher from the failed
+                // activity, through every enclosing scope, so it is not searched again (that search
+                // would find the event sub-process itself). The enclosing sub-process fails from it
+                // in the next pass; at the root, TryFailStalledWorkflow fails the instance.
+                if (isEventSubProcess
+                    && latestFailedChild is not null
+                    && !scopeEntries.Any(e => e.ErrorCode is null && !e.IsCancelled && EndsTokenOfItsScope(e)))
+                {
+                    allEffects.AddRange(FailEventSubProcessHost(entry, latestFailedChild));
+                    // Its handler scope is discarded, as on completion.
+                    if (_state.ScopeHostExecutionScopes.TryGetValue(entry.ActivityInstanceId, out var failedHandlerScopeId))
+                        allOrphanedScopeIds.Add(failedHandlerScopeId);
+                    anyCompleted = true;
+                    continue;
+                }
+
                 if (isSubProcess
-                    && scopeEntries.Where(e => e.ErrorCode is not null)
-                        .OrderBy(e => e.CompletedAt ?? DateTimeOffset.MinValue)
-                        .LastOrDefault() is { } failedChild
-                    && !scopeEntries.Any(IsErrorEventSubProcessEntry))
+                    && latestFailedChild is { } failedChild
+                    && !scopeEntries.Any(e => IsErrorEventSubProcessEntry(e) && e.ErrorCode is null))
                 {
                     // A Transaction ends in Hazard and fails from there (ActivatePendingHazardBoundaries).
                     if (activity is Transaction) continue;
@@ -2419,6 +2437,33 @@ public partial class WorkflowExecution
         }
 
         return (allEffects.AsReadOnly(), allCompletedHostIds.AsReadOnly(), allOrphanedScopeIds.AsReadOnly());
+    }
+
+    /// <summary>
+    /// Fails an event sub-process host whose handler failed with nothing to catch it (#1142),
+    /// carrying the handler's error.
+    /// </summary>
+    private List<IInfrastructureEffect> FailEventSubProcessHost(
+        ActivityInstanceEntry host, ActivityInstanceEntry failedChild)
+    {
+        var effects = new List<IInfrastructureEffect>();
+        var errorMessage = failedChild.ErrorState?.Message ?? string.Empty;
+
+        Emit(new ActivityFailed(host.ActivityInstanceId, failedChild.ErrorCode!, errorMessage));
+
+        // The handler's failed activity could not tell a parent workflow while its host was
+        // still running; the last live token ends here.
+        if (host.ScopeId is null
+            && _state.ParentWorkflowInstanceId.HasValue
+            && !_state.GetActiveActivities().Any())
+        {
+            effects.Add(new NotifyParentFailedEffect(
+                _state.ParentWorkflowInstanceId.Value,
+                _state.ParentActivityId!,
+                new CustomTaskFailedActivityException(failedChild.ErrorCode!, errorMessage)));
+        }
+
+        return effects;
     }
 
     private bool IsErrorEventSubProcessEntry(ActivityInstanceEntry entry)
