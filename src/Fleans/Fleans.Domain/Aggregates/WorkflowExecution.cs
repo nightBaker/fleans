@@ -3122,11 +3122,11 @@ public partial class WorkflowExecution
         RecordCompensationSnapshotIfCompensable(entry, variables ?? new ExpandoObject());
 
         Emit(new ActivityCompleted(entry.ActivityInstanceId, entry.VariablesId, variables));
-        RemoveInputScope(entry);
 
         var effects = new List<IInfrastructureEffect>();
 
-        // Unsubscribe boundary subscriptions on this activity
+        // Unsubscribe boundary subscriptions on this activity. Their correlation keys resolve in
+        // the input scope they were registered from, so this runs before that scope is dropped (#1154).
         effects.AddRange(BuildBoundaryUnsubscribeEffects(entry.ActivityId, entry));
 
         // Cancel event-based gateway siblings
@@ -3134,6 +3134,8 @@ public partial class WorkflowExecution
 
         // Clean up user task registry if applicable
         effects.AddRange(BuildUserTaskCleanupEffects(entry.ActivityInstanceId));
+
+        RemoveInputScope(entry);
 
         return effects.AsReadOnly();
     }
@@ -3972,7 +3974,7 @@ public partial class WorkflowExecution
 
             case MessageIntermediateCatchEvent msgCatch:
                 var messageDef = _definition.GetMessageDefinition(msgCatch.MessageDefinitionId);
-                var correlationKey = ResolveCorrelationKey(messageDef, catchEntry.VariablesId);
+                var correlationKey = ResolveCorrelationKey(messageDef, catchEntry.ExecutionVariablesId);
                 effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                 break;
 
@@ -4148,7 +4150,7 @@ public partial class WorkflowExecution
         {
             var messageDef = _definition.GetMessageDefinition(boundaryMsg.MessageDefinitionId);
             if (messageDef.Name == skipMessageName) continue;
-            var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.VariablesId);
+            var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
             effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
         }
 
@@ -4232,7 +4234,7 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, completedEntry.VariablesId);
+                    var correlationKey = ResolveCorrelationKey(messageDef, completedEntry.ExecutionVariablesId);
                     effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                     break;
 
@@ -4281,7 +4283,7 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.VariablesId);
+                    var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
                     effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                     break;
 
