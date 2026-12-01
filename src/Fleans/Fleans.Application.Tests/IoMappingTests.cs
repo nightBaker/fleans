@@ -808,6 +808,78 @@ public class IoMappingTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_AreReleasedWhenNothingCatchesTheFailure()
+    {
+        // Arrange
+        var key = $"order-{Guid.NewGuid():N}";
+        var instance = await Start(InputKeyedBoundariesWorkflow("io-boundary-release-uncaught"), Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act
+        await instance.FailActivity("task", new Exception("boom"));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.ActiveActivities.Count == 0);
+        Assert.IsNotNull(snapshot.CompletedActivities.Single(a => a.ActivityId == "task").ErrorState);
+        await AssertKeyIsFree(key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_AreReleasedWhenAnEnclosingScopeCatchesTheFailure()
+    {
+        // Arrange — the error boundary sits on the sub-process around the task.
+        var key = $"order-{Guid.NewGuid():N}";
+        var inner = InputKeyedBoundariesWorkflow("unused");
+        var sub = new SubProcess("sub")
+        {
+            Activities = inner.Activities.Where(a => a is not StartEvent and not EndEvent { ActivityId: "end" }).ToList(),
+            SequenceFlows = inner.SequenceFlows.Where(f => f.SequenceFlowId is "f3" or "f4").ToList()
+        };
+        var subStart = new StartEvent("subStart");
+        var subEnd = new EndEvent("subEnd");
+        var task = sub.Activities.Single(a => a.ActivityId == "task");
+        sub.Activities.AddRange([subStart, subEnd]);
+        sub.SequenceFlows.AddRange([new SequenceFlow("s1", subStart, task), new SequenceFlow("s2", task, subEnd)]);
+        var onError = new BoundaryErrorEvent("onError", "sub", null);
+        var errorEnd = new EndEvent("errorEnd");
+        var workflow = Linear("io-boundary-release-enclosing", sub);
+        workflow.Activities.AddRange([onError, errorEnd]);
+        workflow.SequenceFlows.Add(new SequenceFlow("f9", onError, errorEnd));
+        workflow.Messages.AddRange(inner.Messages);
+        var instance = await Start(workflow, Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act
+        await instance.FailActivity("task", new Exception("boom"));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "the sub-process's error boundary caught the failure");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "errorEnd");
+        await AssertKeyIsFree(key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_AreReleasedOnTheRegisteredKey_WhenTheResultChangesTheCorrelationVariable()
+    {
+        // Arrange — no input mapping: the key lives in the process scope the result merges into.
+        var key = $"order-{Guid.NewGuid():N}";
+        var workflow = InputKeyedBoundariesWorkflow("io-boundary-release-result");
+        var task = (TaskActivity)workflow.Activities.Single(a => a.ActivityId == "task");
+        workflow.Activities[workflow.Activities.IndexOf(task)] = task with { InputMappings = [] };
+        var instance = await Start(workflow, Vars(("orderId", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act — the result overwrites the correlation variable.
+        await instance.CompleteActivity("task", Vars(("orderId", $"other-{Guid.NewGuid():N}")));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed);
+        await AssertKeyIsFree(key);
+    }
+
+    [TestMethod]
     public async Task MessageBoundaries_OnTaskWithInputs_ReleaseTheInputKey_NotTheOuterOne()
     {
         // Arrange — the outer scope holds another value under the same name. Releasing that one
@@ -943,6 +1015,19 @@ public class IoMappingTests : WorkflowTestBase
             ],
             Messages = [new MessageDefinition("msgCancel", "order-cancelled", "orderId")]
         };
+    }
+
+    /// <summary>
+    /// A finished instance can leave a subscription behind that only a new subscriber on the same
+    /// key notices (a delivery to it is dropped as stale): a fresh instance must subscribe cleanly.
+    /// </summary>
+    private async Task AssertKeyIsFree(string key)
+    {
+        var next = await Start(InputKeyedBoundariesWorkflow($"io-boundary-next-{Guid.NewGuid():N}"), Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioCancel", key), "a new instance subscribes on the released key");
+        var snapshot = await WaitForCondition(next.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "no subscription was left behind on the key");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "cancelEnd");
     }
 
     private async Task AssertNotSubscribed(string messageName, string key)
