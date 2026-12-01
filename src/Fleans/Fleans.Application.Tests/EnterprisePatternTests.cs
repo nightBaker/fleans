@@ -646,6 +646,47 @@ public class EnterprisePatternTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task FailedActivity_InsideAnErrorEventSubProcess_OfATransaction_FailsTheInstance()
+    {
+        var txStart = new StartEvent("txStart");
+        var charge = new ScriptTask("charge", "FAIL", "csharp");
+        var txEnd = new EndEvent("txEnd");
+        var errStart = new ErrorStartEvent("errStart", null);
+        var notify = new ScriptTask("notify", "FAIL", "csharp");
+        var errEnd = new EndEvent("errEnd");
+        var tx = new Transaction("tx")
+        {
+            Activities =
+            [
+                txStart, charge, txEnd,
+                new EventSubProcess("rollback")
+                {
+                    Activities = [errStart, notify, errEnd],
+                    SequenceFlows = [new("e1", errStart, notify), new("e2", notify, errEnd)],
+                    IsInterrupting = true
+                }
+            ],
+            SequenceFlows = [new("t1", txStart, charge), new("t2", charge, txEnd)]
+        };
+        var start = new StartEvent("start");
+        var end = new EndEvent("end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "failed-handler-in-transaction",
+            Activities = [start, tx, end],
+            SequenceFlows = [new("f1", start, tx), new("f2", tx, end)]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var snapshot = await WaitForCondition(grain.GetPrimaryKey(), s => s.IsCompleted);
+
+        Assert.IsTrue(snapshot.IsFailed, "the transaction ends in Hazard and nothing catches its failure");
+        Assert.IsFalse(snapshot.CompletedActivities.Any(a => a.ActivityId == "end"),
+            "the process does not continue past the transaction");
+    }
+
+    [TestMethod]
     public async Task FailedActivity_InsideAnErrorEventSubProcess_CaughtByItsOwnBoundary_CompletesTheInstance()
     {
         var start = new StartEvent("start");

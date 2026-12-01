@@ -194,11 +194,14 @@ its branches reached an end event — it completes and the process goes on.
 An **event sub-process whose handler fails** follows the same rule. If an
 activity inside the handler fails and nothing catches it (an error event
 sub-process never catches errors from inside itself), the event sub-process
-fails with that error instead of completing: at the root the instance ends as
-**Failed**, and inside an embedded sub-process the sub-process fails and the
-failure continues outward from it. A saga rollback whose compensation handler
-fails inside an error event sub-process ends the same way. An error boundary
-on the failing handler activity still catches it, and the handler then
+fails with that error instead of completing, and its enclosing scope treats it
+like any other failure: when no other branch of that scope reached an end, an
+embedded sub-process fails and the failure continues outward from it, a
+Transaction ends in Hazard, and at the root the instance ends as **Failed**. A
+saga rollback whose compensation handler fails inside an error event
+sub-process ends the same way. A non-interrupting handler that fails after the
+main path already reached its end event does not fail the scope. An error
+boundary on the failing handler activity still catches it, and the handler then
 completes normally.
 
 Before this behaviour existed, such an instance silently stayed *Running* with
