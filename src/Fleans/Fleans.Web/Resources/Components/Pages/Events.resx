@@ -1,0 +1,141 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms</value>
+  </resheader>
+  <data name="Page.Title" xml:space="preserve">
+    <value>Events</value>
+  </data>
+  <data name="Page.Heading" xml:space="preserve">
+    <value>Registered Events</value>
+  </data>
+  <data name="Page.Eyebrow" xml:space="preserve">
+    <value>Fleans · Subscriptions</value>
+  </data>
+  <data name="Action.Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Action.Retry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="Action.Send" xml:space="preserve">
+    <value>Send message</value>
+  </data>
+  <data name="Action.Broadcast" xml:space="preserve">
+    <value>Broadcast signal</value>
+  </data>
+  <data name="Action.Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Dialog.BroadcastHint" xml:space="preserve">
+    <value>This broadcasts to all matching subscriptions and start events.</value>
+  </data>
+  <data name="Section.MessageStarts" xml:space="preserve">
+    <value>Message Start Events</value>
+  </data>
+  <data name="Section.SignalStarts" xml:space="preserve">
+    <value>Signal Start Events</value>
+  </data>
+  <data name="Section.ConditionalStarts" xml:space="preserve">
+    <value>Conditional Start Events</value>
+  </data>
+  <data name="Section.MessageSubscriptions" xml:space="preserve">
+    <value>Active Message Subscriptions</value>
+  </data>
+  <data name="Section.SignalSubscriptions" xml:space="preserve">
+    <value>Active Signal Subscriptions</value>
+  </data>
+  <data name="Empty.MessageStarts" xml:space="preserve">
+    <value>No message start events registered.</value>
+  </data>
+  <data name="Empty.SignalStarts" xml:space="preserve">
+    <value>No signal start events registered.</value>
+  </data>
+  <data name="Empty.ConditionalStarts" xml:space="preserve">
+    <value>No conditional start events registered.</value>
+  </data>
+  <data name="Empty.MessageSubscriptions" xml:space="preserve">
+    <value>No active message subscriptions.</value>
+  </data>
+  <data name="Empty.SignalSubscriptions" xml:space="preserve">
+    <value>No active signal subscriptions.</value>
+  </data>
+  <data name="Column.MessageName" xml:space="preserve">
+    <value>Message Name</value>
+  </data>
+  <data name="Column.SignalName" xml:space="preserve">
+    <value>Signal Name</value>
+  </data>
+  <data name="Column.ProcessKey" xml:space="preserve">
+    <value>Process Definition Key</value>
+  </data>
+  <data name="Column.ActivityId" xml:space="preserve">
+    <value>Activity Id</value>
+  </data>
+  <data name="Column.Condition" xml:space="preserve">
+    <value>Condition Expression</value>
+  </data>
+  <data name="Column.Correlation" xml:space="preserve">
+    <value>Correlation Key</value>
+  </data>
+  <data name="Column.WorkflowInstance" xml:space="preserve">
+    <value>Workflow Instance</value>
+  </data>
+  <data name="Column.ActivityInstance" xml:space="preserve">
+    <value>Activity Instance</value>
+  </data>
+  <data name="Column.Actions" xml:space="preserve">
+    <value>Actions</value>
+  </data>
+  <data name="Dialog.Variables" xml:space="preserve">
+    <value>Variables (optional JSON object)</value>
+  </data>
+  <data name="Page.Search" xml:space="preserve">
+    <value>Search by name or process key</value>
+  </data>
+  <data name="Dialog.Correlation" xml:space="preserve">
+    <value>Correlation key: {0}</value>
+  </data>
+  <data name="Error.Object" xml:space="preserve">
+    <value>Variables must be a JSON object.</value>
+  </data>
+  <data name="Error.Json" xml:space="preserve">
+    <value>Enter a valid JSON object.</value>
+  </data>
+  <data name="Error.Unconfirmed" xml:space="preserve">
+    <value>Could not confirm delivery. Check the workflow state before trying again.</value>
+  </data>
+  <data name="Delivery.Message" xml:space="preserve">
+    <value>Message delivered.</value>
+  </data>
+  <data name="Delivery.Signal" xml:space="preserve">
+    <value>Signal delivered to {0} subscription(s).</value>
+  </data>
+  <data name="Error.Delivery" xml:space="preserve">
+    <value>Delivery failed for '{0}'.</value>
+  </data>
+  <data name="Error.NoMatch" xml:space="preserve">
+    <value>No subscription or start event found for '{0}'.</value>
+  </data>
+  <data name="Delivery.Started" xml:space="preserve">
+    <value>Started workflow instances: {0}.</value>
+  </data>
+  <data name="Error.Load" xml:space="preserve">
+    <value>Failed to load registered events: {0}</value>
+  </data>
+  <data name="Pagination.Items" xml:space="preserve">
+    <value>Total items: {0}</value>
+  </data>
+  <data name="Pagination.Page" xml:space="preserve">
+    <value>Page {0} of {1}</value>
+  </data>
+</root>
