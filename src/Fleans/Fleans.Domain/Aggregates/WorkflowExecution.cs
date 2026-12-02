@@ -3121,19 +3121,22 @@ public partial class WorkflowExecution
         // Compensation snapshot hook: capture the activity's output variables at completion time.
         RecordCompensationSnapshotIfCompensable(entry, variables ?? new ExpandoObject());
 
-        Emit(new ActivityCompleted(entry.ActivityInstanceId, entry.VariablesId, variables));
-        RemoveInputScope(entry);
-
         var effects = new List<IInfrastructureEffect>();
 
-        // Unsubscribe boundary subscriptions on this activity
+        // Unsubscribe boundary subscriptions on this activity. Their correlation keys resolve in
+        // the scope they were registered from, with the values they were registered with: before
+        // the completion merges the activity's result and before its input scope is dropped (#1154).
         effects.AddRange(BuildBoundaryUnsubscribeEffects(entry.ActivityId, entry));
+
+        Emit(new ActivityCompleted(entry.ActivityInstanceId, entry.VariablesId, variables));
 
         // Cancel event-based gateway siblings
         effects.AddRange(CancelEventBasedGatewaySiblings(entry));
 
         // Clean up user task registry if applicable
         effects.AddRange(BuildUserTaskCleanupEffects(entry.ActivityInstanceId));
+
+        RemoveInputScope(entry);
 
         return effects.AsReadOnly();
     }
@@ -3182,6 +3185,12 @@ public partial class WorkflowExecution
             return effects.AsReadOnly();
         }
 
+        // The failed activity's own boundaries can never fire again, whoever catches the error
+        // (its own error boundary, an enclosing scope's, an error event sub-process, or nobody).
+        // Boundaries belong to a multi-instance host, not to its iterations.
+        if (entry.MultiInstanceIndex is null)
+            effects.AddRange(BuildBoundaryUnsubscribeEffects(entry.ActivityId, entry));
+
         // Search for boundary error handler
         var boundaryHandler = _definition.FindBoundaryErrorHandler(activityId, errorCode);
 
@@ -3228,8 +3237,10 @@ public partial class WorkflowExecution
                 effects.AddRange(BuildDelegatedWorkCancelEffects(attachedEntry));
             }
 
-            // Unsubscribe all boundary subscriptions on the attached activity
-            effects.AddRange(BuildBoundaryUnsubscribeEffects(attachedToActivityId, attachedEntry ?? entry));
+            // Unsubscribe all boundary subscriptions on an enclosing host the error interrupts
+            // (the failed entry's own were released above).
+            if (attachedEntry is not null && attachedEntry != entry)
+                effects.AddRange(BuildBoundaryUnsubscribeEffects(attachedToActivityId, attachedEntry));
 
             // Spawn the boundary error event activity
             Emit(new ActivitySpawned(
@@ -3972,7 +3983,7 @@ public partial class WorkflowExecution
 
             case MessageIntermediateCatchEvent msgCatch:
                 var messageDef = _definition.GetMessageDefinition(msgCatch.MessageDefinitionId);
-                var correlationKey = ResolveCorrelationKey(messageDef, catchEntry.VariablesId);
+                var correlationKey = ResolveCorrelationKey(messageDef, catchEntry.ExecutionVariablesId);
                 effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                 break;
 
@@ -4148,7 +4159,7 @@ public partial class WorkflowExecution
         {
             var messageDef = _definition.GetMessageDefinition(boundaryMsg.MessageDefinitionId);
             if (messageDef.Name == skipMessageName) continue;
-            var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.VariablesId);
+            var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
             effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
         }
 
@@ -4232,7 +4243,7 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, completedEntry.VariablesId);
+                    var correlationKey = ResolveCorrelationKey(messageDef, completedEntry.ExecutionVariablesId);
                     effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                     break;
 
@@ -4281,7 +4292,7 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.VariablesId);
+                    var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
                     effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                     break;
 

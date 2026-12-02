@@ -153,7 +153,7 @@ public partial class WorkflowExecution
             case WaitKind.Message:
                 // Cleanup is best effort: a correlation variable that is gone means the key cannot
                 // be rebuilt; the old subscription then only ever delivers to a stale guard.
-                if (TryResolveCorrelationKey(wait.Message!, entry.VariablesId) is { } key)
+                if (TryResolveCorrelationKey(wait.Message!, entry.ExecutionVariablesId) is { } key)
                     cleanups.Add(new UnsubscribeMessageEffect(wait.Message!.Name, key));
                 break;
             case WaitKind.Signal:
@@ -184,7 +184,7 @@ public partial class WorkflowExecution
                 // registration failure and fails the activity (docs/conventions/invariants.md) —
                 // by then the grain runs on the target definition, which this aggregate does not.
                 registrations.Add(new SubscribeMessageEffect(
-                    wait.Message!.Name, TryResolveCorrelationKey(wait.Message!, entry.VariablesId) ?? string.Empty,
+                    wait.Message!.Name, TryResolveCorrelationKey(wait.Message!, entry.ExecutionVariablesId) ?? string.Empty,
                     _state.Id, wait.ActivityId, entry.ActivityInstanceId));
                 break;
             case WaitKind.Signal:
