@@ -39,6 +39,21 @@ worker host its own client with the `worker` role and only the task types it run
 defers tasks and reports them over REST needs `operator` instead. The
 timeouts are in the [configuration reference](/fleans/reference/configuration/#external-tasks).
 
+The .NET SDK can get that token itself: set `ClientCredentials` (below) and it runs the OAuth 2.0
+client-credentials grant against your identity provider, then renews the token before it expires.
+For Keycloak, make the worker a confidential client with *Service accounts roles* on, give its
+service account the `worker` role, and set:
+
+```bash
+Fleans__ExternalTaskWorker__ClientCredentials__TokenEndpoint=https://keycloak.example.com/realms/fleans/protocol/openid-connect/token
+Fleans__ExternalTaskWorker__ClientCredentials__ClientId=plugins-host
+Fleans__ExternalTaskWorker__ClientCredentials__ClientSecret=<client secret>
+```
+
+The token still has to carry the `fleans-api` audience and the roles claim Fleans reads; see
+[Authorization](/fleans/reference/authorization/) for the Keycloak mappers. `ClientCredentials` is
+not in `Fleans.ExternalTasks.Sdk` 1.0.1-beta and earlier; there, pass a token in `AccessToken`.
+
 ## 2. Model the task
 
 A service task with a `type` (or `zeebe:taskDefinition`) goes to the workers of that type. The worker receives the task's **input mappings**, already evaluated, and
@@ -198,6 +213,8 @@ type can differ during a rolling upgrade.
 | `WorkerName` | `{machine}-{pid}` | Shown in the custom-task catalog; unique per process. |
 | `UseGrpcWeb` | `true` | gRPC-Web over HTTP/1.1 works against any endpoint and proxy. Set `false` for native gRPC when the endpoint speaks HTTP/2. |
 | `AccessToken` | — | Bearer token for an API with authentication on (or set `AccessTokenProvider` in code). The token needs the `worker` role with a grant for every task type the host registers, or `operator` / `admin` ([roles](/fleans/reference/authorization/#external-task-workers)). |
+| `ClientCredentials:TokenEndpoint`, `:ClientId`, `:ClientSecret` | — | Instead of `AccessToken`: get the token with a client-credentials grant (client id and secret sent with HTTP basic authentication) and renew it 30 s before it expires. All three are required once one is set; setting `AccessToken` as well fails at startup. An `AccessTokenProvider` set in code wins. |
+| `ClientCredentials:Scope` | — | Space-separated scopes to request; unset for the client's default scopes. |
 | `MaxConcurrentTasks` | `32` | Tasks run at once; further assignments wait in the process. |
 | `ReconnectDelay` | `5s` | Pause before subscribing again after the connection drops. |
 

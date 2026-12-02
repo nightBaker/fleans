@@ -23,11 +23,20 @@ public sealed class ExternalTaskWorkerOptions
 
     /// <summary>
     /// Bearer token sent with every call, for an API with <c>Authentication:Authority</c> set.
-    /// <see cref="AccessTokenProvider"/> wins when both are set.
+    /// <see cref="AccessTokenProvider"/> wins when both are set. Not together with <see cref="ClientCredentials"/>.
     /// </summary>
     public string? AccessToken { get; set; }
 
-    /// <summary>Supplies a (fresh) bearer token per call, e.g. from a client-credentials flow.</summary>
+    /// <summary>
+    /// Gets the bearer token from an identity provider (Keycloak, for example) with a
+    /// client-credentials grant, and renews it before it expires. Not together with <see cref="AccessToken"/>.
+    /// </summary>
+    public ClientCredentialsOptions? ClientCredentials { get; set; }
+
+    /// <summary>
+    /// Supplies a (fresh) bearer token per call. Set from <see cref="ClientCredentials"/> when that is
+    /// configured; one set in code wins.
+    /// </summary>
     public Func<CancellationToken, ValueTask<string?>>? AccessTokenProvider { get; set; }
 
     /// <summary>Tasks run at the same time; further assignments wait in this process. Default 32.</summary>

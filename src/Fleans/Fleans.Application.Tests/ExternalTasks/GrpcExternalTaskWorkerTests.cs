@@ -739,6 +739,32 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task Worker_with_client_credentials_uses_the_token_endpoints_token()
+    {
+        // Arrange
+        var tokenEndpoint = new FakeTokenEndpoint(ClientCredentialsTests.TokenResponse("alice;grpc-cc", expiresIn: 300));
+        await _workers.StartAsync("worker-a", s => s.AddExternalTaskHandler<EchoHandler>("grpc-cc"),
+            configure: o => o.ClientCredentials = new ClientCredentialsOptions
+            {
+                TokenEndpoint = new Uri("https://idp/token"),
+                ClientId = "plugins-host",
+                ClientSecret = "s3cret",
+                HttpHandler = tokenEndpoint,
+            });
+        await WaitForCatalogWorkers("grpc-cc", "worker-a [alice]");
+        var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+
+        // Act
+        await instance.StartWorkflow(SingleCustomTaskWorkflow("grpc-cc", "grpc-cc"));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted);
+        Assert.IsFalse(snapshot.IsFailed);
+        Assert.AreEqual("worker-a", Variable(snapshot, "echoedBy"));
+        Assert.HasCount(1, tokenEndpoint.Requests);
+    }
+
+    [TestMethod]
     [DataRow("grpc-denied", "alice;other-type", DisplayName = "a type outside the grants")]
     [DataRow("rest:*", "alice;rest:get", DisplayName = "a wildcard wider than the grant")]
     [DataRow("grpc-denied", "alice;", DisplayName = "a worker without grants")]

@@ -27,6 +27,11 @@ public static partial class ExternalTaskServiceCollectionExtensions
             .Validate(o => o.EngineUrl is { IsAbsoluteUri: true }, "Fleans:ExternalTaskWorker:EngineUrl must be an absolute URL of the Fleans API.")
             .Validate(o => !string.IsNullOrWhiteSpace(o.WorkerName), "Fleans:ExternalTaskWorker:WorkerName must not be empty.")
             .Validate(o => o.MaxConcurrentTasks > 0, "Fleans:ExternalTaskWorker:MaxConcurrentTasks must be greater than 0.")
+            .Validate(o => o.ClientCredentials is null || o.ClientCredentials.IsComplete,
+                "Fleans:ExternalTaskWorker:ClientCredentials needs TokenEndpoint (an absolute URL), ClientId and ClientSecret.")
+            .Validate(o => o.ClientCredentials is null || string.IsNullOrEmpty(o.AccessToken),
+                "Fleans:ExternalTaskWorker: set AccessToken or ClientCredentials, not both.")
+            .PostConfigure(o => o.AccessTokenProvider ??= ClientCredentialsTokenSource.ProviderFor(o.ClientCredentials))
             .ValidateOnStart();
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ExternalTaskWorkerService>());

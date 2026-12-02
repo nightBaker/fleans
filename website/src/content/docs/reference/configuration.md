@@ -168,7 +168,7 @@ Set on the engine silos, the same value on each. Every custom task goes to a wor
 
 `HeartbeatInterval` is how often a connected worker is renewed (and sent a heartbeat); a worker not renewed for `WorkerTimeout` (must be longer) is no longer picked and leaves the catalog. `WorkerTimeout` is also how long a delivery holds a task without renewing it, so the longest wait before a task held by a silo that died is offered again. `ExecutionTimeout` is how long the engine waits for one delivery's outcome before it cancels the task on the worker and delivers it again; keep it below `MaxEventDeliveryTime` above. Invalid values fail at startup.
 
-Workers built on `Fleans.ExternalTasks.Sdk` read `Fleans:ExternalTaskWorker` (`EngineUrl`, `WorkerName`, `UseGrpcWeb`, `AccessToken`, `MaxConcurrentTasks`, `ReconnectDelay`) — see the [guide](/fleans/guides/external-workers/#3-write-a-net-worker).
+Workers built on `Fleans.ExternalTasks.Sdk` read `Fleans:ExternalTaskWorker` (`EngineUrl`, `WorkerName`, `UseGrpcWeb`, `AccessToken` or `ClientCredentials:{TokenEndpoint,ClientId,ClientSecret,Scope}`, `MaxConcurrentTasks`, `ReconnectDelay`) — see the [guide](/fleans/guides/external-workers/#3-write-a-net-worker).
 
 ### Lifecycle events
 
@@ -184,7 +184,7 @@ Workers built on `Fleans.ExternalTasks.Sdk` read `Fleans:ExternalTaskWorker` (`E
 
 `RefreshInterval` is how often each silo reloads the list of open subscriptions; a new subscription is told `Subscribed` two of these after it opens. `HeartbeatInterval` is how often an open subscription is renewed and sent a heartbeat; one not renewed for `SubscriberTimeout` (must be longer) is dropped, which bounds how long silos keep sending to a subscriber behind a crashed API host. `MaxQueuedEvents` is how many events wait for one slow subscriber before further ones are dropped. `MaxSubscribers` is how many open subscriber streams one API process accepts; a further `Subscribe` is refused with `RESOURCE_EXHAUSTED`. Invalid values fail at startup.
 
-Subscribers built on `Fleans.ExternalTasks.Sdk` read `Fleans:LifecycleEventSubscriber` (`EngineUrl`, `SubscriberName`, `EventTypes`, `WorkflowId`, `UseGrpcWeb`, `AccessToken`, `ReconnectDelay`) — see the [guide](/fleans/guides/lifecycle-events/#2-subscribe-from-net).
+Subscribers built on `Fleans.ExternalTasks.Sdk` read `Fleans:LifecycleEventSubscriber` (`EngineUrl`, `SubscriberName`, `EventTypes`, `WorkflowId`, `UseGrpcWeb`, `AccessToken` or `ClientCredentials:*`, `ReconnectDelay`) — see the [guide](/fleans/guides/lifecycle-events/#2-subscribe-from-net).
 
 ### Reminders (timers)
 

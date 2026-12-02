@@ -124,7 +124,8 @@ Fleans__LifecycleEventSubscriber__EngineUrl=http://fleans-api:8080 dotnet run
 ```
 
 The subscriber binds `Fleans:LifecycleEventSubscriber` (`EngineUrl`, `SubscriberName`,
-`EventTypes`, `WorkflowId`, `UseGrpcWeb`, `AccessToken`, `ReconnectDelay`). It keeps one stream
+`EventTypes`, `WorkflowId`, `UseGrpcWeb`, `AccessToken` or
+[`ClientCredentials`](/fleans/guides/external-workers/#1-reach-the-api), `ReconnectDelay`). It keeps one stream
 open and re-subscribes after `ReconnectDelay` when it drops. The handler is resolved from a fresh
 DI scope for every call, and events are handled one at a time in the order they arrive. A handler
 that throws is logged; the event is not delivered again.

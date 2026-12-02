@@ -57,7 +57,8 @@ Environment variable: `Authentication__RoleClaim=roles`.
   namespaced (for example `https://fleans/roles`), set `Authentication:RoleClaim` to it.
 
 Service accounts need a role too. A CI pipeline that deploys needs `deployer`. An
-[external-task worker](/fleans/guides/external-workers/) (`Fleans__ExternalTaskWorker__AccessToken`)
+[external-task worker](/fleans/guides/external-workers/) (`Fleans__ExternalTaskWorker__AccessToken`, or
+`Fleans__ExternalTaskWorker__ClientCredentials__*` to [get the token itself](/fleans/guides/external-workers/#1-reach-the-api))
 needs `worker` and a [task-type grant](#external-task-workers) (or `operator`, which may run every task type). Another environment's Admin UI that [promotes](/fleans/guides/deployments/#environments-and-promotion)
 versions here calls `POST /Deployments/requests` and reads `/Definitions/latest` and `/Deployments/requests`,
 so its client-credentials identity needs `deployer` and `operator`.
