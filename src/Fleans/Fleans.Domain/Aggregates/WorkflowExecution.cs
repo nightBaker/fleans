@@ -2015,6 +2015,34 @@ public partial class WorkflowExecution
         return CompleteActivity(activityId, hostActivityInstanceId, variables);
     }
 
+    public IReadOnlyList<IInfrastructureEffect> RearmMessageDelivery(string activityId, Guid hostActivityInstanceId)
+    {
+        activityId = CurrentActivityId(activityId);
+        if (_state.IsCompleted || IsUnknownActivity(activityId))
+            return [];
+
+        var activity = _definition.GetActivityAcrossScopes(activityId);
+        if (activity is MessageStartEvent messageStart &&
+            _definition.FindEventSubProcessByStartEvent(activityId) is { } match &&
+            !match.EventSubProcess.IsInterrupting)
+        {
+            var scopeId = hostActivityInstanceId == _state.Id ? (Guid?)null : hostActivityInstanceId;
+            if (scopeId.HasValue && !_state.HasActiveEntry(scopeId.Value))
+                return [];
+
+            var message = _definition.GetMessageDefinition(messageStart.MessageDefinitionId);
+            return [new SubscribeMessageEffect(message.Name,
+                ResolveCorrelationKey(message, ResolveEnclosingScopeVariablesId(scopeId)),
+                _state.Id, activityId, hostActivityInstanceId)];
+        }
+
+        if (_state.FindEntry(hostActivityInstanceId) is { IsCompleted: false } host &&
+            activity is MessageBoundaryEvent or MultipleBoundaryEvent)
+            return BuildBoundaryResubscribeEffects(activity, host, messages: true);
+
+        return [];
+    }
+
     public IReadOnlyList<IInfrastructureEffect> HandleSignalDelivery(
         string activityId, Guid hostActivityInstanceId)
     {

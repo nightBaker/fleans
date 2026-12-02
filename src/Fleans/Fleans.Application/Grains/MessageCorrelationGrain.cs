@@ -117,6 +117,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Subscribed:
                     _state.State.Subscription = null;
                     _state.State.Status = MessageSubscriptionStatus.Empty;
+                    _state.State.DeliveryOperationId = null;
                     await _state.ClearStateAsync();
                     LogUnsubscribed(grainKey);
                     break;
@@ -138,6 +139,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     {
         var grainKey = this.GetPrimaryKeyString();
         MessageSubscription subscription;
+        Guid operationId;
         bool attemptedBefore;
 
         await _mutex.WaitAsync();
@@ -163,17 +165,18 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             }
 
             // Persisted before the call, so a silo that dies mid-delivery leaves the mark too.
-            attemptedBefore = _state.State.DeliveryAttempted;
+            attemptedBefore = _state.State.DeliveryOperationId.HasValue;
+            operationId = _state.State.DeliveryOperationId ?? Guid.NewGuid();
             if (!attemptedBefore)
             {
-                _state.State.DeliveryAttempted = true;
+                _state.State.DeliveryOperationId = operationId;
                 try
                 {
                     await _state.WriteStateAsync();
                 }
                 catch
                 {
-                    _state.State.DeliveryAttempted = false;
+                    _state.State.DeliveryOperationId = null;
                     _state.State.Status = MessageSubscriptionStatus.Subscribed;
                     throw;
                 }
@@ -190,7 +193,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         try
         {
             consumed = await workflowInstance.HandleMessageDelivery(
-                subscription.ActivityId, subscription.HostActivityInstanceId, variables);
+                operationId, subscription.ActivityId, subscription.HostActivityInstanceId, variables);
         }
         catch (Exception)
         {
@@ -218,7 +221,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 _state.State.Subscription = pending.Subscription;
                 _state.State.Status = MessageSubscriptionStatus.Subscribed;
                 _state.State.Pending = null;
-                _state.State.DeliveryAttempted = false;
+                _state.State.DeliveryOperationId = null;
                 await _state.WriteStateAsync();
                 LogPendingMaterialized(grainKey);
                 pendingMaterialized = true;
@@ -227,7 +230,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             {
                 _state.State.Subscription = null;
                 _state.State.Status = MessageSubscriptionStatus.Empty;
-                _state.State.DeliveryAttempted = false;
+                _state.State.DeliveryOperationId = null;
                 await _state.ClearStateAsync();
                 pendingMaterialized = false;
             }
@@ -237,8 +240,8 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             _mutex.Release();
         }
 
-        // Not consumed after an earlier attempt failed: that attempt may have applied the message
-        // before failing, so it counts as delivered rather than being delivered again elsewhere.
+        // Preserve the retry's delivery outcome even if the original target has since gone away
+        // (for example, if the instance was purged before the retry).
         if (consumed || attemptedBefore)
         {
             LogDelivered(grainKey, subscription.WorkflowInstanceId, subscription.ActivityId, consumed);

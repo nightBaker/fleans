@@ -107,7 +107,7 @@ public interface IWorkflowInstanceGrain : IWorkflowInstanceCallback, IWorkflowEx
     Task CancelUserTask(Guid activityInstanceId, string? reason);
 
     /// <summary>Delivers a correlated message. <c>false</c> when nothing in the instance consumed it (a stale subscription, #847).</summary>
-    Task<bool> HandleMessageDelivery(string activityId, Guid hostActivityInstanceId, ExpandoObject variables);
+    Task<bool> HandleMessageDelivery(Guid operationId, string activityId, Guid hostActivityInstanceId, ExpandoObject variables);
     Task HandleBoundaryMessageFired(string boundaryActivityId, Guid hostActivityInstanceId);
     /// <summary>
     /// Delivers a timer tick; returns the delay until a cycle's next repetition, to re-arm the

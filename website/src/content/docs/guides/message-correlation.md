@@ -228,6 +228,8 @@ Each catch resolves its key against the variable scope at the moment it is reach
 
 A non-interrupting message boundary (`cancelActivity="false"`) on a task takes the boundary path on **every** message with its key while the task is active, for example each status update of one order: after a delivery the subscription is armed again, so the next `POST /Execution/message` with the same key returns `delivered: true` too. When the task completes, the subscription is released and a later message returns 404. A non-interrupting signal boundary behaves the same way for repeated broadcasts.
 
+**Next release.** If Fleans retries an internal delivery after the workflow has applied it, it recognizes the same delivery and does not take the boundary path again. For retries of the HTTP request itself, send an `IdempotencyKey`.
+
 ## Common pitfalls
 
 :::caution[Forgetting the `=` prefix]

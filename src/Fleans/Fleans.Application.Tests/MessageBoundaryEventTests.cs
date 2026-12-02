@@ -31,7 +31,9 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
     }
 
     [TestMethod]
-    public async Task NonInterruptingBoundaryMessage_AttachedActivityContinues()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task NonInterruptingBoundaryMessage_AttachedActivityContinues(bool retryAppliedDelivery)
     {
         // Arrange — Start → Task(+NonInterruptingBoundaryMessage) → End, BoundaryMsg → afterMsg → MsgEnd
         var start = new StartEvent("start");
@@ -58,7 +60,7 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
 
         var workflowInstance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
         dynamic initVars = new ExpandoObject();
-        initVars.orderId = "order-ni-msg";
+        initVars.orderId = Guid.NewGuid().ToString("N");
         await workflowInstance.StartWorkflow(workflow, variables: (ExpandoObject)initVars);
 
         // Verify task is active
@@ -68,9 +70,22 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
             "Task should be active");
 
         // Act — deliver boundary message (non-interrupting)
-        var grainKey = MessageCorrelationKey.Build("cancelOrder", "order-ni-msg");
-        var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        bool delivered;
+        if (retryAppliedDelivery)
+        {
+            var hostId = preSnapshot.ActiveActivities.Single(a => a.ActivityId == "task1").ActivityInstanceId;
+            var operationId = Guid.NewGuid();
+            Assert.IsTrue(await workflowInstance.HandleMessageDelivery(operationId, "bmsg1", hostId, new ExpandoObject()));
+
+            // The sender did not observe the reply and retries the already-applied operation.
+            delivered = await workflowInstance.HandleMessageDelivery(operationId, "bmsg1", hostId, new ExpandoObject());
+        }
+        else
+        {
+            var grainKey = MessageCorrelationKey.Build("cancelOrder", (string)initVars.orderId);
+            var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
+            delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        }
 
         // Assert — task1 should still be active (NOT cancelled)
         Assert.IsTrue(delivered, "Message should be delivered");
@@ -78,8 +93,8 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
         Assert.IsFalse(midSnapshot!.IsCompleted, "Workflow should not be completed yet");
         Assert.IsTrue(midSnapshot.ActiveActivities.Any(a => a.ActivityId == "task1"),
             "task1 should still be active after non-interrupting message");
-        Assert.IsTrue(midSnapshot.ActiveActivities.Any(a => a.ActivityId == "afterMsg"),
-            "afterMsg should be active on boundary path");
+        Assert.AreEqual(1, midSnapshot.ActiveActivities.Count(a => a.ActivityId == "afterMsg"),
+            "Exactly one branch should be active for the delivery");
         Assert.IsFalse(midSnapshot.CompletedActivities.Any(a => a.ActivityId == "task1" && a.IsCancelled),
             "task1 should NOT be cancelled");
 
