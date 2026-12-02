@@ -154,6 +154,7 @@ public class ClientCredentialsTests
     {
         // Arrange
         var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()); // BindConfiguration reads it
         services.AddFleansExternalTaskWorker(o =>
         {
             o.EngineUrl = new Uri("http://engine");
