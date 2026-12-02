@@ -8,6 +8,30 @@ namespace Fleans.Domain.Tests
     public class WorkflowInstanceStateTests
     {
         [TestMethod]
+        public void GetEntriesInScope_PreservesOrderAndReflectsAdditionsAndPruning()
+        {
+            var state = new WorkflowInstanceState();
+            var scopeId = Guid.NewGuid();
+            var first = new ActivityInstanceEntry(Guid.NewGuid(), "first", Guid.Empty, scopeId);
+            var second = new ActivityInstanceEntry(Guid.NewGuid(), "second", Guid.Empty, scopeId);
+            var otherScope = new ActivityInstanceEntry(Guid.NewGuid(), "other", Guid.Empty, Guid.NewGuid());
+            state.AddEntries([first, otherScope]);
+
+            var initial = state.GetEntriesInScope(scopeId);
+            state.AddEntries([second]);
+            CollectionAssert.AreEqual(new[] { first }, initial);
+            CollectionAssert.AreEqual(new[] { first, second }, state.GetEntriesInScope(scopeId));
+
+            first.Execute();
+            state.CompleteEntry(first.ActivityInstanceId, DateTimeOffset.UtcNow);
+            CollectionAssert.AreEqual(new[] { first, second }, state.GetEntriesInScope(scopeId));
+
+            state.RemoveFinishedHistory(_ => false);
+            CollectionAssert.AreEqual(new[] { second }, state.GetEntriesInScope(scopeId));
+            Assert.IsEmpty(state.GetEntriesInScope(Guid.NewGuid()));
+        }
+
+        [TestMethod]
         public void StartWith_ShouldInitializeInstance()
         {
             // Arrange
