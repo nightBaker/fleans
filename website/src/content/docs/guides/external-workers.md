@@ -213,7 +213,7 @@ type can differ during a rolling upgrade.
 | `WorkerName` | `{machine}-{pid}` | Shown in the custom-task catalog; unique per process. |
 | `UseGrpcWeb` | `true` | gRPC-Web over HTTP/1.1 works against any endpoint and proxy. Set `false` for native gRPC when the endpoint speaks HTTP/2. |
 | `AccessToken` | — | Bearer token for an API with authentication on (or set `AccessTokenProvider` in code). The token needs the `worker` role with a grant for every task type the host registers, or `operator` / `admin` ([roles](/fleans/reference/authorization/#external-task-workers)). |
-| `ClientCredentials:TokenEndpoint`, `:ClientId`, `:ClientSecret` | — | Instead of `AccessToken`: get the token with a client-credentials grant (client id and secret sent with HTTP basic authentication) and renew it 30 s before it expires. All three are required once one is set; setting `AccessToken` as well fails at startup. An `AccessTokenProvider` set in code wins. |
+| `ClientCredentials:TokenEndpoint`, `:ClientId`, `:ClientSecret` | — | Instead of `AccessToken`: get the token with a client-credentials grant (client id and secret sent with HTTP basic authentication) and renew it 30 s before it expires (at half its lifetime, if shorter). All three are required once one is set; setting `AccessToken` as well fails at startup. An `AccessTokenProvider` set in code wins. |
 | `ClientCredentials:Scope` | — | Space-separated scopes to request; unset for the client's default scopes. |
 | `MaxConcurrentTasks` | `32` | Tasks run at once; further assignments wait in the process. |
 | `ReconnectDelay` | `5s` | Pause before subscribing again after the connection drops. |

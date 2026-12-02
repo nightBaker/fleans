@@ -79,14 +79,45 @@ public class ClientCredentialsTests
     }
 
     [TestMethod]
-    public async Task Response_without_an_access_token_throws()
+    [DataRow("""{"token_type":"Bearer"}""", DisplayName = "no access_token")]
+    [DataRow("<html>Sign in</html>", DisplayName = "an HTML page")]
+    [DataRow("""["token-1"]""", DisplayName = "a JSON array")]
+    public async Task Response_without_an_access_token_throws_naming_the_endpoint(string body)
     {
         // Arrange
-        var endpoint = new FakeTokenEndpoint((HttpStatusCode.OK, """{"token_type":"Bearer"}"""));
+        var endpoint = new FakeTokenEndpoint((HttpStatusCode.OK, body));
         var source = new ClientCredentialsTokenSource(Options(endpoint), new ManualTime());
 
-        // Act + Assert
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => source.GetTokenAsync(CancellationToken.None).AsTask());
+        // Act
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => source.GetTokenAsync(CancellationToken.None).AsTask());
+
+        // Assert
+        StringAssert.Contains(error.Message, TokenEndpoint.ToString());
+    }
+
+    [TestMethod]
+    [DataRow("\"300\"", 269, 271, DisplayName = "expires_in as a string")]
+    [DataRow("1e15", 86369, 86371, DisplayName = "expires_in beyond a day is capped")]
+    [DataRow("null", 29, 31, DisplayName = "expires_in not a number: one minute")]
+    public async Task Unusual_expires_in_values_still_give_a_lifetime(string expiresIn, int stillCachedAt, int renewedAt)
+    {
+        // Arrange
+        var endpoint = new FakeTokenEndpoint(
+            (HttpStatusCode.OK, $$"""{"access_token":"token-1","expires_in":{{expiresIn}}}"""),
+            (HttpStatusCode.OK, $$"""{"access_token":"token-2","expires_in":{{expiresIn}}}"""));
+        var time = new ManualTime();
+        var source = new ClientCredentialsTokenSource(Options(endpoint), time);
+        await source.GetTokenAsync(CancellationToken.None);
+
+        // Act
+        time.Advance(TimeSpan.FromSeconds(stillCachedAt));
+        var cached = await source.GetTokenAsync(CancellationToken.None);
+        time.Advance(TimeSpan.FromSeconds(renewedAt - stillCachedAt));
+        var renewed = await source.GetTokenAsync(CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual("token-1", cached);
+        Assert.AreEqual("token-2", renewed);
     }
 
     [TestMethod]

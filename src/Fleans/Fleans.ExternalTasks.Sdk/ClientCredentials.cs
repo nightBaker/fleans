@@ -50,6 +50,9 @@ internal sealed class ClientCredentialsTokenSource
     /// <summary>Lifetime assumed when the response has no <c>expires_in</c>.</summary>
     internal static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(1);
 
+    /// <summary>Longest lifetime trusted from <c>expires_in</c>.</summary>
+    internal static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(1);
+
     private readonly ClientCredentialsOptions _options;
     private readonly TimeProvider _time;
     private readonly HttpClient _http;
@@ -118,19 +121,54 @@ internal sealed class ClientCredentialsTokenSource
                 inner: null, response.StatusCode);
         }
 
-        using var json = JsonDocument.Parse(body);
-        if (!json.RootElement.TryGetProperty("access_token", out var accessToken)
+        using var json = TryParse(body);
+        if (json is null
+            || !json.RootElement.TryGetProperty("access_token", out var accessToken)
             || accessToken.ValueKind != JsonValueKind.String
             || string.IsNullOrEmpty(accessToken.GetString()))
         {
-            throw new InvalidOperationException($"Token endpoint {_options.TokenEndpoint} answered without an access_token.");
+            throw new InvalidOperationException(
+                $"Token endpoint {_options.TokenEndpoint} answered without an access_token: {Truncate(body)}");
         }
 
-        var lifetime = json.RootElement.TryGetProperty("expires_in", out var expiresIn) && expiresIn.TryGetDouble(out var seconds) && seconds > 0
-            ? TimeSpan.FromSeconds(seconds)
-            : DefaultLifetime;
+        var lifetime = Lifetime(json.RootElement);
         var margin = lifetime / 2 < RefreshMargin ? lifetime / 2 : RefreshMargin;
         return new CachedToken(accessToken.GetString()!, requestedAt + lifetime - margin);
+    }
+
+    /// <summary>The body as a JSON object, or <c>null</c> (an HTML page from a proxy, for example).</summary>
+    private static JsonDocument? TryParse(string body)
+    {
+        try
+        {
+            var json = JsonDocument.Parse(body);
+            if (json.RootElement.ValueKind == JsonValueKind.Object)
+                return json;
+            json.Dispose();
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// <c>expires_in</c>, as a number or (some providers) a string of one, capped at a day;
+    /// <see cref="DefaultLifetime"/> when missing or not positive.
+    /// </summary>
+    private static TimeSpan Lifetime(JsonElement response)
+    {
+        if (!response.TryGetProperty("expires_in", out var expiresIn))
+            return DefaultLifetime;
+        var seconds = expiresIn.ValueKind switch
+        {
+            JsonValueKind.Number when expiresIn.TryGetDouble(out var n) => n,
+            JsonValueKind.String when double.TryParse(expiresIn.GetString(), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var n) => n,
+            _ => 0,
+        };
+        return seconds > 0 ? TimeSpan.FromSeconds(Math.Min(seconds, MaxLifetime.TotalSeconds)) : DefaultLifetime;
     }
 
     private static string Truncate(string body) => body.Length <= 300 ? body : body[..300] + "…";
