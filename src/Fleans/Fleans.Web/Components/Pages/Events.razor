@@ -7,20 +7,22 @@
 @using System.Dynamic
 @using System.Text.Json
 @using Newtonsoft.Json
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<Events> L
 @inject IWorkflowCommandService CommandService
 @inject IWorkflowQueryService QueryService
 
-<PageTitle>Events</PageTitle>
+<PageTitle>@L["Page.Title"]</PageTitle>
 
 <FluentStack Orientation="Orientation.Vertical" Gap="20px">
-    <PageHeader Title="Registered Events" Eyebrow="Fleans · Subscriptions">
+    <PageHeader Title="@L["Page.Heading"]" Eyebrow="@L["Page.Eyebrow"]">
         <Actions>
             <FluentButton Appearance="Appearance.Neutral"
                           IconStart="@(new Microsoft.FluentUI.AspNetCore.Components.Icons.Regular.Size20.ArrowSync())"
                           @onclick="RefreshAsync"
                           Loading="@isLoading"
                           data-testid="events-refresh">
-                Refresh
+                @L["Action.Refresh"]
             </FluentButton>
         </Actions>
     </PageHeader>
@@ -31,7 +33,7 @@
             <FluentStack Orientation="Orientation.Horizontal" Gap="10px" AlignItems="AlignItems.Center">
                 <span>@loadErrorMessage</span>
                 <FluentButton Appearance="Appearance.Neutral" @onclick="RefreshAsync" Disabled="@isLoading">
-                    Retry
+                    @L["Action.Retry"]
                 </FluentButton>
             </FluentStack>
         </FluentMessageBar>
@@ -47,17 +49,17 @@
     @if (pendingDelivery is { } delivery)
     {
         <FluentDialog Modal="true" TrapFocus="true" data-testid="events-delivery-dialog">
-            <FluentDialogHeader Visible="true">@(delivery.IsSignal ? "Broadcast signal" : "Send message")</FluentDialogHeader>
+            <FluentDialogHeader Visible="true">@(delivery.IsSignal ? L["Action.Broadcast"] : L["Action.Send"])</FluentDialogHeader>
             <FluentDialogBody>
                 <p><strong>@delivery.Name</strong></p>
                 @if (delivery.IsSignal)
                 {
-                    <p>This broadcasts to all matching subscriptions and start events.</p>
+                    <p>@L["Dialog.BroadcastHint"]</p>
                 }
                 else
                 {
-                    <p>Correlation key: @(delivery.CorrelationKey ?? "—")</p>
-                    <FluentTextArea Label="Variables (optional JSON object)" @bind-Value="variablesJson" Immediate="true"
+                    <p>@L["Dialog.Correlation", delivery.CorrelationKey ?? "—"]</p>
+                    <FluentTextArea Label="@L["Dialog.Variables"]" @bind-Value="variablesJson" Immediate="true"
                                     Disabled="@isSending" data-testid="events-variables" />
                 }
                 @if (deliveryError is not null)
@@ -67,101 +69,116 @@
             </FluentDialogBody>
             <FluentDialogFooter>
                 <FluentButton Appearance="Appearance.Accent" @onclick="SendAsync" Disabled="@isSending"
-                              data-testid="events-delivery-confirm">@(delivery.IsSignal ? "Broadcast signal" : "Send message")</FluentButton>
-                <FluentButton @onclick="CancelDelivery" Disabled="@isSending">Cancel</FluentButton>
+                              data-testid="events-delivery-confirm">@(delivery.IsSignal ? L["Action.Broadcast"] : L["Action.Send"])</FluentButton>
+                <FluentButton @onclick="CancelDelivery" Disabled="@isSending">@L["Action.Cancel"]</FluentButton>
             </FluentDialogFooter>
         </FluentDialog>
     }
 
-    <FluentTextField @bind-Value="search" @bind-Value:after="SearchAsync" Placeholder="Search by name or process key"
-                     AriaLabel="Search by name or process key" Style="max-width: 320px;" data-testid="events-search" />
+    <FluentTextField @bind-Value="search" @bind-Value:after="SearchAsync" Placeholder="@L["Page.Search"]"
+                     AriaLabel="@L["Page.Search"]" Style="max-width: 320px;" data-testid="events-search" />
 
     @* Each section is read one page at a time (#754): the subscription tables grow with every
        instance parked on a catch event. *@
-    <FluentLabel Typo="Typography.H4">Message Start Events</FluentLabel>
+    <FluentLabel Typo="Typography.H4">@L["Section.MessageStarts"]</FluentLabel>
     <FluentDataGrid @ref="messageStartGrid" ItemsProvider="@messageStartProvider" Pagination="@messageStartPagination" TGridItem="MessageStartEventRow"
                     data-testid="events-message-start-grid" GridTemplateColumns="1fr 1fr">
-        <EmptyContent><span>No message start events registered.</span></EmptyContent>
+        <EmptyContent><span>@L["Empty.MessageStarts"]</span></EmptyContent>
         <ChildContent>
-            <PropertyColumn Title="Message Name" Property="@(r => r.MessageName)" />
-            <PropertyColumn Title="Process Definition Key" Property="@(r => r.ProcessDefinitionKey)" />
+            <PropertyColumn Title="@L["Column.MessageName"]" Property="@(r => r.MessageName)" />
+            <PropertyColumn Title="@L["Column.ProcessKey"]" Property="@(r => r.ProcessDefinitionKey)" />
         </ChildContent>
     </FluentDataGrid>
-    <FluentPaginator State="@messageStartPagination" />
+    <FluentPaginator State="@messageStartPagination">
+        <SummaryTemplate>@L["Pagination.Items", messageStartPagination.TotalItemCount ?? 0]</SummaryTemplate>
+        <PaginationTextTemplate>@L["Pagination.Page", messageStartPagination.CurrentPageIndex + 1, (messageStartPagination.LastPageIndex ?? 0) + 1]</PaginationTextTemplate>
+    </FluentPaginator>
 
-    <FluentLabel Typo="Typography.H4">Signal Start Events</FluentLabel>
+    <FluentLabel Typo="Typography.H4">@L["Section.SignalStarts"]</FluentLabel>
     <FluentDataGrid @ref="signalStartGrid" ItemsProvider="@signalStartProvider" Pagination="@signalStartPagination" TGridItem="SignalStartEventRow"
                     data-testid="events-signal-start-grid" GridTemplateColumns="1fr 1fr">
-        <EmptyContent><span>No signal start events registered.</span></EmptyContent>
+        <EmptyContent><span>@L["Empty.SignalStarts"]</span></EmptyContent>
         <ChildContent>
-            <PropertyColumn Title="Signal Name" Property="@(r => r.SignalName)" />
-            <PropertyColumn Title="Process Definition Key" Property="@(r => r.ProcessDefinitionKey)" />
+            <PropertyColumn Title="@L["Column.SignalName"]" Property="@(r => r.SignalName)" />
+            <PropertyColumn Title="@L["Column.ProcessKey"]" Property="@(r => r.ProcessDefinitionKey)" />
         </ChildContent>
     </FluentDataGrid>
-    <FluentPaginator State="@signalStartPagination" />
+    <FluentPaginator State="@signalStartPagination">
+        <SummaryTemplate>@L["Pagination.Items", signalStartPagination.TotalItemCount ?? 0]</SummaryTemplate>
+        <PaginationTextTemplate>@L["Pagination.Page", signalStartPagination.CurrentPageIndex + 1, (signalStartPagination.LastPageIndex ?? 0) + 1]</PaginationTextTemplate>
+    </FluentPaginator>
 
-    <FluentLabel Typo="Typography.H4">Conditional Start Events</FluentLabel>
+    <FluentLabel Typo="Typography.H4">@L["Section.ConditionalStarts"]</FluentLabel>
     <FluentDataGrid @ref="conditionalStartGrid" ItemsProvider="@conditionalStartProvider" Pagination="@conditionalStartPagination" TGridItem="ConditionalStartEventRow"
                     data-testid="events-conditional-start-grid" GridTemplateColumns="1fr 1fr 2fr">
-        <EmptyContent><span>No conditional start events registered.</span></EmptyContent>
+        <EmptyContent><span>@L["Empty.ConditionalStarts"]</span></EmptyContent>
         <ChildContent>
-            <PropertyColumn Title="Process Definition Key" Property="@(r => r.ProcessDefinitionKey)" />
-            <PropertyColumn Title="Activity Id" Property="@(r => r.ActivityId)" />
-            <PropertyColumn Title="Condition Expression" Property="@(r => r.ConditionExpression)" />
+            <PropertyColumn Title="@L["Column.ProcessKey"]" Property="@(r => r.ProcessDefinitionKey)" />
+            <PropertyColumn Title="@L["Column.ActivityId"]" Property="@(r => r.ActivityId)" />
+            <PropertyColumn Title="@L["Column.Condition"]" Property="@(r => r.ConditionExpression)" />
         </ChildContent>
     </FluentDataGrid>
-    <FluentPaginator State="@conditionalStartPagination" />
+    <FluentPaginator State="@conditionalStartPagination">
+        <SummaryTemplate>@L["Pagination.Items", conditionalStartPagination.TotalItemCount ?? 0]</SummaryTemplate>
+        <PaginationTextTemplate>@L["Pagination.Page", conditionalStartPagination.CurrentPageIndex + 1, (conditionalStartPagination.LastPageIndex ?? 0) + 1]</PaginationTextTemplate>
+    </FluentPaginator>
 
-    <FluentLabel Typo="Typography.H4">Active Message Subscriptions</FluentLabel>
+    <FluentLabel Typo="Typography.H4">@L["Section.MessageSubscriptions"]</FluentLabel>
     <FluentDataGrid @ref="messageSubscriptionsGrid" ItemsProvider="@messageSubscriptionsProvider" Pagination="@messageSubscriptionsPagination" TGridItem="MessageSubscriptionRow"
                     data-testid="events-message-subscriptions-grid" GridTemplateColumns="1.2fr 1fr 1fr 1fr 1fr minmax(max-content, 1fr)">
-        <EmptyContent><span>No active message subscriptions.</span></EmptyContent>
+        <EmptyContent><span>@L["Empty.MessageSubscriptions"]</span></EmptyContent>
         <ChildContent>
-            <PropertyColumn Title="Message Name" Property="@(r => r.MessageName)" />
-            <PropertyColumn Title="Correlation Key" Property="@(r => r.CorrelationKey)" />
-            <TemplateColumn Title="Workflow Instance">
+            <PropertyColumn Title="@L["Column.MessageName"]" Property="@(r => r.MessageName)" />
+            <PropertyColumn Title="@L["Column.Correlation"]" Property="@(r => r.CorrelationKey)" />
+            <TemplateColumn Title="@L["Column.WorkflowInstance"]">
                 @{ var wfId = context.WorkflowInstanceId.ToString(); }
                 <span id="@($"msg-wf-{context.WorkflowInstanceId}")">@Truncate(wfId)</span>
                 <FluentTooltip Anchor="@($"msg-wf-{context.WorkflowInstanceId}")">@wfId</FluentTooltip>
             </TemplateColumn>
-            <PropertyColumn Title="Activity Id" Property="@(r => r.ActivityId)" />
-            <TemplateColumn Title="Activity Instance">
+            <PropertyColumn Title="@L["Column.ActivityId"]" Property="@(r => r.ActivityId)" />
+            <TemplateColumn Title="@L["Column.ActivityInstance"]">
                 @{ var aiId = context.ActivityInstanceId.ToString(); }
                 <span id="@($"msg-ai-{context.ActivityInstanceId}")">@Truncate(aiId)</span>
                 <FluentTooltip Anchor="@($"msg-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
-            <TemplateColumn Title="Actions">
+            <TemplateColumn Title="@L["Column.Actions"]">
                 <FluentButton @onclick="@(() => OpenDelivery(new(false, context.MessageName, context.CorrelationKey)))"
-                              Disabled="@isSending" data-testid="events-send-message">Send message</FluentButton>
+                              Disabled="@isSending" data-testid="events-send-message">@L["Action.Send"]</FluentButton>
             </TemplateColumn>
         </ChildContent>
     </FluentDataGrid>
-    <FluentPaginator State="@messageSubscriptionsPagination" />
+    <FluentPaginator State="@messageSubscriptionsPagination">
+        <SummaryTemplate>@L["Pagination.Items", messageSubscriptionsPagination.TotalItemCount ?? 0]</SummaryTemplate>
+        <PaginationTextTemplate>@L["Pagination.Page", messageSubscriptionsPagination.CurrentPageIndex + 1, (messageSubscriptionsPagination.LastPageIndex ?? 0) + 1]</PaginationTextTemplate>
+    </FluentPaginator>
 
-    <FluentLabel Typo="Typography.H4">Active Signal Subscriptions</FluentLabel>
+    <FluentLabel Typo="Typography.H4">@L["Section.SignalSubscriptions"]</FluentLabel>
     <FluentDataGrid @ref="signalSubscriptionsGrid" ItemsProvider="@signalSubscriptionsProvider" Pagination="@signalSubscriptionsPagination" TGridItem="SignalSubscriptionRow"
                     data-testid="events-signal-subscriptions-grid" GridTemplateColumns="1.2fr 1fr 1fr 1fr minmax(max-content, 1fr)">
-        <EmptyContent><span>No active signal subscriptions.</span></EmptyContent>
+        <EmptyContent><span>@L["Empty.SignalSubscriptions"]</span></EmptyContent>
         <ChildContent>
-            <PropertyColumn Title="Signal Name" Property="@(r => r.SignalName)" />
-            <TemplateColumn Title="Workflow Instance">
+            <PropertyColumn Title="@L["Column.SignalName"]" Property="@(r => r.SignalName)" />
+            <TemplateColumn Title="@L["Column.WorkflowInstance"]">
                 @{ var wfId = context.WorkflowInstanceId.ToString(); }
                 <span id="@($"sig-wf-{context.WorkflowInstanceId}")">@Truncate(wfId)</span>
                 <FluentTooltip Anchor="@($"sig-wf-{context.WorkflowInstanceId}")">@wfId</FluentTooltip>
             </TemplateColumn>
-            <PropertyColumn Title="Activity Id" Property="@(r => r.ActivityId)" />
-            <TemplateColumn Title="Activity Instance">
+            <PropertyColumn Title="@L["Column.ActivityId"]" Property="@(r => r.ActivityId)" />
+            <TemplateColumn Title="@L["Column.ActivityInstance"]">
                 @{ var aiId = context.ActivityInstanceId.ToString(); }
                 <span id="@($"sig-ai-{context.ActivityInstanceId}")">@Truncate(aiId)</span>
                 <FluentTooltip Anchor="@($"sig-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
-            <TemplateColumn Title="Actions">
+            <TemplateColumn Title="@L["Column.Actions"]">
                 <FluentButton @onclick="@(() => OpenDelivery(new(true, context.SignalName, null)))"
-                              Disabled="@isSending" data-testid="events-send-signal">Broadcast signal</FluentButton>
+                              Disabled="@isSending" data-testid="events-send-signal">@L["Action.Broadcast"]</FluentButton>
             </TemplateColumn>
         </ChildContent>
     </FluentDataGrid>
-    <FluentPaginator State="@signalSubscriptionsPagination" />
+    <FluentPaginator State="@signalSubscriptionsPagination">
+        <SummaryTemplate>@L["Pagination.Items", signalSubscriptionsPagination.TotalItemCount ?? 0]</SummaryTemplate>
+        <PaginationTextTemplate>@L["Pagination.Page", signalSubscriptionsPagination.CurrentPageIndex + 1, (signalSubscriptionsPagination.LastPageIndex ?? 0) + 1]</PaginationTextTemplate>
+    </FluentPaginator>
 </FluentStack>
 
 @code {
@@ -225,7 +242,7 @@
                 using var json = JsonDocument.Parse(variablesJson);
                 if (json.RootElement.ValueKind != JsonValueKind.Object)
                 {
-                    deliveryError = "Variables must be a JSON object.";
+                    deliveryError = L["Error.Object"];
                     return;
                 }
 
@@ -233,7 +250,7 @@
             }
             catch (Exception ex) when (ex is System.Text.Json.JsonException or Newtonsoft.Json.JsonException)
             {
-                deliveryError = "Enter a valid JSON object.";
+                deliveryError = L["Error.Json"];
                 return;
             }
         }
@@ -246,20 +263,20 @@
             {
                 var result = await CommandService.SendSignal(delivery.Name);
                 ShowDeliveryResult(delivery, result.DeliveredCount > 0 || result.WorkflowInstanceIds?.Count > 0,
-                    $"Signal delivered to {result.DeliveredCount} subscription(s).", result.WorkflowInstanceIds,
+                    L["Delivery.Signal", result.DeliveredCount], result.WorkflowInstanceIds,
                     result.Errors);
             }
             else
             {
                 var result = await CommandService.SendMessage(delivery.Name, delivery.CorrelationKey, variables);
-                ShowDeliveryResult(delivery, result.Delivered, "Message delivered.", result.WorkflowInstanceIds);
+                ShowDeliveryResult(delivery, result.Delivered, L["Delivery.Message"], result.WorkflowInstanceIds);
             }
 
             pendingDelivery = null;
         }
         catch (Exception)
         {
-            deliveryError = "Could not confirm delivery. Check the workflow state before trying again.";
+            deliveryError = L["Error.Unconfirmed"];
         }
         finally
         {
@@ -278,10 +295,10 @@
             ? (hasErrors ? MessageIntent.Warning : MessageIntent.Success)
             : MessageIntent.Error;
         deliveryStatus = delivered ? success : hasErrors
-            ? $"Delivery failed for '{delivery.Name}'."
-            : $"No subscription or start event found for '{delivery.Name}'.";
+            ? L["Error.Delivery", delivery.Name]
+            : L["Error.NoMatch", delivery.Name];
         if (instanceIds is { Count: > 0 })
-            deliveryStatus += $" Started workflow instances: {string.Join(", ", instanceIds)}.";
+            deliveryStatus += " " + L["Delivery.Started", string.Join(", ", instanceIds)];
         if (hasErrors)
             deliveryStatus += $" {string.Join(" ", errors!)}";
     }
@@ -306,7 +323,7 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            loadErrorMessage = $"Failed to load registered events: {ex.Message}";
+            loadErrorMessage = L["Error.Load", ex.Message];
             _ = InvokeAsync(StateHasChanged);
             return GridItemsProviderResult.From(new List<T>(), 0);
         }

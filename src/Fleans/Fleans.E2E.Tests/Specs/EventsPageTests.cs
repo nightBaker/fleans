@@ -75,8 +75,16 @@ public class EventsPageTests : WorkflowE2ETestBase
     }
 
     [TestMethod]
-    public async Task Plan31_EventsPage_FilterAndDisplay()
+    [DataRow("en", "Registered Events", "Message delivered.", "Signal delivered to 1 subscription(s).")]
+    [DataRow("ru", "Зарегистрированные события", "Сообщение доставлено.", "Сигнал доставлен. Число подписок: 1.")]
+    public async Task Plan31_EventsPage_FilterAndDisplay(string culture, string heading, string messageStatus, string signalStatus)
     {
+        await Context.AddCookiesAsync([new Cookie
+        {
+            Name = ".AspNetCore.Culture",
+            Value = $"c={culture}|uic={culture}",
+            Url = AspireFixture.WebBaseUri.ToString()
+        }]);
         // Manual message / signal correlation as observed from the UI: an active subscription
         // is listed with its correlation data, and disappears once the engine correlates the
         // delivered message / broadcast signal (delete-on-completion semantic).
@@ -97,7 +105,7 @@ public class EventsPageTests : WorkflowE2ETestBase
         var sigActivityInstanceId = sigState.ActiveActivities.Single(a => a.ActivityId == "waitSignal").ActivityInstanceId;
 
         var events = new EventsPage(Page);
-        await events.OpenAsync();
+        await events.OpenAsync(heading);
         await events.SearchAsync(suffix);
 
         // Active Message Subscription row: name, correlation key, truncated ids, activity id.
@@ -125,9 +133,9 @@ public class EventsPageTests : WorkflowE2ETestBase
 
         // Deliver the message (correlated by key) and broadcast the signal.
         await events.SendMessageAsync(msgName);
-        await Expect(events.DeliveryStatus).ToContainTextAsync("Message delivered.");
+        await Expect(events.DeliveryStatus).ToContainTextAsync(messageStatus);
         await events.BroadcastSignalAsync(sigName);
-        await Expect(events.DeliveryStatus).ToContainTextAsync("Signal delivered to 1 subscription(s).");
+        await Expect(events.DeliveryStatus).ToContainTextAsync(signalStatus);
         await ApiClient.WaitForCompletionAsync(msgInstance.WorkflowInstanceId);
         await ApiClient.WaitForCompletionAsync(sigInstance.WorkflowInstanceId);
 

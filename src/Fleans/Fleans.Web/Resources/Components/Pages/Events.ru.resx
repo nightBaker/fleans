@@ -1,0 +1,141 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms</value>
+  </resheader>
+  <data name="Page.Title" xml:space="preserve">
+    <value>События</value>
+  </data>
+  <data name="Page.Heading" xml:space="preserve">
+    <value>Зарегистрированные события</value>
+  </data>
+  <data name="Page.Eyebrow" xml:space="preserve">
+    <value>Fleans · Подписки</value>
+  </data>
+  <data name="Action.Refresh" xml:space="preserve">
+    <value>Обновить</value>
+  </data>
+  <data name="Action.Retry" xml:space="preserve">
+    <value>Повторить</value>
+  </data>
+  <data name="Action.Send" xml:space="preserve">
+    <value>Отправить сообщение</value>
+  </data>
+  <data name="Action.Broadcast" xml:space="preserve">
+    <value>Разослать сигнал</value>
+  </data>
+  <data name="Action.Cancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="Dialog.BroadcastHint" xml:space="preserve">
+    <value>Сигнал получат все подходящие подписки и стартовые события.</value>
+  </data>
+  <data name="Section.MessageStarts" xml:space="preserve">
+    <value>Стартовые события по сообщению</value>
+  </data>
+  <data name="Section.SignalStarts" xml:space="preserve">
+    <value>Стартовые события по сигналу</value>
+  </data>
+  <data name="Section.ConditionalStarts" xml:space="preserve">
+    <value>Условные стартовые события</value>
+  </data>
+  <data name="Section.MessageSubscriptions" xml:space="preserve">
+    <value>Активные подписки на сообщения</value>
+  </data>
+  <data name="Section.SignalSubscriptions" xml:space="preserve">
+    <value>Активные подписки на сигналы</value>
+  </data>
+  <data name="Empty.MessageStarts" xml:space="preserve">
+    <value>Нет зарегистрированных стартовых событий по сообщению.</value>
+  </data>
+  <data name="Empty.SignalStarts" xml:space="preserve">
+    <value>Нет зарегистрированных стартовых событий по сигналу.</value>
+  </data>
+  <data name="Empty.ConditionalStarts" xml:space="preserve">
+    <value>Нет зарегистрированных условных стартовых событий.</value>
+  </data>
+  <data name="Empty.MessageSubscriptions" xml:space="preserve">
+    <value>Нет активных подписок на сообщения.</value>
+  </data>
+  <data name="Empty.SignalSubscriptions" xml:space="preserve">
+    <value>Нет активных подписок на сигналы.</value>
+  </data>
+  <data name="Column.MessageName" xml:space="preserve">
+    <value>Имя сообщения</value>
+  </data>
+  <data name="Column.SignalName" xml:space="preserve">
+    <value>Имя сигнала</value>
+  </data>
+  <data name="Column.ProcessKey" xml:space="preserve">
+    <value>Ключ определения процесса</value>
+  </data>
+  <data name="Column.ActivityId" xml:space="preserve">
+    <value>ID активности</value>
+  </data>
+  <data name="Column.Condition" xml:space="preserve">
+    <value>Выражение условия</value>
+  </data>
+  <data name="Column.Correlation" xml:space="preserve">
+    <value>Ключ корреляции</value>
+  </data>
+  <data name="Column.WorkflowInstance" xml:space="preserve">
+    <value>Экземпляр процесса</value>
+  </data>
+  <data name="Column.ActivityInstance" xml:space="preserve">
+    <value>Экземпляр активности</value>
+  </data>
+  <data name="Column.Actions" xml:space="preserve">
+    <value>Действия</value>
+  </data>
+  <data name="Dialog.Variables" xml:space="preserve">
+    <value>Переменные (необязательный JSON-объект)</value>
+  </data>
+  <data name="Page.Search" xml:space="preserve">
+    <value>Поиск по имени или ключу процесса</value>
+  </data>
+  <data name="Dialog.Correlation" xml:space="preserve">
+    <value>Ключ корреляции: {0}</value>
+  </data>
+  <data name="Error.Object" xml:space="preserve">
+    <value>Переменные должны быть JSON-объектом.</value>
+  </data>
+  <data name="Error.Json" xml:space="preserve">
+    <value>Введите корректный JSON-объект.</value>
+  </data>
+  <data name="Error.Unconfirmed" xml:space="preserve">
+    <value>Не удалось подтвердить доставку. Перед повторной попыткой проверьте состояние процесса.</value>
+  </data>
+  <data name="Delivery.Message" xml:space="preserve">
+    <value>Сообщение доставлено.</value>
+  </data>
+  <data name="Delivery.Signal" xml:space="preserve">
+    <value>Сигнал доставлен. Число подписок: {0}.</value>
+  </data>
+  <data name="Error.Delivery" xml:space="preserve">
+    <value>Не удалось доставить событие «{0}».</value>
+  </data>
+  <data name="Error.NoMatch" xml:space="preserve">
+    <value>Подписка или стартовое событие для «{0}» не найдены.</value>
+  </data>
+  <data name="Delivery.Started" xml:space="preserve">
+    <value>Запущенные экземпляры процессов: {0}.</value>
+  </data>
+  <data name="Error.Load" xml:space="preserve">
+    <value>Не удалось загрузить зарегистрированные события: {0}</value>
+  </data>
+  <data name="Pagination.Items" xml:space="preserve">
+    <value>Всего записей: {0}</value>
+  </data>
+  <data name="Pagination.Page" xml:space="preserve">
+    <value>Страница {0} из {1}</value>
+  </data>
+</root>

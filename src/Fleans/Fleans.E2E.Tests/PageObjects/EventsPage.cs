@@ -44,10 +44,10 @@ public sealed class EventsPage
         await _page.GetByTestId("events-delivery-confirm").ClickAsync();
     }
 
-    public async Task OpenAsync()
+    public async Task OpenAsync(string heading = "Registered Events")
     {
         await BlazorPage.GotoInteractiveAsync(_page, "/events");
-        await Expect(Header).ToBeVisibleAsync();
+        await Expect(_page.GetByText(heading, new() { Exact = true })).ToBeVisibleAsync();
         await Expect(RefreshButton).ToBeVisibleAsync();
     }
 
