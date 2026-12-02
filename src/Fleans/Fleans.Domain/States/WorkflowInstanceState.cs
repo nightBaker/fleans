@@ -705,6 +705,9 @@ public class WorkflowInstanceState
         ActiveCompensationWalks[scopeId ?? Guid.Empty] = walk;
     }
 
+    public void QueueCompensationThrow(Guid? scopeId, QueuedCompensationThrow queued)
+        => GetCompensationWalk(scopeId)?.Queue(queued);
+
     public void ClearCompensationWalk(Guid? scopeId)
     {
         ActiveCompensationWalks.Remove(scopeId ?? Guid.Empty);
