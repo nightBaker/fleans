@@ -436,6 +436,8 @@ public partial class WorkflowExecution
 
         // A finished host's timer tracking goes too: every tick for it is stale anyway (#1137).
         _state.RemoveTimerTrackingOfFinishedHosts();
+        // So does the record of its last message delivery: every delivery to it is stale (#1155).
+        _state.RemoveMessageDeliveriesOfFinishedHosts();
 
         return _state.RemoveFinishedHistory(entry =>
             entry.ErrorCode is not null
@@ -1979,6 +1981,67 @@ public partial class WorkflowExecution
 
         // Intermediate catch timer: complete the activity with empty variables
         return CompleteActivity(timerActivityId, hostActivityInstanceId, new ExpandoObject());
+    }
+
+    /// <summary>
+    /// True when the subscription <paramref name="activityId"/> + <paramref name="hostActivityInstanceId"/>
+    /// already applied the delivery <paramref name="operationId"/>: the call that applied it failed
+    /// after the append and this is its retry (#1155).
+    /// </summary>
+    public bool IsMessageDeliveryApplied(string operationId, string activityId, Guid hostActivityInstanceId)
+        => _state.IsMessageDeliveryApplied(hostActivityInstanceId, CurrentActivityId(activityId), operationId);
+
+    /// <summary>
+    /// The subscribe effects that keep a non-interrupting message listener armed after a repeated
+    /// delivery (#1155): the attempt that applied the message re-subscribed it, but the correlation
+    /// grain drops a subscribe buffered during a delivery that failed, so the acknowledged retry
+    /// subscribes it again. Nothing for an interrupting listener, a catch event, or a host no longer
+    /// active. Emits no event.
+    /// </summary>
+    public IReadOnlyList<IInfrastructureEffect> RearmMessageSubscription(string activityId, Guid hostActivityInstanceId)
+    {
+        activityId = CurrentActivityId(activityId);
+        if (IsUnknownActivity(activityId))
+            return [];
+
+        var espMatch = _definition.FindEventSubProcessByStartEvent(activityId);
+        if (espMatch is { } match
+            && match.EventSubProcess.Activities.OfType<MessageStartEvent>().FirstOrDefault(m => m.ActivityId == activityId) is { } messageStart)
+        {
+            var containerId = hostActivityInstanceId == _state.Id ? (Guid?)null : hostActivityInstanceId;
+            var hostOpen = containerId is { } id ? _state.HasActiveEntry(id) : !_state.IsCompleted;
+            if (match.EventSubProcess.IsInterrupting || !hostOpen)
+                return [];
+
+            var messageDef = _definition.GetMessageDefinition(messageStart.MessageDefinitionId);
+            var correlationKey = ResolveCorrelationKey(messageDef, ResolveEnclosingScopeVariablesId(containerId));
+            return [new SubscribeMessageEffect(
+                messageDef.Name, correlationKey, _state.Id, messageStart.ActivityId, hostActivityInstanceId)];
+        }
+
+        var entry = _state.FindEntry(hostActivityInstanceId);
+        if (entry is null || entry.IsCompleted)
+            return [];
+
+        var activity = _definition.GetActivityAcrossScopes(activityId);
+        return activity is MessageBoundaryEvent or MultipleBoundaryEvent
+            ? BuildBoundaryResubscribeEffects(activity, entry, messages: true)
+            : [];
+    }
+
+    /// <summary>
+    /// Applies the message delivery <paramref name="operationId"/>. A delivery that changes the
+    /// instance also records the id for its subscription, in the same batch, so a retry of it is
+    /// recognised by <see cref="IsMessageDeliveryApplied"/> (#1155).
+    /// </summary>
+    public IReadOnlyList<IInfrastructureEffect> HandleMessageDelivery(
+        string operationId, string activityId, Guid hostActivityInstanceId, ExpandoObject variables)
+    {
+        var eventCountBefore = _uncommittedEvents.Count;
+        var effects = HandleMessageDelivery(activityId, hostActivityInstanceId, variables);
+        if (_uncommittedEvents.Count > eventCountBefore)
+            Emit(new MessageDeliveryApplied(hostActivityInstanceId, CurrentActivityId(activityId), operationId));
+        return effects;
     }
 
     public IReadOnlyList<IInfrastructureEffect> HandleMessageDelivery(
@@ -4652,6 +4715,9 @@ public partial class WorkflowExecution
                 break;
             case TimerCycleUpdated e:
                 _state.SetTimerCycleState(e.HostActivityInstanceId, e.TimerActivityId, e.RemainingCycle, e.FiredDueAt);
+                break;
+            case MessageDeliveryApplied e:
+                _state.RecordMessageDelivery(e.HostActivityInstanceId, e.ActivityId, e.OperationId);
                 break;
             case ConditionalWatcherRegistered e:
                 _state.AddConditionalWatcher(e.ActivityInstanceId, e.ActivityId, e.ConditionExpression, e.VariablesId);

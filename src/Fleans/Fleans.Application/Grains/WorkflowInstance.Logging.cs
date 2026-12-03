@@ -153,6 +153,10 @@ public partial class WorkflowInstance
         Message = "Message delivery not consumed for activityId='{ActivityId}', hostActivityInstanceId={HostActivityInstanceId}: the catch is no longer waiting (completed, cancelled, or its interrupting event sub-process is already running)")]
     private partial void LogStaleMessageDeliveryIgnored(string activityId, Guid hostActivityInstanceId);
 
+    [LoggerMessage(EventId = 1053, Level = LogLevel.Information,
+        Message = "Message delivery {OperationId} for activityId='{ActivityId}', hostActivityInstanceId={HostActivityInstanceId} was already applied by an earlier attempt; acknowledged without applying it again")]
+    private partial void LogMessageDeliveryDeduplicated(string operationId, string activityId, Guid hostActivityInstanceId);
+
     [LoggerMessage(EventId = 3007, Level = LogLevel.Information, Message = "Workflow started: InstanceId={InstanceId}, BusinessId={BusinessId}")]
     private partial void LogWorkflowInstanceStarted(Guid instanceId, string businessId);
 
