@@ -152,17 +152,55 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         var instance = await Start(workflow, orderId);
         var instanceId = instance.GetPrimaryKey();
 
-        // Act — the first message completes "first" and subscribes "second", then the call fails
+        // Act — the first message completes "first" and subscribes "second", then the call fails;
+        // the sender repeats it, then sends the next message
         await DeliverWhenSubscribedThenFail(instanceId, orderId);
         var afterFailure = await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("second"));
+        var repeated = await Correlation(orderId).DeliverMessage(Payload("shipped"), "send-1");
+        var afterRepeat = await QueryService.GetStateSnapshot(instanceId);
         var next = await Correlation(orderId).DeliverMessage(Payload("delivered"));
 
-        // Assert — the next message reaches "second", not the finished "first"
+        // Assert — the repeat is acknowledged without reaching "second"; the next message reaches it
         Assert.IsTrue(afterFailure.CompletedActivityIds.Contains("first"));
+        Assert.IsTrue(repeated, "the repeat counts as delivered");
+        Assert.IsTrue(afterRepeat!.ActiveActivityIds.Contains("second"), "the repeat is not applied to the next catch");
         Assert.IsTrue(next);
         var done = await WaitForCondition(instanceId, s => s.IsCompleted);
         Assert.IsTrue(done.CompletedActivityIds.Contains("second"), "the second catch got the next message");
         CollectionAssert.Contains(done.CompletedActivityIds, "end");
+    }
+
+    [TestMethod]
+    public async Task SubscribeOfAnotherInstance_DuringADeliveryThatFailsBeforeApply_DoesNotReplaceTheWaitingCatch()
+    {
+        // Arrange — start → wait (catch) → end
+        var orderId = $"order-{Guid.NewGuid():N}";
+        var start = new StartEvent("start");
+        var wait = new MessageIntermediateCatchEvent("wait", "msg1");
+        var end = new EndEvent("end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "one-catch",
+            Activities = [start, wait, end],
+            SequenceFlows = [new SequenceFlow("f1", start, wait), new SequenceFlow("f2", wait, end)],
+            Messages = [new MessageDefinition("msg1", MessageName, "orderId")]
+        };
+        var instance = await Start(workflow, orderId);
+        var instanceId = instance.GetPrimaryKey();
+        await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("wait"));
+        var correlation = Correlation(orderId);
+        MessageDeliveryFaults.FailNextDeliveryBeforeApply(instanceId,
+            during: () => correlation.Subscribe(Guid.NewGuid(), "otherCatch", Guid.NewGuid()).AsTask(),
+            error: () => new TimeoutException("Injected failure before apply"));
+
+        // Act — the failed delivery, then the next message
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => correlation.DeliverMessage(Payload("shipped"), "send-1").AsTask());
+        var next = await correlation.DeliverMessage(Payload("shipped"), "send-1");
+
+        // Assert — the catch that waited still gets the message (#1171)
+        Assert.IsTrue(next);
+        var done = await WaitForCondition(instanceId, s => s.IsCompleted);
+        CollectionAssert.Contains(done.CompletedActivityIds, "wait");
     }
 
     private async Task<(IWorkflowInstanceGrain Instance, string OrderId)> StartWithNonInterruptingBoundary()

@@ -42,9 +42,6 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
 
         if (_state.State.Status == MessageSubscriptionStatus.Delivering)
         {
-            // A buffered subscribe replaces the subscription, as when a delivery call fails (#1171).
-            if (_state.State.Pending is { } pending)
-                _state.State.Subscription = pending.Subscription;
             _state.State.Status = MessageSubscriptionStatus.Subscribed;
             _state.State.Pending = null;
             await _state.WriteStateAsync();
@@ -154,6 +151,12 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                     LogDeliveryNoMatch(grainKey);
                     return false;
 
+                // A repeat of the delivery that failed after its instance applied it and moved on to
+                // the subscriber it buffered meanwhile (#1171): delivered, and not to that subscriber.
+                case MessageSubscriptionStatus.Subscribed when _state.State.AppliedOperationId == operationId:
+                    LogRepeatAcknowledged(grainKey, operationId);
+                    return true;
+
                 case MessageSubscriptionStatus.Subscribed:
                     subscription = _state.State.Subscription!;
                     _state.State.Status = MessageSubscriptionStatus.Delivering;
@@ -221,16 +224,24 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             await _mutex.WaitAsync();
             try
             {
-                // A subscribe buffered meanwhile comes from a transition the instance applied before
-                // the call failed (the next catch on this key, a re-armed listener), so it replaces
-                // the subscription the message went to, as after a delivery that succeeds (#1171).
-                var pending = _state.State.Pending;
-                if (pending is not null)
-                    _state.State.Subscription = pending.Subscription;
+                // A subscribe the same instance buffered meanwhile means it applied the message: it
+                // persists a transition before subscribing, and it runs no other turn during this
+                // call. So that subscriber (the next catch on this key, a re-armed listener) replaces
+                // the one the message went to, as after a delivery that succeeds, and a repeat of
+                // this operation is acknowledged instead of delivered to it (#1171). Any other failure
+                // keeps the subscription the message went to.
+                var applied = _state.State.Pending is { } pending
+                              && pending.Subscription.WorkflowInstanceId == subscription.WorkflowInstanceId;
+                if (applied)
+                {
+                    _state.State.Subscription = _state.State.Pending!.Subscription;
+                    _state.State.DeliveryAttempted = false;
+                    _state.State.AppliedOperationId = operationId;
+                }
                 _state.State.Status = MessageSubscriptionStatus.Subscribed;
                 _state.State.Pending = null;
                 await _state.WriteStateAsync();
-                LogDeliveryFailedRestored(grainKey, pending is not null);
+                LogDeliveryFailedRestored(grainKey, applied);
             }
             finally
             {
@@ -249,6 +260,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 _state.State.Status = MessageSubscriptionStatus.Subscribed;
                 _state.State.Pending = null;
                 _state.State.DeliveryAttempted = false;
+                _state.State.AppliedOperationId = null;
                 await _state.WriteStateAsync();
                 LogPendingMaterialized(grainKey);
                 pendingMaterialized = true;
@@ -258,6 +270,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 _state.State.Subscription = null;
                 _state.State.Status = MessageSubscriptionStatus.Empty;
                 _state.State.DeliveryAttempted = false;
+                _state.State.AppliedOperationId = null;
                 await _state.ClearStateAsync();
                 pendingMaterialized = false;
             }
@@ -314,8 +327,12 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     private partial void LogPendingMaterialized(string grainKey);
 
     [LoggerMessage(EventId = 9008, Level = LogLevel.Warning,
-        Message = "Message correlation '{GrainKey}': delivery failed, restored Subscribed (to the subscriber buffered during the delivery: {PendingKept})")]
-    private partial void LogDeliveryFailedRestored(string grainKey, bool pendingKept);
+        Message = "Message correlation '{GrainKey}': delivery failed, restored Subscribed (applied by the instance, so subscribed to what it buffered meanwhile: {Applied})")]
+    private partial void LogDeliveryFailedRestored(string grainKey, bool applied);
+
+    [LoggerMessage(EventId = 9030, Level = LogLevel.Information,
+        Message = "Message correlation '{GrainKey}': repeat of operation {OperationId}, which the instance applied before its delivery failed; acknowledged without delivering it")]
+    private partial void LogRepeatAcknowledged(string grainKey, string operationId);
 
     [LoggerMessage(EventId = 9009, Level = LogLevel.Warning,
         Message = "Message correlation '{GrainKey}': crash recovery — reverted Delivering to Subscribed")]
