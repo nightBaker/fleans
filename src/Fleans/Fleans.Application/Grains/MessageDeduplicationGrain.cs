@@ -63,7 +63,10 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
             }
         }
 
-        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationKey, variables))
+        // The idempotency key names the delivery: a repeat of a send whose delivery failed after the
+        // instance applied it is acknowledged there instead of applied again (#1155).
+        if (await MessageDelivery.TryCorrelate(
+                _grainFactory, messageName, correlationKey, variables, operationId: $"message-send:{key}"))
         {
             Record.RecordCorrelated(now);
             await _state.WriteStateAsync();

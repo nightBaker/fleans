@@ -196,6 +196,17 @@ public class WorkflowInstanceState
     [Id(32)]
     public List<MigrationRecord> Migrations { get; private set; } = [];
 
+    /// <summary>
+    /// The last message delivery each subscription applied, by the correlation grain's operation
+    /// id (#1155). A delivery whose call failed after the instance applied it is retried with the
+    /// same id; finding it here, the instance acknowledges the retry instead of firing a
+    /// non-interrupting boundary or event sub-process again. One row per subscription (a newer
+    /// delivery replaces it); rows of finished hosts are pruned with finished history. In-memory —
+    /// excluded from EF Core schema.
+    /// </summary>
+    [Id(33)]
+    public List<AppliedMessageDelivery> AppliedMessageDeliveries { get; private set; } = [];
+
     // ── Pending external events (issue #657) ────────────────────────────────────────
 
     public void AddPendingOperation(string opKey, PendingExternalEventPayload payload)
@@ -222,6 +233,26 @@ public class WorkflowInstanceState
         => AppliedOperations.TryGetValue(opKey, out result);
 
     public bool HasPendingOperation(string opKey) => PendingOperations.ContainsKey(opKey);
+
+    public void RecordMessageDelivery(Guid hostActivityInstanceId, string activityId, string operationId)
+    {
+        AppliedMessageDeliveries.RemoveAll(d =>
+            d.HostActivityInstanceId == hostActivityInstanceId && d.ActivityId == activityId);
+        AppliedMessageDeliveries.Add(new AppliedMessageDelivery(hostActivityInstanceId, activityId, operationId));
+    }
+
+    public bool IsMessageDeliveryApplied(Guid hostActivityInstanceId, string activityId, string operationId)
+        => AppliedMessageDeliveries.Any(d =>
+            d.HostActivityInstanceId == hostActivityInstanceId
+            && d.ActivityId == activityId
+            && d.OperationId == operationId);
+
+    /// <summary>
+    /// Drops the delivery records of hosts no longer active (pruned at snapshots, like finished
+    /// entries): any delivery to such a host is stale whether or not its row is left.
+    /// </summary>
+    public int RemoveMessageDeliveriesOfFinishedHosts()
+        => AppliedMessageDeliveries.RemoveAll(d => d.HostActivityInstanceId != Id && !HasActiveEntry(d.HostActivityInstanceId));
 
     public IEnumerable<ActivityInstanceEntry> GetActiveActivities()
         => ActiveEntryIds.Select(id => EntriesById[id]);
@@ -773,3 +804,13 @@ public class WorkflowInstanceState
     public bool HasActiveCompensationHandler(Guid handlerInstanceId)
         => ActiveEntryIds.Contains(handlerInstanceId);
 }
+
+/// <summary>
+/// A message delivery a subscription — <paramref name="HostActivityInstanceId"/> (the instance id
+/// for a root event sub-process) + <paramref name="ActivityId"/> — applied (#1155).
+/// </summary>
+[GenerateSerializer]
+public sealed record AppliedMessageDelivery(
+    [property: Id(0)] Guid HostActivityInstanceId,
+    [property: Id(1)] string ActivityId,
+    [property: Id(2)] string OperationId);
