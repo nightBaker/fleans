@@ -388,8 +388,24 @@ Laptop run, 2026-11-06 (10-CPU / 12 GB Docker VM, default stack, nothing else ru
 
 - **The timeout is reached between 3 000 and 5 000 branches.** A 1 000-item fan-out stays well inside it, so subscriptions are not batched: persisting each one before its external call is simple and safe, and it stays inside the timeout at that size.
 - **A start that times out keeps running.** The 5 000 and 8 000 instances went on to subscribe every branch, but the caller got a 500 and no instance id, and a retry would start a second instance.
-- **Delivery grows about cubically,** and is the larger cost: each message is one turn of the instance (about 20 ms at 1 000 branches, 148 ms at 3 000), and those turns rescan state. `CompleteFinishedSubProcessScopes` calls `GetEntriesInScope`, a scan of all entries, per active scope host: about 60 ms per call at 2 000–3 000 branches, measured alone. It explains a large share, not necessarily all of it.
+- **Delivery grew about cubically in this run,** and is the larger cost: each message is one turn of the instance (about 20 ms at 1 000 branches, 148 ms at 3 000), and those turns rescan state. `CompleteFinishedSubProcessScopes` called `GetEntriesInScope`, which scanned all entries, per active scope host: about 60 ms per call at 2 000–3 000 branches, measured alone. It explains a large share, not necessarily all of it.
 - Each instance's first batch over `MaxEventsPerLoad` logs one 4072 on the projector, whose replay finds no snapshot yet. The stream redelivers it, and the read model caught up in every run.
+
+#### Scope lookup comparison (#1041)
+
+2026-12-02, commit `55035969` before and after adding an in-memory index by scope. Both runs used .NET 11, Docker Desktop on arm64 (14 vCPUs, 23.4 GiB), one API, one core, one worker, Kafka and one PostgreSQL server with separate databases for the engine, journal and Orleans. Each run started with its own empty volumes. Configuration and `mi-fanout.js` were the same across the two runs.
+
+| Branches | Delivery before | Delivery with index | Start before | Start with index |
+|---:|---:|---:|---:|---:|
+| 100 | 0.3 s | 0.6 s | 1.19 s | 2.16 s |
+| 500 | 1.7 s | 3.4 s | 2.03 s | 5.25 s |
+| 1 000 | 8.0 s | 3.0 s | 1.57 s | 7.85 s |
+| 2 000 | 51.7 s | 8.4 s | 2.93 s | 4.27 s |
+| 3 000 | 190.7 s | 15.9 s | 4.32 s | 6.29 s |
+
+Every branch waited for its message and every instance completed in both runs, with zero HTTP errors. At 3 000 branches the average elapsed delivery time per message fell from 63.6 ms to 5.3 ms. A separate in-process probe with 3 000 active sub-process scopes and one waiting activity per scope measured one `CompleteFinishedSubProcessScopes` pass at 19.5 ms before and 1.3 ms after (median of 15 calls after warm-up). The index is built lazily from the entries, updated on insertion and rebuilt on demand after history pruning. It requires no schema change.
+
+These are single runs with one instance per size. Start time and the two smallest cases varied between runs. The measurements characterize delivery on this single-Postgres setup and do not establish a maximum supported branch count.
 
 ### 8. `long-lived`: many waiting instances, then linear-10
 

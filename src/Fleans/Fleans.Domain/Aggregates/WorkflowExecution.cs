@@ -1193,6 +1193,14 @@ public partial class WorkflowExecution
         var throwerEntry = _state.GetEntry(throwerActivityInstanceId);
         var scopeId = CompensationScopeOf(throwerEntry); // null = root scope
 
+        // One walk per scope: a second throw waits for the running one instead of replacing it,
+        // which would compensate the same snapshots twice and strand the first thrower (#1141).
+        if (_state.GetCompensationWalk(scopeId) is not null)
+        {
+            Emit(new CompensationThrowQueued(scopeId, throwerActivityInstanceId, targetActivityRef));
+            return;
+        }
+
         var scopeDef = GetScopeDefinition(scopeId);
 
         var snapshots = _state.CompensationLog
@@ -1248,6 +1256,11 @@ public partial class WorkflowExecution
             // Complete the thrower so it can transition to its outgoing flow
             if (!throwerEntry.IsCompleted)
                 Emit(new ActivityCompleted(throwerInstanceId, throwerEntry.VariablesId, new System.Dynamic.ExpandoObject()));
+            // Throws that waited for this walk run now, over what it left uncompensated: most
+            // complete at once, the first with work left starts the next walk (#1141).
+            foreach (var queued in walk.QueuedThrows.ToList())
+                if (_state.FindEntry(queued.ThrowerActivityInstanceId) is { IsCompleted: false })
+                    PerformCompensationWalk(queued.ThrowerActivityInstanceId, queued.TargetActivityRef);
             return;
         }
 
@@ -1296,13 +1309,13 @@ public partial class WorkflowExecution
     /// whose cancellation could not be compensated ends in Hazard instead of Cancelled.
     /// </para>
     /// </summary>
-    public (Guid? CompletedThrowerId, IReadOnlyList<IInfrastructureEffect> Effects) AdvanceCompensationWalkIfHandlerCompleted()
+    public (IReadOnlyList<Guid> CompletedThrowerIds, IReadOnlyList<IInfrastructureEffect> Effects) AdvanceCompensationWalkIfHandlerCompleted()
     {
         var walk = _state.GetActiveWalkWithHandler();
-        if (walk is null) return (null, []);
+        if (walk is null) return ([], []);
 
         var handlerEntry = _state.FindEntry(walk.CurrentHandlerInstanceId.Value);
-        if (handlerEntry is null || !handlerEntry.IsCompleted) return (null, []);
+        if (handlerEntry is null || !handlerEntry.IsCompleted) return ([], []);
 
         if (handlerEntry.ErrorCode is not null)
         {
@@ -1313,10 +1326,27 @@ public partial class WorkflowExecution
                 handlerEntry.ErrorCode,
                 errorMessage));
 
+            var failure = new CustomTaskFailedActivityException(handlerEntry.ErrorCode, errorMessage);
+            var failEffects = new List<IInfrastructureEffect>();
             var failedThrower = _state.FindEntry(walk.ThrowerActivityInstanceId);
-            if (failedThrower is { IsCompleted: false })
-                return (null, FailActivity(failedThrower.ActivityId, failedThrower.ActivityInstanceId,
-                    new CustomTaskFailedActivityException(handlerEntry.ErrorCode, errorMessage)));
+            var throwerFailed = failedThrower is { IsCompleted: false };
+            if (throwerFailed)
+                failEffects.AddRange(FailActivity(failedThrower!.ActivityId, failedThrower.ActivityInstanceId, failure));
+
+            // A waiting throw that wanted what this walk failed to compensate fails with it rather
+            // than wait forever; one aimed at another activity runs its own walk now (#1141).
+            foreach (var queued in walk.QueuedThrows)
+            {
+                if (_state.FindEntry(queued.ThrowerActivityInstanceId) is not { IsCompleted: false } queuedThrower)
+                    continue;
+                if (TargetsOverlap(walk.TargetActivityRef, queued.TargetActivityRef))
+                    failEffects.AddRange(FailActivity(queuedThrower.ActivityId, queuedThrower.ActivityInstanceId, failure));
+                else
+                    PerformCompensationWalk(queued.ThrowerActivityInstanceId, queued.TargetActivityRef);
+            }
+
+            if (throwerFailed)
+                return (CompletedQueuedThrows(walk), failEffects);
 
             // A cancel end event is complete before its walk starts, so nothing is left to fail:
             // the Transaction itself takes the failure (ActivatePendingHazardBoundaries).
@@ -1326,7 +1356,7 @@ public partial class WorkflowExecution
                 && outcome.Outcome == TransactionOutcome.Cancelled)
                 SetTransactionOutcomeHazard(txId, handlerEntry.ErrorCode, errorMessage);
 
-            return (null, []);
+            return (CompletedQueuedThrows(walk), failEffects);
         }
 
         // Handler completed successfully; find the compensable activity def ID via the boundary.
@@ -1367,13 +1397,30 @@ public partial class WorkflowExecution
 
         AdvanceCompensationWalk(scopeId, scopeDef, remainingSnapshots);
 
-        // If the walk completed (no more handlers), the thrower was completed inside AdvanceCompensationWalk.
-        // Return its instance ID so the caller can compute transitions for it.
-        if (_state.GetCompensationWalk(scopeId) is null)
-            return (walk.ThrowerActivityInstanceId, []);
+        // If the walk completed (no more handlers), the thrower was completed inside AdvanceCompensationWalk,
+        // and so were the queued throws that found nothing left; a queued throw with work left may
+        // already run the scope's next walk (#1141). Return the completed ones so the caller can
+        // compute their transitions.
+        if (ReferenceEquals(_state.GetCompensationWalk(scopeId), walk))
+            return ([], []);
 
-        return (null, []);
+        var completedThrowerIds = new List<Guid>();
+        if (_state.FindEntry(walk.ThrowerActivityInstanceId) is not { IsCancelled: true })
+            completedThrowerIds.Add(walk.ThrowerActivityInstanceId);
+        completedThrowerIds.AddRange(CompletedQueuedThrows(walk));
+        return (completedThrowerIds, []);
     }
+
+    /// <summary>Queued throws of an ended walk that completed and take their outgoing flow.</summary>
+    private List<Guid> CompletedQueuedThrows(CompensationWalkState walk)
+        => walk.QueuedThrows
+            .Select(q => _state.FindEntry(q.ThrowerActivityInstanceId))
+            .Where(e => e is { IsCompleted: true, IsCancelled: false, ErrorCode: null })
+            .Select(e => e!.ActivityInstanceId)
+            .ToList();
+
+    /// <summary>Two throws want some of the same compensation: either is a broadcast, or both name one activity.</summary>
+    private static bool TargetsOverlap(string? a, string? b) => a is null || b is null || a == b;
 
     /// <summary>
     /// The variable scope a compensation walk runs in: the root scope, or the execution scope a
@@ -3149,19 +3196,22 @@ public partial class WorkflowExecution
         // Compensation snapshot hook: capture the activity's output variables at completion time.
         RecordCompensationSnapshotIfCompensable(entry, variables ?? new ExpandoObject());
 
-        Emit(new ActivityCompleted(entry.ActivityInstanceId, entry.VariablesId, variables));
-        RemoveInputScope(entry);
-
         var effects = new List<IInfrastructureEffect>();
 
-        // Unsubscribe boundary subscriptions on this activity
+        // Unsubscribe boundary subscriptions on this activity. Their correlation keys resolve in
+        // the scope they were registered from, with the values they were registered with: before
+        // the completion merges the activity's result and before its input scope is dropped (#1154).
         effects.AddRange(BuildBoundaryUnsubscribeEffects(entry.ActivityId, entry));
+
+        Emit(new ActivityCompleted(entry.ActivityInstanceId, entry.VariablesId, variables));
 
         // Cancel event-based gateway siblings
         effects.AddRange(CancelEventBasedGatewaySiblings(entry));
 
         // Clean up user task registry if applicable
         effects.AddRange(BuildUserTaskCleanupEffects(entry.ActivityInstanceId));
+
+        RemoveInputScope(entry);
 
         return effects.AsReadOnly();
     }
@@ -3210,6 +3260,12 @@ public partial class WorkflowExecution
             return effects.AsReadOnly();
         }
 
+        // The failed activity's own boundaries can never fire again, whoever catches the error
+        // (its own error boundary, an enclosing scope's, an error event sub-process, or nobody).
+        // Boundaries belong to a multi-instance host, not to its iterations.
+        if (entry.MultiInstanceIndex is null)
+            effects.AddRange(BuildBoundaryUnsubscribeEffects(entry.ActivityId, entry));
+
         // Search for boundary error handler
         var boundaryHandler = _definition.FindBoundaryErrorHandler(activityId, errorCode);
 
@@ -3256,8 +3312,10 @@ public partial class WorkflowExecution
                 effects.AddRange(BuildDelegatedWorkCancelEffects(attachedEntry));
             }
 
-            // Unsubscribe all boundary subscriptions on the attached activity
-            effects.AddRange(BuildBoundaryUnsubscribeEffects(attachedToActivityId, attachedEntry ?? entry));
+            // Unsubscribe all boundary subscriptions on an enclosing host the error interrupts
+            // (the failed entry's own were released above).
+            if (attachedEntry is not null && attachedEntry != entry)
+                effects.AddRange(BuildBoundaryUnsubscribeEffects(attachedToActivityId, attachedEntry));
 
             // Spawn the boundary error event activity
             Emit(new ActivitySpawned(
@@ -4000,7 +4058,7 @@ public partial class WorkflowExecution
 
             case MessageIntermediateCatchEvent msgCatch:
                 var messageDef = _definition.GetMessageDefinition(msgCatch.MessageDefinitionId);
-                var correlationKey = ResolveCorrelationKey(messageDef, catchEntry.VariablesId);
+                var correlationKey = ResolveCorrelationKey(messageDef, catchEntry.ExecutionVariablesId);
                 effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                 break;
 
@@ -4069,10 +4127,20 @@ public partial class WorkflowExecution
     }
 
     /// <summary>
-    /// Recursively cancels all active entries within a scope (and their nested scope children).
+    /// Recursively cancels all active entries within a scope (and their nested scope children),
+    /// then aborts the scope's own compensation walk: its handler and thrower are gone, and a
+    /// walk left behind would treat the cancelled handler as a success and make a later throw in
+    /// the scope — a transaction's cancel or Hazard walk — wait for it forever (#1141).
     /// </summary>
     private List<IInfrastructureEffect> CancelScopeChildren(
         Guid scopeId, string cancellationReason = "Scope cancelled by boundary event")
+    {
+        var effects = CancelScopeChildrenRecursive(scopeId, cancellationReason);
+        AbortCompensationWalk(scopeId, cancellationReason);
+        return effects;
+    }
+
+    private List<IInfrastructureEffect> CancelScopeChildrenRecursive(Guid scopeId, string cancellationReason)
     {
         var effects = new List<IInfrastructureEffect>();
         foreach (var entry in _state.GetActiveActivities()
@@ -4080,7 +4148,7 @@ public partial class WorkflowExecution
         {
             // Recursively cancel nested scope children first
             if (_state.HasActiveChildrenInScope(entry.ActivityInstanceId))
-                effects.AddRange(CancelScopeChildren(entry.ActivityInstanceId, cancellationReason));
+                effects.AddRange(CancelScopeChildrenRecursive(entry.ActivityInstanceId, cancellationReason));
 
             Emit(new ActivityCancelled(
                 entry.ActivityInstanceId,
@@ -4176,7 +4244,7 @@ public partial class WorkflowExecution
         {
             var messageDef = _definition.GetMessageDefinition(boundaryMsg.MessageDefinitionId);
             if (messageDef.Name == skipMessageName) continue;
-            var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.VariablesId);
+            var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
             effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
         }
 
@@ -4260,7 +4328,7 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, completedEntry.VariablesId);
+                    var correlationKey = ResolveCorrelationKey(messageDef, completedEntry.ExecutionVariablesId);
                     effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                     break;
 
@@ -4309,7 +4377,7 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.VariablesId);
+                    var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
                     effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
                     break;
 
@@ -4633,6 +4701,9 @@ public partial class WorkflowExecution
             case CompensationWalkStarted e:
                 if (e.HandlerCount > 0)
                     _state.StartCompensationWalk(e.ScopeId, new CompensationWalkState(e.ScopeId, e.TargetActivityRef, e.ThrowerActivityInstanceId));
+                break;
+            case CompensationThrowQueued e:
+                _state.QueueCompensationThrow(e.ScopeId, new QueuedCompensationThrow(e.ThrowerActivityInstanceId, e.TargetActivityRef));
                 break;
             case CompensationHandlerSpawned e:
                 _state.SetCompensationHandlerInstanceId(e.ScopeId, e.HandlerInstanceId, e.CompensatedActivityInstanceId);

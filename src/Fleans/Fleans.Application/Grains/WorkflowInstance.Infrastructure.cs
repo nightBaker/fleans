@@ -308,15 +308,15 @@ public partial class WorkflowInstance
         // Called after scope completions so that any SubProcess-scoped handler completions
         // are processed before we try to spawn the next compensation handler.
         var walkEventCountBefore = _execution.GetUncommittedEvents().Count;
-        var (completedThrowerId, walkEffects) = _execution.AdvanceCompensationWalkIfHandlerCompleted();
+        var (completedThrowerIds, walkEffects) = _execution.AdvanceCompensationWalkIfHandlerCompleted();
         // A failed handler fails the walk's thrower, which may be the last entry of its scope.
         var walkFailed = _execution.GetUncommittedEvents().Skip(walkEventCountBefore)
             .OfType<CompensationWalkFailed>().Any();
         if (walkEffects.Count > 0)
             await PerformEffects(walkEffects);
-        if (completedThrowerId.HasValue)
+        if (completedThrowerIds.Count > 0)
         {
-            var throwerTransitions = await ComputeTransitionsForEntries(definition, [completedThrowerId.Value]);
+            var throwerTransitions = await ComputeTransitionsForEntries(definition, [.. completedThrowerIds]);
             if (throwerTransitions.Count > 0)
                 _execution.ResolveTransitions(throwerTransitions);
         }
@@ -404,7 +404,7 @@ public partial class WorkflowInstance
         // that scope completes in another pass, as nothing else would run the loop again (#1134).
         // A walk that failed its thrower may have left a Transaction with nothing but the failure:
         // its Hazard flow starts in another pass too (#1135).
-        if (hazardHostFailed || completedThrowerId.HasValue || walkFailed || scopeHostFailed)
+        if (hazardHostFailed || completedThrowerIds.Count > 0 || walkFailed || scopeHostFailed)
             return [.. orphanedScopeIds, .. await HandleScopeCompletions(definition)];
 
         return orphanedScopeIds;
@@ -1249,6 +1249,9 @@ public partial class WorkflowInstance
                 break;
             case CompensationWalkStarted walkStarted:
                 LogCompensationWalkStarted(walkStarted.ScopeId, walkStarted.TargetActivityRef, walkStarted.HandlerCount);
+                break;
+            case CompensationThrowQueued throwQueued:
+                LogCompensationThrowQueued(throwQueued.ThrowerActivityInstanceId, throwQueued.ScopeId);
                 break;
             case CompensationHandlerSpawned handlerSpawned:
                 LogCompensationHandlerSpawned(handlerSpawned.HandlerInstanceId, handlerSpawned.CompensableActivityDefinitionId, handlerSpawned.HandlerActivityId);
