@@ -11,9 +11,10 @@ Use this guide when the new behavior is a first-class BPMN concept (gateway, eve
    - **Completion tests:** completed activities list, variable merging (count + values), activity instance marked completed, no active activities remain, sequential chaining.
    - **Fail tests:** error state set with correct code/message (500 for generic Exception, 400 for BadRequestActivityException), failed activity does **not** transition to its outgoing flows (`WorkflowExecution.ResolveTransitions` skips failed and cancelled entries — an error boundary catches it; otherwise the workflow fails once nothing else is active), no variables merged on failure.
    - **Cancellation:** if the activity holds anything outside the aggregate while it waits (a timer, a message or signal subscription, a conditional watcher, a user-task record, a child instance), release it in `WorkflowExecution.BuildCancelledEntryCleanupEffects` (catch triggers go in `BuildCatchEventTriggerCleanupEffects`). `CancelScopeChildren` calls it for every entry it cancels, so a cancelled scope cannot leak a subscription that swallows the next message (#847). Test it with the activity inside a sub-process interrupted by a timer boundary.
-4. Update the BPMN elements table in `README.md`.
-5. Add a manual test plan under `tests/manual/NN-<name>/` and append it to `tests/manual/README.md` (canonical catalog).
-6. Add a website docs page or update an existing one under `website/src/content/docs/`.
+4. **New journal events** (`WorkflowEvent` subclasses) are internal unless you map them: decide whether one is a public lifecycle event (#1166) and either add a case to `Fleans.Application/LifecycleEvents/WorkflowLifecycleEventMapper.cs` (plus the proto's `oneof payload` and the website guide `guides/lifecycle-events.md`) or list it in `WorkflowLifecycleEventMapperTests.InternalEvents`. That test fails until you choose. Public events are a contract with external subscribers: never rename or reuse a proto field.
+5. Update the BPMN elements table in `README.md`.
+6. Add a manual test plan under `tests/manual/NN-<name>/` and append it to `tests/manual/README.md` (canonical catalog).
+7. Add a website docs page or update an existing one under `website/src/content/docs/`.
 
 ## Adding a script language
 

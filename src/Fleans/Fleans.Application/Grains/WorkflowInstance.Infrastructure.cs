@@ -5,6 +5,7 @@ using Fleans.Domain.Effects;
 using Fleans.Domain.Events;
 using Fleans.Domain.States;
 using Fleans.Application.Adapters;
+using Fleans.Application.LifecycleEvents;
 using Fleans.Application.Observability;
 using Fleans.Application.Scripts;
 using Orleans;
@@ -1088,6 +1089,13 @@ public partial class WorkflowInstance
         var events = _execution!.GetUncommittedEvents();
         if (events.Count == 0) return;
 
+        // Public lifecycle events (#1166) are mapped from the state after the whole batch, before
+        // the append prunes finished entries, and sent only once the append confirmed.
+        var lifecycleEvents = _lifecycleEvents.HasSubscribers
+            ? WorkflowLifecycleEventMapper.Map(events, State, _workflowDefinition?.WorkflowId ?? "",
+                firstSequence: Version + UnconfirmedEvents.Count() + 1)
+            : null;
+
         foreach (var evt in events)
         {
             LogEvent(evt);
@@ -1095,6 +1103,9 @@ public partial class WorkflowInstance
         }
         _execution.ClearUncommittedEvents();
         await ConfirmEvents();
+
+        if (lifecycleEvents is { Count: > 0 })
+            _lifecycleEvents.Publish(lifecycleEvents);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using Fleans.Application.LifecycleEvents;
 using Fleans.Application.Deployments;
 using Fleans.Application.Effects;
 using Fleans.Application.ExternalTasks;
@@ -10,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Orleans.Configuration;
+using Orleans.Runtime;
 
 namespace Fleans.Application
 {
@@ -75,6 +77,18 @@ namespace Fleans.Application
                 .ValidateOnStart();
             // The gRPC worker connections this process holds (Fleans.Api's ExternalTaskWorkerGrpcService).
             services.AddSingleton<ExternalTaskWorkerConnections>();
+
+            services.AddOptions<LifecycleEventOptions>()
+                .BindConfiguration(LifecycleEventOptions.SectionName)
+                .Validate(o => o.RefreshInterval > TimeSpan.Zero, "Fleans:LifecycleEvents:RefreshInterval must be positive.")
+                .Validate(o => o.HeartbeatInterval > TimeSpan.Zero, "Fleans:LifecycleEvents:HeartbeatInterval must be positive.")
+                .Validate(o => o.SubscriberTimeout > o.HeartbeatInterval,
+                    "Fleans:LifecycleEvents:SubscriberTimeout must exceed Fleans:LifecycleEvents:HeartbeatInterval.")
+                .Validate(o => o.MaxQueuedEvents >= 1, "Fleans:LifecycleEvents:MaxQueuedEvents must be at least 1.")
+                .ValidateOnStart();
+            // Silo side: sends each instance's public lifecycle events to the subscribers (#1166).
+            services.AddSingleton<LifecycleEventFanout>();
+            services.AddSingleton<ILifecycleParticipant<ISiloLifecycle>>(sp => sp.GetRequiredService<LifecycleEventFanout>());
 
             services.AddOptions<InstanceMigrationOptions>()
                 .BindConfiguration(InstanceMigrationOptions.SectionName)

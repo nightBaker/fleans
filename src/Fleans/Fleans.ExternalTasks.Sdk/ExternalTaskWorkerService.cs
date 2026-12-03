@@ -1,11 +1,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
-using System.Net.Http.Headers;
 using Fleans.Application.ExternalTasks.Protocol;
 using Grpc.Core;
 using Grpc.Net.Client;
-using Grpc.Net.Client.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -341,44 +339,8 @@ internal sealed partial class ExternalTaskWorkerService : BackgroundService
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
-    private GrpcChannel CreateChannel()
-    {
-        HttpMessageHandler handler = _options.HttpHandler ?? new SocketsHttpHandler
-        {
-            // Long-lived stream: keep the HTTP/2 connection alive through idle NATs and proxies.
-            KeepAlivePingDelay = TimeSpan.FromSeconds(30),
-            KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
-            EnableMultipleHttp2Connections = true,
-        };
-        if (_options.AccessTokenProvider is not null || _options.AccessToken is not null)
-            handler = new BearerTokenHandler(_options) { InnerHandler = handler };
-        if (_options.UseGrpcWeb)
-            handler = new GrpcWebHandler(GrpcWebMode.GrpcWeb, handler) { HttpVersion = System.Net.HttpVersion.Version11 };
-
-        return GrpcChannel.ForAddress(_options.EngineUrl!, new GrpcChannelOptions
-        {
-            HttpHandler = handler,
-            DisposeHttpClient = _options.HttpHandler is null,
-            // Inputs, variables and results are JSON documents; let them be as large as the
-            // engine allows (Fleans:Variables:MaxSizeBytes).
-            MaxReceiveMessageSize = null,
-            MaxSendMessageSize = null,
-        });
-    }
-
-    /// <summary>Adds <c>Authorization: Bearer …</c> — over plain HTTP too, unlike gRPC call credentials.</summary>
-    private sealed class BearerTokenHandler(ExternalTaskWorkerOptions options) : DelegatingHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var token = options.AccessTokenProvider is not null
-                ? await options.AccessTokenProvider(cancellationToken)
-                : options.AccessToken;
-            if (!string.IsNullOrEmpty(token))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            return await base.SendAsync(request, cancellationToken);
-        }
-    }
+    private GrpcChannel CreateChannel() => EngineChannel.Create(
+        _options.EngineUrl!, _options.UseGrpcWeb, _options.HttpHandler, _options.AccessToken, _options.AccessTokenProvider);
 
     [LoggerMessage(EventId = 14570, Level = LogLevel.Information,
         Message = "Connected to the Fleans engine at {EngineUrl} as worker '{WorkerName}' for task types {TaskTypes}")]

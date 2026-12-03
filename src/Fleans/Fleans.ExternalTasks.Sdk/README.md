@@ -84,3 +84,30 @@ Other languages: generate a client from `protos/external_task_worker.proto`, shi
 package (`src/Fleans/Fleans.ExternalTasks.Sdk/Protos/`).
 
 See the [external workers guide](https://nightbaker.github.io/fleans/guides/external-workers/).
+
+## Lifecycle events
+
+The package also subscribes a backend to the engine's user-task and workflow transitions
+(`UserTaskCreated`, `UserTaskAssigned`, `UserTaskCompleted`, `WorkflowCompleted`, `WorkflowFailed`, …),
+so it can notify users without polling the REST API:
+
+```csharp
+public sealed class Notifier : WorkflowLifecycleEventHandler
+{
+    // After every (re)subscribe: events may have been missed, re-read what you need over REST.
+    public override Task OnSubscribedAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public override Task HandleAsync(WorkflowLifecycleEvent e, CancellationToken ct)
+    {
+        Console.WriteLine($"{e.Type} {e.WorkflowInstanceId} {e.ActivityId}");
+        return Task.CompletedTask;
+    }
+}
+
+builder.Services.AddFleansLifecycleEventSubscriber<Notifier>(); // binds Fleans:LifecycleEventSubscriber
+```
+
+Delivery is **at-most-once**: events journaled while the subscriber is disconnected are not sent
+again. Order events of one instance by `Sequence` and dedupe on `EventId`. Other languages:
+`protos/workflow_lifecycle_events.proto`. See the
+[lifecycle events guide](https://nightbaker.github.io/fleans/guides/lifecycle-events/).

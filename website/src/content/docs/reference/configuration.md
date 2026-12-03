@@ -146,6 +146,21 @@ Set on the engine silos, the same value on each. Every custom task goes to a wor
 
 Workers built on `Fleans.ExternalTasks.Sdk` read `Fleans:ExternalTaskWorker` (`EngineUrl`, `WorkerName`, `UseGrpcWeb`, `AccessToken`, `MaxConcurrentTasks`, `ReconnectDelay`) — see the [guide](/fleans/guides/external-workers/#3-write-a-net-worker).
 
+### Lifecycle events
+
+*Next release.* Set on the engine silos and the API hosts, the same value on each. See [Lifecycle events (gRPC)](/fleans/guides/lifecycle-events/).
+
+| Env var | Config key | Read at | Default |
+| --- | --- | --- | --- |
+| `Fleans__LifecycleEvents__RefreshInterval` | `Fleans:LifecycleEvents:RefreshInterval` | `Fleans.Application` | `00:00:01` |
+| `Fleans__LifecycleEvents__HeartbeatInterval` | `Fleans:LifecycleEvents:HeartbeatInterval` | `Fleans.Application` | `00:00:15` |
+| `Fleans__LifecycleEvents__SubscriberTimeout` | `Fleans:LifecycleEvents:SubscriberTimeout` | `Fleans.Application` | `00:00:45` |
+| `Fleans__LifecycleEvents__MaxQueuedEvents` | `Fleans:LifecycleEvents:MaxQueuedEvents` | `Fleans.Application` | `10000` |
+
+`RefreshInterval` is how often each silo reloads the list of open subscriptions; a new subscription is told `Subscribed` two of these after it opens. `HeartbeatInterval` is how often an open subscription is renewed and sent a heartbeat; one not renewed for `SubscriberTimeout` (must be longer) is dropped, which bounds how long silos keep sending to a subscriber behind a crashed API host. `MaxQueuedEvents` is how many events wait for one slow subscriber before further ones are dropped. Invalid values fail at startup.
+
+Subscribers built on `Fleans.ExternalTasks.Sdk` read `Fleans:LifecycleEventSubscriber` (`EngineUrl`, `SubscriberName`, `EventTypes`, `WorkflowId`, `UseGrpcWeb`, `AccessToken`, `ReconnectDelay`) — see the [guide](/fleans/guides/lifecycle-events/#2-subscribe-from-net).
+
 ### Reminders (timers)
 
 Every pending BPMN timer is one Orleans reminder. Every silo — engine and custom worker hosts — must use the same provider.

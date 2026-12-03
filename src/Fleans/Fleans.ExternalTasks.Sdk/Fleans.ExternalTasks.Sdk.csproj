@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <Protobuf Include="Protos\external_task_worker.proto" GrpcServices="Client" Access="Internal" />
+    <Protobuf Include="Protos\workflow_lifecycle_events.proto" GrpcServices="Client" Access="Internal" />
   </ItemGroup>
 
   <ItemGroup>
@@ -40,6 +41,7 @@
     <None Include="README.md" Pack="true" PackagePath="\" />
     <!-- Shipped for worker authors generating a client in another language. -->
     <None Include="Protos\external_task_worker.proto" Pack="true" PackagePath="protos\" />
+    <None Include="Protos\workflow_lifecycle_events.proto" Pack="true" PackagePath="protos\" />
   </ItemGroup>
 
 </Project>

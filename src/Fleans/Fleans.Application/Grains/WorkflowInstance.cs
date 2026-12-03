@@ -6,6 +6,7 @@ using Fleans.Domain.Events;
 using Fleans.Domain.InstanceMigration;
 using Fleans.Domain.States;
 using Fleans.Application.Adapters;
+using Fleans.Application.LifecycleEvents;
 using Fleans.Application.Conditions;
 using Fleans.Application.Effects;
 using Fleans.Application.ExternalTasks;
@@ -132,6 +133,9 @@ public partial class WorkflowInstance :
     /// <summary>The number of events in the journal, as of the last read or append.</summary>
     private int _journalVersion;
 
+    /// <summary>The silo's sender of public lifecycle events (#1166), fed from <c>DrainAndRaiseEvents</c>.</summary>
+    private readonly LifecycleEventFanout _lifecycleEvents;
+
     /// <summary>
     /// The tries of the append Orleans is retrying, in order from <see cref="_unconfirmedFromVersion"/>
     /// (#877): each one's first event, its length, and the batch id it was stored with. A failed try
@@ -203,8 +207,10 @@ public partial class WorkflowInstance :
         IOptions<ProjectorOptions> projectorOptions,
         IOptions<ExternalTaskOptions> externalTaskOptions,
         IConditionExpressionEvaluator conditionEvaluator,
-        IMappingExpressionEvaluator mappingEvaluator)
+        IMappingExpressionEvaluator mappingEvaluator,
+        LifecycleEventFanout lifecycleEvents)
     {
+        _lifecycleEvents = lifecycleEvents;
         _evaluatorOptions = evaluatorOptions.Value;
         _conditionEvaluator = conditionEvaluator;
         _mappingEvaluator = mappingEvaluator;
