@@ -1196,7 +1196,7 @@ public partial class WorkflowInstance :
         return State.IsCompleted ? null : cycleReRegistration;
     }
 
-    public async Task<bool> HandleMessageDelivery(string activityId, Guid hostActivityInstanceId, ExpandoObject variables)
+    public async Task<bool> HandleMessageDelivery(string operationId, string activityId, Guid hostActivityInstanceId, ExpandoObject variables)
     {
         EnsureVariablesWithinLimit(variables);
         // A subscription left behind by an instance that was since purged: nothing to deliver to.
@@ -1209,11 +1209,23 @@ public partial class WorkflowInstance :
         SetWorkflowRequestContext();
         using var scope = BeginWorkflowScope();
 
+        // A retry of a delivery whose call failed after it was applied: already consumed. Without
+        // this a non-interrupting boundary or event sub-process would fire again (#1155).
+        // The failed attempt's re-subscribe was dropped with it, so a listener that stays armed
+        // subscribes again.
+        if (_execution!.IsMessageDeliveryApplied(operationId, activityId, hostActivityInstanceId))
+        {
+            LogMessageDeliveryDeduplicated(operationId, activityId, hostActivityInstanceId);
+            await PerformEffects(_execution.RearmMessageSubscription(activityId, hostActivityInstanceId));
+            await ProcessPendingEvents();
+            return true;
+        }
+
         // Consumed = the delivery changed the instance. Every path that acts on a message emits an
         // event; a stale target (finished catch, closed scope, interrupting handler already
         // running) emits none, and the correlation grain then reports the message undelivered (#847).
-        var eventCountBefore = _execution!.GetUncommittedEvents().Count;
-        var effects = _execution.HandleMessageDelivery(activityId, hostActivityInstanceId, variables);
+        var eventCountBefore = _execution.GetUncommittedEvents().Count;
+        var effects = _execution.HandleMessageDelivery(operationId, activityId, hostActivityInstanceId, variables);
         var consumed = _execution.GetUncommittedEvents().Count > eventCountBefore;
         if (!consumed)
             LogStaleMessageDeliveryIgnored(activityId, hostActivityInstanceId);

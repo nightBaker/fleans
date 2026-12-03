@@ -63,9 +63,26 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
             }
         }
 
-        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationKey, variables))
+        // The idempotency key and its window name the delivery: a repeat of a send whose delivery
+        // failed after the instance applied it is acknowledged there instead of applied again, while
+        // the same key after the window is a new message (#1155).
+        var sentAt = Record.DeliveryWindowStart(now);
+        bool correlated;
+        try
         {
-            Record.RecordCorrelated(now);
+            correlated = await MessageDelivery.TryCorrelate(
+                _grainFactory, messageName, correlationKey, variables,
+                operationId: $"message-send:{key}:{sentAt.UtcTicks}");
+        }
+        catch
+        {
+            await RememberFailedDelivery(key, sentAt);
+            throw;
+        }
+
+        if (correlated)
+        {
+            Record.RecordCorrelated(sentAt);
             await _state.WriteStateAsync();
             LogCorrelatedRecorded(key);
             return new SendMessageResult(Delivered: true);
@@ -80,6 +97,24 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
         LogStartsPlanned(key, plan.Count);
 
         return await StartPlanned(key, messageName, variables, businessId);
+    }
+
+    // Keeps the window start of a delivery that failed, so a repeat of the send reuses its operation
+    // id. Best effort: if the write fails too, the repeat gets a new id, as before #1155.
+    private async Task RememberFailedDelivery(string key, DateTimeOffset sentAt)
+    {
+        if (Record.ReceivedAt == sentAt && Record.Status == MessageDeduplicationStatus.None)
+            return;
+
+        Record.RecordFailedDelivery(sentAt);
+        try
+        {
+            await _state.WriteStateAsync();
+        }
+        catch (Exception ex)
+        {
+            LogFailedDeliveryNotRemembered(key, ex);
+        }
     }
 
     private async Task<SendMessageResult> StartPlanned(
@@ -119,6 +154,10 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
     [LoggerMessage(EventId = 14404, Level = LogLevel.Warning,
         Message = "Message {DeduplicationKey} was interrupted while starting {ProcessCount} process(es); resuming with the recorded instance ids")]
     private partial void LogResumingStarts(string deduplicationKey, int processCount);
+
+    [LoggerMessage(EventId = 14406, Level = LogLevel.Warning,
+        Message = "Message {DeduplicationKey}: delivery failed and its attempt could not be recorded; a repeat is delivered as a new message")]
+    private partial void LogFailedDeliveryNotRemembered(string deduplicationKey, Exception exception);
 
     [LoggerMessage(EventId = 14405, Level = LogLevel.Debug,
         Message = "Message {DeduplicationKey} started no instance; record dropped, so a retry sends it again")]

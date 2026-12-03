@@ -69,6 +69,7 @@ internal static class FleanModelConfiguration
             entity.Ignore(e => e.ScopeHostExecutionScopes);
             entity.Ignore(e => e.PendingOperations);
             entity.Ignore(e => e.AppliedOperations);
+            entity.Ignore(e => e.AppliedMessageDeliveries);
             entity.Ignore(e => e.DetachedScopes);
             entity.Ignore(e => e.HasPrunedHistory);
             entity.Ignore(e => e.Migrations);

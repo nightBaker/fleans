@@ -78,6 +78,34 @@ public class MessageDeduplicationStateTests
     }
 
     [TestMethod]
+    public void DeliveryWindowStart_AfterAFailedDelivery_IsThatAttemptUntilTheWindowEnds()
+    {
+        // Arrange
+        var state = new MessageDeduplicationState();
+        var fresh = state.DeliveryWindowStart(At);
+
+        // Act
+        state.RecordFailedDelivery(At);
+
+        // Assert — a repeat names the same delivery; after the window the key is a new message (#1155)
+        Assert.AreEqual(At, fresh);
+        Assert.IsFalse(state.IsRecorded(At));
+        Assert.AreEqual(At, state.DeliveryWindowStart(At + TimeSpan.FromMinutes(5)));
+        var later = At + MessageDeduplicationState.Window;
+        Assert.AreEqual(later, state.DeliveryWindowStart(later));
+    }
+
+    [TestMethod]
+    public void DeliveryWindowStart_AfterAnExpiredDelivery_IsNow()
+    {
+        var state = new MessageDeduplicationState();
+        state.RecordCorrelated(At);
+        var later = At + MessageDeduplicationState.Window + TimeSpan.FromMinutes(1);
+
+        Assert.AreEqual(later, state.DeliveryWindowStart(later));
+    }
+
+    [TestMethod]
     public void PlanStarts_WithNoProcess_Throws()
     {
         Assert.ThrowsExactly<ArgumentException>(() => new MessageDeduplicationState().PlanStarts([], At));

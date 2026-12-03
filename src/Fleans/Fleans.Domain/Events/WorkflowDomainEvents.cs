@@ -170,6 +170,13 @@ public record TimerCycleUpdated(
     [property: Id(2)] Activities.TimerDefinition? RemainingCycle,
     [property: Id(3)] DateTimeOffset? FiredDueAt = null) : WorkflowEvent;
 
+// A message delivery a subscription applied, by the correlation grain's operation id, so a retry of
+// a delivery whose call failed after it applied is acknowledged instead of applied again (#1155).
+[GenerateSerializer, Alias("ev.MessageDeliveryApplied")]
+public record MessageDeliveryApplied(
+    [property: Id(0)] Guid HostActivityInstanceId, [property: Id(1)] string ActivityId,
+    [property: Id(2)] string OperationId) : WorkflowEvent;
+
 // Conditional event watchers
 [GenerateSerializer, Alias("ev.ConditionalWatcherRegistered")]
 public record ConditionalWatcherRegistered(
