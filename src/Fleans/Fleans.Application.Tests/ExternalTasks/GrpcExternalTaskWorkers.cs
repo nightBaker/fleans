@@ -21,7 +21,8 @@ internal sealed class GrpcExternalTaskWorkers(IClusterClient client, TimeSpan he
     private readonly List<IHost> _workers = [];
     private WebApplication? _engine;
 
-    public async Task<IHost> StartAsync(string workerName, Action<IServiceCollection> handlers, bool grpcWeb = false)
+    public async Task<IHost> StartAsync(string workerName, Action<IServiceCollection> handlers, bool grpcWeb = false,
+        string? accessToken = null)
     {
         var handler = await GetEngineHandlerAsync();
         var builder = Host.CreateApplicationBuilder();
@@ -32,6 +33,7 @@ internal sealed class GrpcExternalTaskWorkers(IClusterClient client, TimeSpan he
             o.UseGrpcWeb = grpcWeb;
             o.HttpHandler = handler;
             o.ReconnectDelay = TimeSpan.FromMilliseconds(200);
+            o.AccessToken = accessToken;
         });
         handlers(builder.Services);
         var host = builder.Build();
@@ -76,6 +78,7 @@ internal sealed class GrpcExternalTaskWorkers(IClusterClient client, TimeSpan he
             builder.Services.AddGrpc();
             builder.Services.AddSingleton<IGrainFactory>(client);
             builder.Services.AddSingleton<ExternalTaskWorkerConnections>();
+            builder.Services.AddSingleton<IExternalTaskWorkerAccess, TestWorkerAccess>();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.Configure<ExternalTaskOptions>(o =>
             {
@@ -90,4 +93,23 @@ internal sealed class GrpcExternalTaskWorkers(IClusterClient client, TimeSpan he
         }
         return _engine.GetTestServer().CreateHandler();
     }
+}
+
+/// <summary>
+/// Stand-in for the JWT access of Fleans.Api: the bearer token is <c>identity</c> or
+/// <c>identity;grant,grant</c>. No token: anonymous, every task type — as with authentication off.
+/// </summary>
+internal sealed class TestWorkerAccess : IExternalTaskWorkerAccess
+{
+    public ExternalTaskWorkerCaller Resolve(Grpc.Core.ServerCallContext context)
+    {
+        var header = context.RequestHeaders.GetValue("authorization");
+        if (header is null || !header.StartsWith("Bearer ", StringComparison.Ordinal))
+            return ExternalTaskWorkerCaller.Anonymous;
+        var parts = header["Bearer ".Length..].Split(';', 2);
+        return new ExternalTaskWorkerCaller(parts[0], parts.Length == 2 ? parts[1].Split(',') : null);
+    }
+
+    /// <summary>Call options that authenticate a raw gRPC client as <paramref name="token"/>.</summary>
+    public static Grpc.Core.Metadata As(string token) => new() { { "authorization", $"Bearer {token}" } };
 }

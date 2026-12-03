@@ -17,9 +17,11 @@ public interface IExternalTaskWorkerPoolGrain : IGrainWithStringKey
     /// <paramref name="variables"/> with the tasks of this type. <c>false</c> refuses it: a live worker
     /// of the same <paramref name="version"/> declares different parameters. A worker without a version
     /// is never refused, so a plugin that hasn't adopted versions can still roll out without downtime.
+    /// <paramref name="owner"/> is the authenticated identity of the connection (#1168): only it may
+    /// report the tasks dispatched to this worker. <c>null</c> without authentication.
     /// </summary>
     Task<bool> Join(string connectionId, IExternalTaskWorker worker, VariableSelection variables,
-        string? version = null, CustomTaskParameterSchema? schema = null);
+        string? version = null, CustomTaskParameterSchema? schema = null, string? owner = null);
 
     /// <summary>Removes the worker behind <paramref name="connectionId"/>; no-op when absent.</summary>
     Task Leave(string connectionId);
@@ -35,7 +37,8 @@ public sealed record ExternalTaskPoolWorker(
     [property: Id(0)] IExternalTaskWorker Worker,
     [property: Id(1)] VariableSelection Variables,
     [property: Id(2)] string? Version = null,
-    [property: Id(3)] CustomTaskParameterSchema? ParameterSchema = null);
+    [property: Id(3)] CustomTaskParameterSchema? ParameterSchema = null,
+    [property: Id(4)] string? Owner = null);
 
 /// <summary>
 /// An external task's outcome, reported by a worker to the <see cref="ExternalTaskDispatcherGrain"/>
@@ -43,20 +46,23 @@ public sealed record ExternalTaskPoolWorker(
 /// </summary>
 public interface IExternalTaskDispatcherGrain : IGrainWithStringKey
 {
-    /// <summary><c>false</c> when the grain no longer waits for <paramref name="dispatchId"/>.</summary>
-    [AlwaysInterleave]
-    Task<bool> Complete(Guid dispatchId, System.Dynamic.ExpandoObject result);
-
-    /// <summary><c>false</c> when the grain no longer waits for <paramref name="dispatchId"/>.</summary>
-    [AlwaysInterleave]
-    Task<bool> Fail(Guid dispatchId, string code, string message);
-
     /// <summary>
-    /// The worker took the task; its outcome comes through the REST API. <c>false</c> when the grain
-    /// no longer waits for <paramref name="dispatchId"/>.
+    /// <paramref name="caller"/> is the reporting worker's authenticated identity (<c>null</c> without
+    /// authentication); a task dispatched to a worker with an identity accepts only that identity (#1168).
     /// </summary>
     [AlwaysInterleave]
-    Task<bool> Defer(Guid dispatchId);
+    Task<ExternalTaskReportResult> Complete(Guid dispatchId, System.Dynamic.ExpandoObject result, string? caller);
+
+    /// <inheritdoc cref="Complete"/>
+    [AlwaysInterleave]
+    Task<ExternalTaskReportResult> Fail(Guid dispatchId, string code, string message, string? caller);
+
+    /// <summary>
+    /// The worker took the task; its outcome comes through the REST API. Same caller rule as
+    /// <see cref="Complete"/>.
+    /// </summary>
+    [AlwaysInterleave]
+    Task<ExternalTaskReportResult> Defer(Guid dispatchId, string? caller);
 
     /// <summary>
     /// The worker that got <paramref name="dispatchId"/> disconnected before reporting: stop
@@ -73,4 +79,18 @@ public interface IExternalTaskDispatcherGrain : IGrainWithStringKey
     /// </summary>
     [AlwaysInterleave, OneWay]
     Task Cancel(Guid dispatchId);
+}
+
+/// <summary>What became of a worker's report to an <see cref="IExternalTaskDispatcherGrain"/>.</summary>
+[GenerateSerializer]
+public enum ExternalTaskReportResult
+{
+    /// <summary>The waiting dispatch took the outcome.</summary>
+    Accepted,
+
+    /// <summary>The grain no longer waits for the dispatch: cancelled, timed out, abandoned or already reported.</summary>
+    NotWaiting,
+
+    /// <summary>The task was dispatched to another authenticated identity; the report is ignored.</summary>
+    WrongCaller,
 }
