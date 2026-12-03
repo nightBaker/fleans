@@ -1,0 +1,152 @@
+// Workflow lifecycle events (#1166): how an application backend (in any language) observes
+// user-task and workflow transitions without polling the REST API or adding steps to its BPMN
+// models. Served by Fleans.Api over gRPC and gRPC-Web on its HTTP endpoint, next to the
+// external-task worker protocol; the .NET client is WorkflowLifecycleEventSubscriber in the
+// Fleans.ExternalTasks.Sdk package.
+//
+//   1. Subscribe opens one long-lived server stream. Its request filters what the subscriber
+//      receives (event types, a process key, one instance).
+//   2. The engine answers with Subscribed once the subscription is in effect: every event
+//      journaled after it is delivered, and none before it. Then come the events, and a Heartbeat
+//      every few seconds. If the engine loses the subscription (a silo restart), it closes the
+//      stream: reconnect, and resync after the new Subscribed.
+//   3. Delivery is AT-MOST-ONCE. Events journaled while the subscriber is disconnected, still
+//      subscribing, or too slow to keep up are not delivered again, and neither are the events of
+//      a silo that crashes between journaling and sending them. After every Subscribed (the first
+//      one and every reconnect), re-read the state you depend on through the REST API.
+//      Within one instance, events carry an increasing `sequence`: order by it and drop
+//      duplicates on (workflow_instance_id, sequence) — `event_id` is that pair.
+//
+// The events are a public contract derived from the engine's journal, not the journal itself:
+// new event types are added as new `payload` cases, which older clients ignore.
+syntax = "proto3";
+
+package fleans.lifecycle.v1;
+
+option csharp_namespace = "Fleans.Application.LifecycleEvents.Protocol";
+
+import "google/protobuf/timestamp.proto";
+
+service WorkflowLifecycleEvents {
+  rpc Subscribe(LifecycleSubscribeRequest) returns (stream LifecycleStreamMessage);
+}
+
+enum LifecycleEventType {
+  LIFECYCLE_EVENT_TYPE_UNSPECIFIED = 0;
+  USER_TASK_CREATED = 1;
+  USER_TASK_ASSIGNED = 2;
+  USER_TASK_UNASSIGNED = 3;
+  USER_TASK_COMPLETED = 4;
+  USER_TASK_CANCELLED = 5;
+  USER_TASK_FAILED = 6;
+  WORKFLOW_COMPLETED = 7;
+  WORKFLOW_FAILED = 8;
+  WORKFLOW_CANCELLED = 9;
+}
+
+message LifecycleSubscribeRequest {
+  // Shown in the engine's logs; e.g. "<service>-<host>".
+  string subscriber_name = 1;
+  // The event types to receive; empty receives every type.
+  repeated LifecycleEventType event_types = 2;
+  // Only the instances of this process key (the BPMN process id); absent for every process.
+  optional string workflow_id = 3;
+  // Only this workflow instance (a GUID); absent for every instance.
+  optional string workflow_instance_id = 4;
+}
+
+message LifecycleStreamMessage {
+  oneof message {
+    Subscribed subscribed = 1;
+    WorkflowLifecycleEvent event = 2;
+    LifecycleHeartbeat heartbeat = 3;
+  }
+}
+
+// The subscription is in effect: every event journaled from now on is delivered (at most once).
+message Subscribed {}
+
+// Sent every few seconds so both sides notice a dead connection.
+message LifecycleHeartbeat {}
+
+message WorkflowLifecycleEvent {
+  // "<workflow_instance_id>:<sequence>": the same event always has the same id.
+  string event_id = 1;
+  LifecycleEventType type = 2;
+  string workflow_instance_id = 3;
+  // The process key (BPMN process id).
+  string workflow_id = 4;
+  optional string process_definition_id = 5;
+  optional string business_id = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+  // The event's position in its instance's journal; increases within an instance.
+  int64 sequence = 8;
+  oneof payload {
+    UserTaskCreated user_task_created = 10;
+    UserTaskAssigned user_task_assigned = 11;
+    UserTaskUnassigned user_task_unassigned = 12;
+    UserTaskCompleted user_task_completed = 13;
+    UserTaskCancelled user_task_cancelled = 14;
+    UserTaskFailed user_task_failed = 15;
+    WorkflowCompleted workflow_completed = 16;
+    WorkflowFailed workflow_failed = 17;
+    WorkflowCancelled workflow_cancelled = 18;
+  }
+}
+
+// A user task became active. Its record behind GET /UserTasks/{activity_instance_id} is written
+// in the same engine turn, usually before this event arrives; on a 404 right after it, retry shortly.
+message UserTaskCreated {
+  string activity_instance_id = 1;
+  string activity_id = 2;
+  optional string assignee = 3;
+  repeated string candidate_users = 4;
+  repeated string candidate_groups = 5;
+}
+
+// A user claimed the task.
+message UserTaskAssigned {
+  string activity_instance_id = 1;
+  string activity_id = 2;
+  string user_id = 3;
+}
+
+// The task's claim was released.
+message UserTaskUnassigned {
+  string activity_instance_id = 1;
+  string activity_id = 2;
+}
+
+// The task was completed; the process moves on.
+message UserTaskCompleted {
+  string activity_instance_id = 1;
+  string activity_id = 2;
+}
+
+// The task left without completing: cancelled by an operator, an interrupting boundary or event
+// sub-process, a terminate end event, or the instance being cancelled.
+message UserTaskCancelled {
+  string activity_instance_id = 1;
+  string activity_id = 2;
+}
+
+// The task was failed with a BPMN error (POST /UserTasks/{id}/fail).
+message UserTaskFailed {
+  string activity_instance_id = 1;
+  string activity_id = 2;
+  string error_code = 3;
+  string error_message = 4;
+}
+
+message WorkflowCompleted {}
+
+message WorkflowFailed {
+  string failed_activity_id = 1;
+  string failed_activity_instance_id = 2;
+  string error_code = 3;
+  string error_message = 4;
+}
+
+message WorkflowCancelled {
+  string reason = 1;
+}

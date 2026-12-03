@@ -4,6 +4,7 @@ using Fleans.Api.Admission;
 using Fleans.Api.Authorization;
 using Fleans.Application;
 using Fleans.Application.ExternalTasks.Grpc;
+using Fleans.Application.LifecycleEvents.Grpc;
 using Fleans.Application.Logging;
 using Fleans.Application.Placement;
 using Fleans.Infrastructure;
@@ -237,6 +238,8 @@ app.MapControllers();
 app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireWorker);
 if (!authEnabled)
     app.Logger.LogWorkerEndpointUnauthenticated();
+// Lifecycle-event subscribers see every instance's user tasks and outcomes (#1166).
+app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireOperator);
 app.MapDefaultEndpoints();
 
 app.Run();

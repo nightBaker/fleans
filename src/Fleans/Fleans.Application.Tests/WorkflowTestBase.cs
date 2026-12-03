@@ -53,6 +53,9 @@ public abstract class WorkflowTestBase
     /// </summary>
     protected static readonly TimeSpan TestWorkerHeartbeatInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>Fleans:LifecycleEvents:RefreshInterval of the test silo: short, so a subscription is in effect quickly.</summary>
+    protected static readonly TimeSpan TestLifecycleRefreshInterval = TimeSpan.FromMilliseconds(100);
+
     /// <summary>Fleans:ExternalTasks:ExecutionTimeout of the test silo.</summary>
     protected static readonly TimeSpan TestExternalTaskExecutionTimeout = TimeSpan.FromSeconds(5);
 
@@ -432,6 +435,8 @@ public abstract class WorkflowTestBase
                         o.ExecutionTimeout = TestExternalTaskExecutionTimeout;
                     });
                     services.Configure<WorkflowVariablesOptions>(o => o.MaxSizeBytes = TestMaxVariablesSizeBytes);
+                    services.Configure<Fleans.Application.LifecycleEvents.LifecycleEventOptions>(
+                        o => o.RefreshInterval = TestLifecycleRefreshInterval);
 
                     services.AddSerializer(serializerBuilder =>
                     {
