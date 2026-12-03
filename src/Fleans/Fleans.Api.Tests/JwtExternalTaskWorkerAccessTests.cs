@@ -26,7 +26,7 @@ public class JwtExternalTaskWorkerAccessTests
             ("fleans_task_types", "payments.*"), ("fleans_task_types", "email.send rest:*"));
 
         // Act
-        var caller = Access().Resolve(user);
+        var caller = Access().Resolve(user)!;
 
         // Assert
         Assert.AreEqual("billing-worker", caller.Identity);
@@ -43,7 +43,7 @@ public class JwtExternalTaskWorkerAccessTests
     [TestMethod]
     public void Worker_role_without_grants_may_run_nothing()
     {
-        var caller = Access().Resolve(User(("roles", FleansRoles.Worker), ("sub", "w")));
+        var caller = Access().Resolve(User(("roles", FleansRoles.Worker), ("sub", "w")))!;
 
         Assert.IsFalse(caller.MayHandle("payments.charge"));
         Assert.IsFalse(caller.MayHandle("rest:*"));
@@ -54,7 +54,7 @@ public class JwtExternalTaskWorkerAccessTests
     [DataRow(FleansRoles.Admin)]
     public void Operator_and_admin_may_run_every_task_type(string role)
     {
-        var caller = Access().Resolve(User(("roles", role), ("azp", "ops")));
+        var caller = Access().Resolve(User(("roles", role), ("azp", "ops")))!;
 
         Assert.AreEqual("ops", caller.Identity);
         Assert.IsTrue(caller.MayHandle("anything"));
@@ -66,7 +66,7 @@ public class JwtExternalTaskWorkerAccessTests
     {
         var user = User(("roles", FleansRoles.Worker), ("sub", "w"), ("tasks", "a"), ("fleans_task_types", "b"));
 
-        var caller = Access(taskTypesClaim: "tasks").Resolve(user);
+        var caller = Access(taskTypesClaim: "tasks").Resolve(user)!;
 
         Assert.IsTrue(caller.MayHandle("a"));
         Assert.IsFalse(caller.MayHandle("b"));
@@ -75,17 +75,35 @@ public class JwtExternalTaskWorkerAccessTests
     [TestMethod]
     public void Star_grant_covers_every_task_type()
     {
-        var caller = Access().Resolve(User(("roles", FleansRoles.Worker), ("sub", "w"), ("fleans_task_types", "*")));
+        var caller = Access().Resolve(User(("roles", FleansRoles.Worker), ("sub", "w"), ("fleans_task_types", "*")))!;
 
         Assert.IsTrue(caller.MayHandle("x"));
         Assert.IsTrue(caller.MayHandle("rest:*"));
     }
 
     [TestMethod]
-    public void Identity_prefers_the_client_over_the_subject()
+    public void Tasks_bind_to_the_subject_and_the_catalog_shows_the_client()
     {
-        var caller = Access().Resolve(User(("roles", FleansRoles.Worker), ("sub", "service-account-123"), ("azp", "plugins-host")));
+        var caller = Access().Resolve(User(("roles", FleansRoles.Worker), ("sub", "service-account-123"), ("azp", "plugins-host")))!;
 
-        Assert.AreEqual("plugins-host", caller.Identity);
+        Assert.AreEqual("service-account-123", caller.Identity);
+        Assert.AreEqual("plugins-host", caller.DisplayName);
+    }
+
+    [TestMethod]
+    public void Two_users_of_one_client_are_different_identities()
+    {
+        var alice = Access().Resolve(User(("roles", FleansRoles.Operator), ("sub", "alice"), ("azp", "fleans-cli")))!;
+        var bob = Access().Resolve(User(("roles", FleansRoles.Operator), ("sub", "bob"), ("azp", "fleans-cli")))!;
+
+        Assert.AreNotEqual(alice.Identity, bob.Identity);
+    }
+
+    [TestMethod]
+    public void Token_without_subject_or_client_is_refused()
+    {
+        var caller = Access().Resolve(User(("roles", FleansRoles.Worker), ("fleans_task_types", "*")));
+
+        Assert.IsNull(caller);
     }
 }

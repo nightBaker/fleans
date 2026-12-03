@@ -46,11 +46,13 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
     private readonly Dictionary<Guid, TaskCompletionSource<Outcome>> _pending = [];
 
     /// <summary>
-    /// The authenticated identity each pending dispatch went to (#1168); only it may report the
-    /// outcome. Set before the worker is handed the task, since its report can arrive before
-    /// <see cref="IExternalTaskWorker.Assign"/> returns. Absent or <c>null</c>: anyone may report.
+    /// The authenticated identities each pending dispatch was offered to (#1168); only they may
+    /// report the outcome. An identity is added before its worker is handed the task, since the
+    /// report can arrive before <see cref="IExternalTaskWorker.Assign"/> returns — and is kept when
+    /// <c>Assign</c> throws, as the worker may have received the task anyway. A <c>null</c> entry (a
+    /// worker without authentication) or no entry: anyone may report.
     /// </summary>
-    private readonly Dictionary<Guid, string?> _owners = [];
+    private readonly Dictionary<Guid, HashSet<string?>> _owners = [];
 
     // Cancel-only — no Timer, no unmanaged handles to dispose.
     private CancellationTokenSource? _lifetime;
@@ -115,10 +117,9 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
     {
         if (!_pending.TryGetValue(dispatchId, out var pending))
             return ExternalTaskReportResult.NotWaiting;
-        if (_owners.TryGetValue(dispatchId, out var owner) && owner is not null
-            && !string.Equals(owner, caller, StringComparison.Ordinal))
+        if (_owners.TryGetValue(dispatchId, out var owners) && !owners.Contains(null) && !owners.Contains(caller))
         {
-            LogWrongCaller(dispatchId, owner, caller);
+            LogWrongCaller(dispatchId, string.Join(", ", owners), caller);
             return ExternalTaskReportResult.WrongCaller;
         }
         return pending.TrySetResult(outcome) ? ExternalTaskReportResult.Accepted : ExternalTaskReportResult.NotWaiting;
@@ -352,7 +353,9 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
             IExternalTaskWorker? assignedTo = null;
             foreach (var (worker, selection, _, _, owner) in workers)
             {
-                _owners[dispatchId] = owner;
+                if (!_owners.TryGetValue(dispatchId, out var offered))
+                    _owners[dispatchId] = offered = new HashSet<string?>(StringComparer.Ordinal);
+                offered.Add(owner);
                 var variablesJson = ExternalTaskJson.Serialize(selection.Apply(variables));
                 try
                 {
@@ -666,8 +669,8 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
     private partial void LogClaimCallFailed(Exception ex, string activityId);
 
     [LoggerMessage(EventId = 14520, Level = LogLevel.Warning,
-        Message = "Report for external task dispatch {DispatchId} rejected: it was dispatched to '{Owner}', but '{Caller}' reported it")]
-    private partial void LogWrongCaller(Guid dispatchId, string owner, string? caller);
+        Message = "Report for external task dispatch {DispatchId} rejected: it was dispatched to '{Owners}', but '{Caller}' reported it")]
+    private partial void LogWrongCaller(Guid dispatchId, string owners, string? caller);
 }
 
 /// <summary>

@@ -106,12 +106,21 @@ task types it runs ([#1168](https://github.com/nightBaker/fleans/issues/1168)):
   `payments.charge`, `rest:*` covers the `rest:*` wildcard subscription and every `rest:` type, and
   `*` covers everything. A `Subscribe` with any type outside the grants fails with
   `PermissionDenied` and connects nothing. `operator` and `admin` may run every task type.
-- **Tasks belong to the identity that received them.** A task reported with `CompleteTask`,
-  `FailTask` or `DeferTask` by a different identity than the one it was dispatched to fails with
-  `PermissionDenied` and changes nothing. The identity is the token's `client_id`, else `azp`,
-  `appid`, then `sub`, so all replicas of one worker host share it.
+- **Tasks belong to the identity that received them.** A task reported over gRPC with
+  `CompleteTask`, `FailTask` or `DeferTask` by a different identity than the one it was dispatched
+  to fails with `PermissionDenied` and changes nothing. The identity is the token's `sub` (for
+  client credentials, the client's service account, so all replicas of one worker host share it),
+  else its client id. A token with neither cannot connect.
 - **The catalog shows who connected.** The worker name in the custom-task catalog and the logs
-  is the name the worker sent followed by its identity, such as `fleans-plugins [plugins-host]`.
+  is the name the worker sent followed by the token's client id (`client_id`, `azp` or `appid`,
+  else `sub`), such as `fleans-plugins [plugins-host]`.
+- **Grants are read when the worker connects.** Removing a task type or the role in your identity
+  provider takes effect when the worker reconnects with a new token; restart the worker to apply
+  it at once.
+- **Deferred tasks are finished over REST.** After `DeferTask`, the outcome goes through
+  `POST /Execution/complete-activity` or `/fail-activity`, which need `operator` and are not tied
+  to the worker's identity. A worker host that defers tasks, like the Camunda external-task plugin,
+  needs `operator`.
 
 Example claims for a worker host that runs the REST caller and everything under `payments.`:
 

@@ -30,6 +30,7 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
 {
     private const int MaxWorkerNameLength = 256;
     private const int MaxTaskTypeLength = 128;
+    private const int MaxDisplayIdentityLength = 64;
 
     private readonly IGrainFactory _grainFactory;
     private readonly ExternalTaskWorkerConnections _connections;
@@ -59,7 +60,9 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
     {
         var caller = _access.Resolve(context);
         // The catalog and the logs show who authenticated, not only the name the worker chose.
-        var workerName = caller.Identity is null ? request.WorkerName : $"{request.WorkerName} [{caller.Identity}]";
+        var workerName = caller.DisplayName is null
+            ? request.WorkerName
+            : $"{request.WorkerName} [{Truncate(caller.DisplayName, MaxDisplayIdentityLength)}]";
         var subscriptions = ToSubscriptions(request, workerName);
         var denied = subscriptions.Select(s => s.Registration.TaskType).Where(t => !caller.MayHandle(t)).ToList();
         if (denied.Count > 0)
@@ -318,6 +321,8 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
         }
         return subscriptions;
     }
+
+    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..(max - 1)] + "…";
 
     /// <summary>A <c>scheme:*</c> registration: it receives tasks, but no one can pick it in the editor.</summary>
     private static bool IsWildcard(string taskType) => taskType.EndsWith(":*", StringComparison.Ordinal);

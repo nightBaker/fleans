@@ -21,15 +21,20 @@ public sealed class ExternalTaskWorkerCaller
 {
     private readonly IReadOnlyList<string>? _grants;
 
-    /// <param name="identity">The caller's client id, or <c>null</c> when it is anonymous.</param>
+    /// <param name="identity">
+    /// The caller's stable principal id (the token subject), or <c>null</c> when it is anonymous.
+    /// Tasks are bound to it.
+    /// </param>
     /// <param name="grants">
     /// Task-type grants, or <c>null</c> for every task type. A grant matches a task type exactly
     /// (case-insensitively, like pool keys), or ends in <c>*</c> and matches every task type —
     /// including a <c>scheme:*</c> wildcard subscription — starting with what precedes it.
     /// </param>
-    public ExternalTaskWorkerCaller(string? identity, IReadOnlyList<string>? grants)
+    /// <param name="displayName">What the catalog and logs show for the caller, such as its client id; defaults to <paramref name="identity"/>.</param>
+    public ExternalTaskWorkerCaller(string? identity, IReadOnlyList<string>? grants, string? displayName = null)
     {
         Identity = identity;
+        DisplayName = displayName ?? identity;
         _grants = grants;
     }
 
@@ -37,6 +42,8 @@ public sealed class ExternalTaskWorkerCaller
     public static ExternalTaskWorkerCaller Anonymous { get; } = new(null, null);
 
     public string? Identity { get; }
+
+    public string? DisplayName { get; }
 
     public bool MayHandle(string taskType) =>
         _grants is null || _grants.Any(grant => Covers(grant, taskType));

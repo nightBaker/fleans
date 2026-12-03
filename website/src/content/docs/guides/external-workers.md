@@ -35,7 +35,8 @@ There is nothing to turn on. The gRPC service is served by `Fleans.Api` on its H
 plain gRPC (HTTP/2) and as gRPC-Web (HTTP/1.1, which passes any proxy). When the API has
 `Authentication:Authority` set, workers send a bearer token like any other API client. Give each
 worker host its own client with the `worker` role and only the task types it runs; see
-[External-task workers](/fleans/reference/authorization/#external-task-workers). The
+[External-task workers](/fleans/reference/authorization/#external-task-workers). A worker that
+defers tasks and reports them over REST needs `operator` instead. The
 timeouts are in the [configuration reference](/fleans/reference/configuration/#external-tasks).
 
 ## 2. Model the task
