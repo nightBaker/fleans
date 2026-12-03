@@ -117,7 +117,7 @@ Responses:
 - **200 OK** with `{"delivered": true, "workflowInstanceIds": [...]}` — `workflowInstanceIds` lists the affected instances (one for an intermediate catch, possibly multiple for start-event correlations). Like every response body, it is camelCase.
 - **400 Bad Request** if `MessageName` is null or whitespace.
 - **Key length limit:** `MessageName` plus the URL-escaped `CorrelationKey` (joined by `/`) may be at most 1024 characters, on every database provider. A catch or boundary event whose key is longer fails at subscribe time. A request with a longer key cannot match any subscription, so it goes straight to message start events (404 if there are none).
-- **404 Not Found** with `{"error": "No subscription or start event found for message '...'"}` if no subscriber is waiting on that `(name, key)` pair and no process starts on that message. A subscription whose instance no longer waits on it (the catch already finished, its scope was cancelled, or the instance was purged) does not count as a delivery: it is cleared, and the request goes on to message start events — `200` with the started instances if one matches, otherwise `404`. One exception keeps retries safe: if an earlier attempt to deliver to that subscription failed (a timeout, say), it may have applied the message before failing, so the retry answers `200` with `delivered: true` rather than starting anything.
+- **404 Not Found** with `{"error": "No subscription or start event found for message '...'"}` if no subscriber is waiting on that `(name, key)` pair and no process starts on that message. A subscription whose instance no longer waits on it (the catch already finished, its scope was cancelled, or the instance was purged) does not count as a delivery: it is cleared, and the request goes on to message start events — `200` with the started instances if one matches, otherwise `404`.
 
 The endpoint is rate-limited under the `workflow-mutation` policy.
 
@@ -228,7 +228,7 @@ Each catch resolves its key against the variable scope at the moment it is reach
 
 A non-interrupting message boundary (`cancelActivity="false"`) on a task takes the boundary path on **every** message with its key while the task is active, for example each status update of one order: after a delivery the subscription is armed again, so the next `POST /Execution/message` with the same key returns `delivered: true` too. When the task completes, the subscription is released and a later message returns 404. A non-interrupting signal boundary behaves the same way for repeated broadcasts.
 
-**Next release.** If Fleans retries an internal delivery after the workflow has applied it, it recognizes the same delivery and does not take the boundary path again. For retries of the HTTP request itself, send an `IdempotencyKey`.
+**Next release.** Fleans retries transient failures when forwarding a message to a workflow. If the workflow already applied that delivery, the internal retry acknowledges it without taking the boundary path again. Each new send uses its own delivery ID. For retries of the HTTP request itself, send an `IdempotencyKey`.
 
 ## Common pitfalls
 

@@ -193,6 +193,33 @@ public class WorkflowInstanceState
     [Id(32)]
     public List<MigrationRecord> Migrations { get; private set; } = [];
 
+    private static readonly TimeSpan MessageReceiptLifetime = TimeSpan.FromMinutes(10);
+
+    // Message receipts outlive completion briefly: the last message may itself end the instance
+    // before the caller receives the reply. The values are receipt expiration times.
+    [Id(33)]
+    public Dictionary<Guid, DateTimeOffset> AppliedMessageDeliveries { get; private set; } = new();
+
+    [Id(34)]
+    private DateTimeOffset _lastMessageReceiptPruneAt;
+
+    public bool HasAppliedMessageDelivery(Guid operationId, DateTimeOffset now)
+        => AppliedMessageDeliveries.TryGetValue(operationId, out var expiresAt) && expiresAt > now;
+
+    internal void RecordAppliedMessageDelivery(Guid operationId, DateTimeOffset occurredAt)
+    {
+        // Sweep at most once per minute so a burst on one instance does not scan the ledger
+        // for each delivery. Replay uses the event time, including when replaying a snapshot tail.
+        if (occurredAt - _lastMessageReceiptPruneAt >= TimeSpan.FromMinutes(1))
+        {
+            foreach (var expired in AppliedMessageDeliveries.Where(x => x.Value <= occurredAt).ToList())
+                AppliedMessageDeliveries.Remove(expired.Key);
+            _lastMessageReceiptPruneAt = occurredAt;
+        }
+
+        AppliedMessageDeliveries[operationId] = occurredAt + MessageReceiptLifetime;
+    }
+
     // ── Pending external events (issue #657) ────────────────────────────────────────
 
     public void AddPendingOperation(string opKey, PendingExternalEventPayload payload)

@@ -1203,10 +1203,12 @@ public partial class WorkflowInstance :
         SetWorkflowRequestContext();
         using var scope = BeginWorkflowScope();
 
-        var operationKey = $"message:{operationId:N}";
-        if (State.TryGetAppliedOperation(operationKey, out _))
+        if (State.HasAppliedMessageDelivery(operationId, DateTimeOffset.UtcNow))
         {
-            LogPendingOpDeduplicated(operationKey);
+            LogPendingOpDeduplicated($"message:{operationId:N}");
+            if (State.IsCompleted)
+                return true;
+
             await PerformEffects(_execution!.RearmMessageDelivery(activityId, hostActivityInstanceId));
             await ResolveExternalCompletions();
             await RunExecutionLoop();
@@ -1221,7 +1223,7 @@ public partial class WorkflowInstance :
         var effects = _execution.HandleMessageDelivery(activityId, hostActivityInstanceId, variables);
         var consumed = _execution.GetUncommittedEvents().Count > eventCountBefore;
         if (consumed)
-            _execution.EmitPendingEventApplied(operationKey, null);
+            _execution.EmitMessageDeliveryApplied(operationId);
         else
             LogStaleMessageDeliveryIgnored(activityId, hostActivityInstanceId);
         await PerformEffects(effects);

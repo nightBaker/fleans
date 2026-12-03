@@ -8,6 +8,24 @@ namespace Fleans.Domain.Tests
     public class WorkflowInstanceStateTests
     {
         [TestMethod]
+        public void AppliedMessageDeliveries_ExpireAndArePrunedOnSubsequentDelivery()
+        {
+            var state = new WorkflowInstanceState();
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            var appliedAt = DateTimeOffset.UnixEpoch;
+            state.RecordAppliedMessageDelivery(first, appliedAt);
+
+            Assert.IsTrue(state.HasAppliedMessageDelivery(first, appliedAt.AddMinutes(1)));
+            Assert.IsFalse(state.HasAppliedMessageDelivery(first, appliedAt.AddMinutes(11)));
+
+            state.RecordAppliedMessageDelivery(second, appliedAt.AddMinutes(11));
+
+            Assert.IsFalse(state.AppliedMessageDeliveries.ContainsKey(first));
+            Assert.IsTrue(state.HasAppliedMessageDelivery(second, appliedAt.AddMinutes(11)));
+        }
+
+        [TestMethod]
         public void StartWith_ShouldInitializeInstance()
         {
             // Arrange

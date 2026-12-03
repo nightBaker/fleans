@@ -4346,6 +4346,10 @@ public partial class WorkflowExecution
     public void EmitPendingEventDrained(string opKey)
         => Emit(new PendingEventDrained(opKey));
 
+    /// <summary>Records a consumed message for retries of the same delivery call.</summary>
+    public void EmitMessageDeliveryApplied(Guid operationId)
+        => Emit(new MessageDeliveryApplied(operationId));
+
     /// <summary>Emits <see cref="PendingEventApplied"/>, recording a retried op's outcome in the dedup ledger.</summary>
     public void EmitPendingEventApplied(string opKey, PendingEventResult? result)
         => Emit(new PendingEventApplied(opKey, result));
@@ -4661,6 +4665,9 @@ public partial class WorkflowExecution
                 break;
             case PendingEventDrained e:
                 _state.RemovePendingOperation(e.OpKey);
+                break;
+            case MessageDeliveryApplied e:
+                _state.RecordAppliedMessageDelivery(e.OperationId, e.OccurredAt);
                 break;
             case PendingEventApplied e:
                 _state.RecordAppliedOperation(e.OpKey, e.Result);

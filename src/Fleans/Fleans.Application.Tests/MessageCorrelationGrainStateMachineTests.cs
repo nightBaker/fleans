@@ -145,11 +145,9 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
     }
 
     [TestMethod]
-    public async Task DeliverMessage_AfterAFailedAttempt_ReportsDeliveredEvenIfTheCatchIsAlreadyDone()
+    public async Task DeliverMessage_AfterAFailedAttempt_ReportsTheNextStaleDeliveryAsUndelivered()
     {
-        // Arrange — a delivery attempt fails (variables over the size limit throw), and by the
-        // retry the catch is no longer waiting: the failed attempt may have applied the message,
-        // so the retry must not report it undelivered and let it start something else (#847).
+        // The first send fails validation. The next send has its own outcome: it finds a stale catch.
         var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>($"sm-test/retry-{Guid.NewGuid():N}");
         var instance = await StartedInstanceWithFinishedCatch();
         await correlation.Subscribe(instance.InstanceId, "waitPayment", instance.CatchInstanceId);
@@ -161,7 +159,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         var delivered = await correlation.DeliverMessage(new ExpandoObject());
 
         // Assert
-        Assert.IsTrue(delivered, "a retry after a failed attempt counts as delivered");
+        Assert.IsFalse(delivered, "the new message was not consumed");
         Assert.IsFalse(await correlation.DeliverMessage(new ExpandoObject()), "the subscription is gone");
     }
 

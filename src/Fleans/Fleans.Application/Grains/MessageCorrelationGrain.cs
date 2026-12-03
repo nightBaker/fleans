@@ -1,3 +1,4 @@
+using Fleans.Application.Effects;
 using Fleans.Application.Placement;
 using Fleans.Domain;
 using Fleans.Domain.States;
@@ -19,6 +20,8 @@ namespace Fleans.Application.Grains;
 [CorePlacement]
 public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
 {
+    internal const int DeliveryAttempts = 3;
+
     private readonly IPersistentState<MessageCorrelationState> _state;
     private readonly IGrainFactory _grainFactory;
     private readonly ILogger<MessageCorrelationGrain> _logger;
@@ -117,7 +120,6 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Subscribed:
                     _state.State.Subscription = null;
                     _state.State.Status = MessageSubscriptionStatus.Empty;
-                    _state.State.DeliveryOperationId = null;
                     await _state.ClearStateAsync();
                     LogUnsubscribed(grainKey);
                     break;
@@ -139,8 +141,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     {
         var grainKey = this.GetPrimaryKeyString();
         MessageSubscription subscription;
-        Guid operationId;
-        bool attemptedBefore;
+        var operationId = Guid.NewGuid();
 
         await _mutex.WaitAsync();
         try
@@ -163,43 +164,27 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 default:
                     throw new InvalidOperationException($"Unexpected status: {_state.State.Status}");
             }
-
-            // Persisted before the call, so a silo that dies mid-delivery leaves the mark too.
-            attemptedBefore = _state.State.DeliveryOperationId.HasValue;
-            operationId = _state.State.DeliveryOperationId ?? Guid.NewGuid();
-            if (!attemptedBefore)
-            {
-                _state.State.DeliveryOperationId = operationId;
-                try
-                {
-                    await _state.WriteStateAsync();
-                }
-                catch
-                {
-                    _state.State.DeliveryOperationId = null;
-                    _state.State.Status = MessageSubscriptionStatus.Subscribed;
-                    throw;
-                }
-            }
         }
         finally
         {
             _mutex.Release();
         }
 
-        var workflowInstance = _grainFactory.GetGrain<IWorkflowInstanceGrain>(subscription.WorkflowInstanceId);
-
         bool consumed;
         try
         {
-            consumed = await workflowInstance.HandleMessageDelivery(
-                operationId, subscription.ActivityId, subscription.HostActivityInstanceId, variables);
+            consumed = await _grainFactory.CallWithRetry<IWorkflowInstanceGrain, bool>(
+                subscription.WorkflowInstanceId, $"message:{operationId:N}",
+                instance => instance.HandleMessageDelivery(
+                    operationId, subscription.ActivityId, subscription.HostActivityInstanceId, variables),
+                maxAttempts: DeliveryAttempts, retryTimeouts: true);
         }
         catch (Exception)
         {
             await _mutex.WaitAsync();
             try
             {
+                _state.State.Subscription = _state.State.Pending?.Subscription ?? subscription;
                 _state.State.Status = MessageSubscriptionStatus.Subscribed;
                 _state.State.Pending = null;
                 await _state.WriteStateAsync();
@@ -221,7 +206,6 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 _state.State.Subscription = pending.Subscription;
                 _state.State.Status = MessageSubscriptionStatus.Subscribed;
                 _state.State.Pending = null;
-                _state.State.DeliveryOperationId = null;
                 await _state.WriteStateAsync();
                 LogPendingMaterialized(grainKey);
                 pendingMaterialized = true;
@@ -230,7 +214,6 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             {
                 _state.State.Subscription = null;
                 _state.State.Status = MessageSubscriptionStatus.Empty;
-                _state.State.DeliveryOperationId = null;
                 await _state.ClearStateAsync();
                 pendingMaterialized = false;
             }
@@ -240,9 +223,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             _mutex.Release();
         }
 
-        // Preserve the retry's delivery outcome even if the original target has since gone away
-        // (for example, if the instance was purged before the retry).
-        if (consumed || attemptedBefore)
+        if (consumed)
         {
             LogDelivered(grainKey, subscription.WorkflowInstanceId, subscription.ActivityId, consumed);
             return true;

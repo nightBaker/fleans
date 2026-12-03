@@ -31,9 +31,10 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task NonInterruptingBoundaryMessage_AttachedActivityContinues(bool retryAppliedDelivery)
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(MessageCorrelationGrain.DeliveryAttempts)]
+    public async Task NonInterruptingBoundaryMessage_AttachedActivityContinues(int lostReplies)
     {
         // Arrange — Start → Task(+NonInterruptingBoundaryMessage) → End, BoundaryMsg → afterMsg → MsgEnd
         var start = new StartEvent("start");
@@ -70,25 +71,16 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
             "Task should be active");
 
         // Act — deliver boundary message (non-interrupting)
-        bool delivered;
-        if (retryAppliedDelivery)
-        {
-            var hostId = preSnapshot.ActiveActivities.Single(a => a.ActivityId == "task1").ActivityInstanceId;
-            var operationId = Guid.NewGuid();
-            Assert.IsTrue(await workflowInstance.HandleMessageDelivery(operationId, "bmsg1", hostId, new ExpandoObject()));
-
-            // The sender did not observe the reply and retries the already-applied operation.
-            delivered = await workflowInstance.HandleMessageDelivery(operationId, "bmsg1", hostId, new ExpandoObject());
-        }
+        var grainKey = MessageCorrelationKey.Build("cancelOrder", (string)initVars.orderId);
+        var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
+        MessageDeliveryReplyFaults.LoseReplies(instanceId, lostReplies);
+        var firstMessage = new ExpandoObject();
+        ((IDictionary<string, object?>)firstMessage)["document"] = "A";
+        if (lostReplies == MessageCorrelationGrain.DeliveryAttempts)
+            await Assert.ThrowsAsync<TimeoutException>(async () => await correlation.DeliverMessage(firstMessage));
         else
-        {
-            var grainKey = MessageCorrelationKey.Build("cancelOrder", (string)initVars.orderId);
-            var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-            delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
-        }
+            Assert.IsTrue(await correlation.DeliverMessage(firstMessage));
 
-        // Assert — task1 should still be active (NOT cancelled)
-        Assert.IsTrue(delivered, "Message should be delivered");
         var midSnapshot = await QueryService.GetStateSnapshot(instanceId);
         Assert.IsFalse(midSnapshot!.IsCompleted, "Workflow should not be completed yet");
         Assert.IsTrue(midSnapshot.ActiveActivities.Any(a => a.ActivityId == "task1"),
@@ -98,6 +90,17 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
         Assert.IsFalse(midSnapshot.CompletedActivities.Any(a => a.ActivityId == "task1" && a.IsCancelled),
             "task1 should NOT be cancelled");
 
+        // A new message on the same key must still fire, including after all retries failed.
+        var secondMessage = new ExpandoObject();
+        ((IDictionary<string, object?>)secondMessage)["document"] = "B";
+        Assert.IsTrue(await correlation.DeliverMessage(secondMessage));
+        var afterSecondSend = await QueryService.GetStateSnapshot(instanceId);
+        var branches = afterSecondSend!.ActiveActivities.Where(a => a.ActivityId == "afterMsg").ToList();
+        var documents = branches.Select(branch => afterSecondSend.VariableStates
+            .Single(scope => scope.VariablesId == branch.VariablesStateId)
+            .Variables["document"]).ToArray();
+        CollectionAssert.AreEquivalent(new[] { "A", "B" }, documents);
+
         // Complete the attached activity normally
         await workflowInstance.CompleteActivity("task1", new ExpandoObject());
 
@@ -106,7 +109,8 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
         Assert.IsFalse(afterTask1Snapshot!.IsCompleted,
             "Workflow should NOT be completed — afterMsg is still active");
 
-        await workflowInstance.CompleteActivity("afterMsg", new ExpandoObject());
+        foreach (var branch in branches)
+            await workflowInstance.CompleteActivity("afterMsg", branch.ActivityInstanceId, new ExpandoObject());
 
         var finalSnapshot = await QueryService.GetStateSnapshot(instanceId);
         Assert.IsTrue(finalSnapshot!.IsCompleted, "Workflow should be completed after all paths finish");

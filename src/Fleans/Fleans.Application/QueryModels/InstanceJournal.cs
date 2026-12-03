@@ -242,6 +242,7 @@ public sealed class InstanceJournal
         TransactionOutcomeSet e => ($"{activity} transaction {e.Outcome}", e.ErrorCode is null ? "info" : "error"),
         PendingEventEnqueued e => ($"External event queued: {e.Payload.GetType().Name.Replace("Pending", "").Replace("Payload", "")}", "info"),
         PendingEventDrained => ("External event taken from the queue", "info"),
+        MessageDeliveryApplied => ("Message delivery applied", "info"),
         PendingEventApplied => ("External event applied", "info"),
         _ => (evt.GetType().Name, "info")
     };

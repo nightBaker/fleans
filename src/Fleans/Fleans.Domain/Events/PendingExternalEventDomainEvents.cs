@@ -36,6 +36,10 @@ public record PendingEventApplied(
     [property: Id(0)] string OpKey,
     [property: Id(1)] PendingEventResult? Result) : WorkflowEvent;
 
+/// <summary>A message was consumed. Its receipt is retained for the caller's bounded retry window.</summary>
+[GenerateSerializer, Alias("ev.MessageDeliveryApplied")]
+public record MessageDeliveryApplied([property: Id(0)] Guid OperationId) : WorkflowEvent;
+
 // ── Serializable payload hierarchy (mirrors PendingExternalEvent, minus the TCS) ──
 
 [GenerateSerializer]

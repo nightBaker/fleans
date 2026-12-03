@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Fleans.Persistence.PostgreSql.Migrations.Command
 {
     [DbContext(typeof(FleanCommandDbContext))]
-    [Migration("20261202100403_MessageCorrelationDeliveryOperationId")]
-    partial class MessageCorrelationDeliveryOperationId
+    [Migration("20261202100403_RemoveMessageCorrelationDeliveryAttempted")]
+    partial class RemoveMessageCorrelationDeliveryAttempted
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -418,9 +418,6 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.Property<string>("Key")
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
-
-                    b.Property<Guid?>("DeliveryOperationId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("ETag")
                         .HasMaxLength(64)
