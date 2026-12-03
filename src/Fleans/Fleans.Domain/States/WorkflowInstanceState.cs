@@ -79,6 +79,9 @@ public class WorkflowInstanceState
     [field: NonSerialized]
     private HashSet<Guid>? _activeEntryIds;
 
+    [field: NonSerialized]
+    private Dictionary<Guid, List<ActivityInstanceEntry>>? _entriesByScope;
+
     private Dictionary<Guid, ActivityInstanceEntry> EntriesById
     {
         get
@@ -277,7 +280,30 @@ public class WorkflowInstanceState
         => EntriesById.GetValueOrDefault(activityInstanceId);
 
     public List<ActivityInstanceEntry> GetEntriesInScope(Guid scopeId)
-        => Entries.Where(e => e.ScopeId == scopeId).ToList();
+    {
+        if (_entriesByScope is null)
+        {
+            _entriesByScope = new();
+            foreach (var entry in Entries)
+                IndexScopeEntry(_entriesByScope, entry);
+        }
+
+        return _entriesByScope.TryGetValue(scopeId, out var entries) ? entries.ToList() : [];
+    }
+
+    private static void IndexScopeEntry(
+        Dictionary<Guid, List<ActivityInstanceEntry>> index, ActivityInstanceEntry entry)
+    {
+        if (entry.ScopeId is not { } scopeId)
+            return;
+
+        if (!index.TryGetValue(scopeId, out var entries))
+        {
+            entries = [];
+            index.Add(scopeId, entries);
+        }
+        entries.Add(entry);
+    }
 
     internal IReadOnlyDictionary<Guid, ActivityInstanceEntry> GetEntriesByIdCache() => EntriesById;
 
@@ -299,6 +325,7 @@ public class WorkflowInstanceState
             Entries.RemoveAll(removed.Contains);
             _entriesById = null;
             _activeEntryIds = null;
+            _entriesByScope = null;
         }
 
         if (removed.Count > 0 || conditionResults > 0)
@@ -458,19 +485,23 @@ public class WorkflowInstanceState
 
     public void AddEntries(IEnumerable<ActivityInstanceEntry> entries)
     {
-        if (_entriesById != null)
+        if (_entriesById is null && _entriesByScope is null)
         {
-            var entriesList = entries.ToList();
-            Entries.AddRange(entriesList);
-            foreach (var entry in entriesList)
+            Entries.AddRange(entries);
+            return;
+        }
+
+        var added = entries.ToList();
+        Entries.AddRange(added);
+        foreach (var entry in added)
+        {
+            if (_entriesById is not null)
             {
                 _entriesById[entry.ActivityInstanceId] = entry;
                 _activeEntryIds!.Add(entry.ActivityInstanceId);
             }
-        }
-        else
-        {
-            Entries.AddRange(entries);
+            if (_entriesByScope is not null)
+                IndexScopeEntry(_entriesByScope, entry);
         }
     }
 
@@ -731,6 +762,9 @@ public class WorkflowInstanceState
     {
         ActiveCompensationWalks[scopeId ?? Guid.Empty] = walk;
     }
+
+    public void QueueCompensationThrow(Guid? scopeId, QueuedCompensationThrow queued)
+        => GetCompensationWalk(scopeId)?.Queue(queued);
 
     public void ClearCompensationWalk(Guid? scopeId)
     {

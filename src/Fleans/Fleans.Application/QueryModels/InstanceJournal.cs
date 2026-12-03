@@ -178,6 +178,7 @@ public sealed class InstanceJournal
         CompensableActivitySnapshotRecorded e => e.ActivityInstanceId,
         CompensationHandlerSpawned e => e.HandlerInstanceId,
         CompensationWalkStarted e => e.ThrowerActivityInstanceId,
+        CompensationThrowQueued e => e.ThrowerActivityInstanceId,
         CompensationWalkFailed e => e.HandlerInstanceId,
         TransactionOutcomeSet e => e.TransactionInstanceId,
         _ => null
@@ -234,6 +235,7 @@ public sealed class InstanceJournal
         ConditionalWatcherResultUpdated e => ($"{activity} condition is {(e.Result ? "true" : "false")}", "info"),
         CompensableActivitySnapshotRecorded e => ($"{e.ActivityDefinitionId} recorded for compensation", "info"),
         CompensationWalkStarted e => ($"Compensation started: {e.HandlerCount} handler(s)", "warning"),
+        CompensationThrowQueued => ("Compensation throw waits for the running walk", "info"),
         CompensationHandlerSpawned e => ($"{e.HandlerActivityId} compensates {e.CompensableActivityDefinitionId}", "warning"),
         CompensationEntryMarkedCompensated e => ($"{e.ActivityDefinitionId} compensated", "ok"),
         CompensationWalkCompleted => ("Compensation completed", "ok"),

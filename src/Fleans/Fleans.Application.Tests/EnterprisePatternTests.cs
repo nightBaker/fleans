@@ -1,3 +1,4 @@
+using Fleans.Domain.States;
 using Fleans.Application.Grains;
 using Fleans.Domain;
 using Fleans.Domain.Activities;
@@ -186,7 +187,6 @@ public class EnterprisePatternTests : WorkflowTestBase
     }
 
     [TestMethod]
-    [Ignore("Blocked by #1141")]
     public async Task TwoCompensationThrowers_InOneScope_CompensateOnce_AndBothComplete()
     {
         var start = new StartEvent("start");
@@ -218,6 +218,145 @@ public class EnterprisePatternTests : WorkflowTestBase
 
         Assert.AreEqual(1, snapshot.CompletedActivities.Count(a => a.ActivityId == "cancelBooking"),
             "the booking is cancelled once");
+    }
+
+    [TestMethod]
+    public async Task TwoCompensationThrowers_InOneScope_FailingHandler_FailsBoth_AndRunsOnce()
+    {
+        var start = new StartEvent("start");
+        var book = AutoTask("book");
+        var fork = new ParallelGateway("fork", IsFork: true);
+        var undo1 = new CompensationIntermediateThrowEvent("undo1", null);
+        var undo2 = new CompensationIntermediateThrowEvent("undo2", null);
+        var end1 = new EndEvent("end1");
+        var end2 = new EndEvent("end2");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "two-compensation-throwers-failing",
+            Activities =
+            [
+                start, book, fork, undo1, undo2, end1, end2,
+                new CompensationBoundaryEvent("cbBook", "book", "cancelBooking"),
+                new ScriptTask("cancelBooking", "FAIL", "csharp")
+            ],
+            SequenceFlows =
+            [
+                new("f1", start, book), new("f2", book, fork),
+                new("f3", fork, undo1), new("f4", fork, undo2),
+                new("f5", undo1, end1), new("f6", undo2, end2)
+            ]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var snapshot = await WaitForCondition(grain.GetPrimaryKey(), s => s.IsCompleted);
+
+        Assert.IsTrue(snapshot.IsFailed, "the rollback failed, so the instance fails");
+        Assert.AreEqual(1, snapshot.CompletedActivities.Count(a => a.ActivityId == "cancelBooking"),
+            "the waiting throw does not run the failed handler again");
+        Assert.AreEqual(0, snapshot.ActiveActivities.Count, "no thrower is left waiting");
+        Assert.IsFalse(snapshot.CompletedActivityIds.Contains("end1") || snapshot.CompletedActivityIds.Contains("end2"),
+            "neither thrower moves on past a failed compensation");
+    }
+
+    [TestMethod]
+    public async Task TwoTargetedCompensationThrowers_OneHandlerFails_TheOtherActivityIsStillCompensated()
+    {
+        var start = new StartEvent("start");
+        var book = AutoTask("book");
+        var pay = AutoTask("pay");
+        var fork = new ParallelGateway("fork", IsFork: true);
+        var undoBook = new CompensationIntermediateThrowEvent("undoBook", "book");
+        var undoPay = new CompensationIntermediateThrowEvent("undoPay", "pay");
+        var end1 = new EndEvent("end1");
+        var end2 = new EndEvent("end2");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "two-targeted-compensation-throwers",
+            Activities =
+            [
+                start, book, pay, fork, undoBook, undoPay, end1, end2,
+                new CompensationBoundaryEvent("cbBook", "book", "cancelBooking"),
+                new ScriptTask("cancelBooking", "FAIL", "csharp"),
+                new CompensationBoundaryEvent("cbPay", "pay", "refund"), AutoTask("refund")
+            ],
+            SequenceFlows =
+            [
+                new("f1", start, book), new("f2", book, pay), new("f3", pay, fork),
+                new("f4", fork, undoBook), new("f5", fork, undoPay),
+                new("f6", undoBook, end1), new("f7", undoPay, end2)
+            ]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await grain.StartWorkflow(workflow);
+        var snapshot = await WaitForCondition(grain.GetPrimaryKey(), s => s.IsCompleted);
+
+        Assert.AreEqual(1, snapshot.CompletedActivities.Count(a => a.ActivityId == "refund" && !a.IsCancelled),
+            "the payment is refunded although the booking's rollback failed");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "end2", "the payment branch goes on");
+        CollectionAssert.DoesNotContain(snapshot.CompletedActivityIds, "end1", "the booking branch stops at its failure");
+        Assert.AreEqual(1, snapshot.CompletedActivities.Count(a => a.ActivityId == "cancelBooking"),
+            "the failed handler is not run again for the payment's throw");
+    }
+
+    [TestMethod]
+    public async Task TransactionCancelled_WhileACompensationThrowRuns_StillCompensatesAndTakesTheCancelBoundary()
+    {
+        // tx: start → book → fork → undo (throw) → undoEnd
+        //                         → decide → cancelEnd
+        var txStart = new StartEvent("txStart");
+        var book = AutoTask("book");
+        var fork = new ParallelGateway("fork", IsFork: true);
+        var undo = new CompensationIntermediateThrowEvent("undo", null);
+        var undoEnd = new EndEvent("undoEnd");
+        var decide = new TaskActivity("decide");
+        var cancelEnd = new CancelEndEvent("cancelEnd");
+        var tx = new Transaction("tx")
+        {
+            Activities =
+            [
+                txStart, book, fork, undo, undoEnd, decide, cancelEnd,
+                new CompensationBoundaryEvent("cbBook", "book", "cancelBooking"), new TaskActivity("cancelBooking")
+            ],
+            SequenceFlows =
+            [
+                new("t1", txStart, book), new("t2", book, fork),
+                new("t3", fork, undo), new("t4", undo, undoEnd),
+                new("t5", fork, decide), new("t6", decide, cancelEnd)
+            ]
+        };
+        var start = new StartEvent("start");
+        var cancelBoundary = new CancelBoundaryEvent("cbTx", "tx");
+        var recovery = AutoTask("recovery");
+        var end = new EndEvent("end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "tx-cancel-during-compensation-throw",
+            Activities = [start, tx, cancelBoundary, recovery, end],
+            SequenceFlows = [new("f1", start, tx), new("f2", cancelBoundary, recovery), new("f3", recovery, end)]
+        };
+
+        var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        var instanceId = grain.GetPrimaryKey();
+        await grain.StartWorkflow(workflow);
+        await WaitForCondition(instanceId,
+            s => s.ActiveActivityIds.Contains("cancelBooking") && s.ActiveActivityIds.Contains("decide"));
+
+        // The cancel end event is reached while the throw's handler still waits.
+        await grain.CompleteActivity("decide", new ExpandoObject());
+        await WaitForCondition(instanceId,
+            s => s.ActiveActivityIds.Contains("cancelBooking")
+                 && s.CompletedActivities.Any(a => a.ActivityId == "cancelBooking" && a.IsCancelled));
+        await grain.CompleteActivity("cancelBooking", new ExpandoObject());
+        var snapshot = await WaitForCondition(instanceId, s => s.IsCompleted);
+
+        Assert.IsFalse(snapshot.IsFailed);
+        Assert.AreEqual(1, snapshot.CompletedActivities.Count(a => a.ActivityId == "cancelBooking" && !a.IsCancelled),
+            "the transaction's cancel walk compensates the booking");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "recovery", "the cancel boundary is taken");
+        CollectionAssert.DoesNotContain(snapshot.CompletedActivityIds, "undoEnd", "the cancelled throw does not go on");
+        Assert.AreEqual(TransactionOutcome.Cancelled, (await grain.GetTransactionOutcomes()).Values.Single().Outcome);
     }
 
     // ---------- A compensation handler that fails ----------

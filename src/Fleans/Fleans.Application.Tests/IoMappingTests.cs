@@ -746,6 +746,163 @@ public class IoMappingTests : WorkflowTestBase
         Assert.AreEqual(2, snapshot!.ActiveActivities.Count(a => a.ActivityId == "record"));
     }
 
+    [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_AreReleasedWhenTheTaskCompletes()
+    {
+        // Arrange — the correlation variable exists only in the task's input scope (#1154).
+        var key = $"order-{Guid.NewGuid():N}";
+        var instance = await Start(InputKeyedBoundariesWorkflow("io-boundary-release-complete"), Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act
+        await instance.CompleteActivity("task", Vars(("done", true)));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "completing the task resolves the keys it subscribed with");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "end");
+        await AssertNotSubscribed("ioCancel", key);
+        await AssertNotSubscribed("ioStatus", key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_AreReleasedWhenAnInterruptingBoundaryFires()
+    {
+        // Arrange
+        var key = $"order-{Guid.NewGuid():N}";
+        var instance = await Start(InputKeyedBoundariesWorkflow("io-boundary-release-interrupt"), Vars(("orderRef", key)));
+
+        // Act
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioCancel", key), "the interrupting boundary fires");
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "the interrupt resolves the sibling's key in the input scope");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "cancelEnd");
+        await AssertNotSubscribed("ioStatus", key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_AreReleasedWhenTheTaskFails()
+    {
+        // Arrange — an error boundary catches the failure and ends the instance.
+        var key = $"order-{Guid.NewGuid():N}";
+        var workflow = InputKeyedBoundariesWorkflow("io-boundary-release-fail");
+        var onError = new BoundaryErrorEvent("onError", "task", null);
+        var errorEnd = new EndEvent("errorEnd");
+        workflow.Activities.AddRange([onError, errorEnd]);
+        workflow.SequenceFlows.Add(new SequenceFlow("f9", onError, errorEnd));
+        var instance = await Start(workflow, Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act
+        await instance.FailActivity("task", new Exception("boom"));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "the error boundary caught the failure");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "errorEnd");
+        Assert.IsNotNull(snapshot.CompletedActivities.Single(a => a.ActivityId == "task").ErrorState);
+        await AssertNotSubscribed("ioCancel", key);
+        await AssertNotSubscribed("ioStatus", key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_AreReleasedWhenNothingCatchesTheFailure()
+    {
+        // Arrange
+        var key = $"order-{Guid.NewGuid():N}";
+        var instance = await Start(InputKeyedBoundariesWorkflow("io-boundary-release-uncaught"), Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act
+        await instance.FailActivity("task", new Exception("boom"));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.ActiveActivities.Count == 0);
+        Assert.IsNotNull(snapshot.CompletedActivities.Single(a => a.ActivityId == "task").ErrorState);
+        await AssertKeyIsFree(key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_AreReleasedWhenAnEnclosingScopeCatchesTheFailure()
+    {
+        // Arrange — the error boundary sits on the sub-process around the task.
+        var key = $"order-{Guid.NewGuid():N}";
+        var inner = InputKeyedBoundariesWorkflow("unused");
+        var sub = new SubProcess("sub")
+        {
+            Activities = inner.Activities.Where(a => a is not StartEvent and not EndEvent { ActivityId: "end" }).ToList(),
+            SequenceFlows = inner.SequenceFlows.Where(f => f.SequenceFlowId is "f3" or "f4").ToList()
+        };
+        var subStart = new StartEvent("subStart");
+        var subEnd = new EndEvent("subEnd");
+        var task = sub.Activities.Single(a => a.ActivityId == "task");
+        sub.Activities.AddRange([subStart, subEnd]);
+        sub.SequenceFlows.AddRange([new SequenceFlow("s1", subStart, task), new SequenceFlow("s2", task, subEnd)]);
+        var onError = new BoundaryErrorEvent("onError", "sub", null);
+        var errorEnd = new EndEvent("errorEnd");
+        var workflow = Linear("io-boundary-release-enclosing", sub);
+        workflow.Activities.AddRange([onError, errorEnd]);
+        workflow.SequenceFlows.Add(new SequenceFlow("f9", onError, errorEnd));
+        workflow.Messages.AddRange(inner.Messages);
+        var instance = await Start(workflow, Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act
+        await instance.FailActivity("task", new Exception("boom"));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "the sub-process's error boundary caught the failure");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "errorEnd");
+        await AssertKeyIsFree(key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_AreReleasedOnTheRegisteredKey_WhenTheResultChangesTheCorrelationVariable()
+    {
+        // Arrange — no input mapping: the key lives in the process scope the result merges into.
+        var key = $"order-{Guid.NewGuid():N}";
+        var workflow = InputKeyedBoundariesWorkflow("io-boundary-release-result");
+        var task = (TaskActivity)workflow.Activities.Single(a => a.ActivityId == "task");
+        workflow.Activities[workflow.Activities.IndexOf(task)] = task with { InputMappings = [] };
+        var instance = await Start(workflow, Vars(("orderId", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the boundaries are armed");
+
+        // Act — the result overwrites the correlation variable.
+        await instance.CompleteActivity("task", Vars(("orderId", $"other-{Guid.NewGuid():N}")));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed);
+        await AssertKeyIsFree(key);
+    }
+
+    [TestMethod]
+    public async Task MessageBoundaries_OnTaskWithInputs_ReleaseTheInputKey_NotTheOuterOne()
+    {
+        // Arrange — the outer scope holds another value under the same name. Releasing that one
+        // would leak the real subscription and refuse the next instance's as a duplicate.
+        var key = $"order-{Guid.NewGuid():N}";
+        var vars = Vars(("orderRef", key), ("orderId", $"outer-{Guid.NewGuid():N}"));
+        var first = await Start(InputKeyedBoundariesWorkflow("io-boundary-release-outer"), vars);
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioStatus", key), "the first instance's boundaries are armed");
+        await first.CompleteActivity("task", Vars(("done", true)));
+        var firstSnapshot = await WaitForCondition(first.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(firstSnapshot.IsFailed);
+
+        // Act — a second instance subscribes on the same key.
+        var second = await Start(InputKeyedBoundariesWorkflow("io-boundary-release-outer"),
+            Vars(("orderRef", key), ("orderId", $"outer-{Guid.NewGuid():N}")));
+
+        // Assert
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioCancel", key), "the second instance's boundary is reachable");
+        var snapshot = await WaitForCondition(second.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "no duplicate subscription left by the first instance");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "cancelEnd");
+    }
+
     // --- helpers ---
 
     private static ExpandoObject Vars(params (string Key, object? Value)[] entries)
@@ -858,6 +1015,47 @@ public class IoMappingTests : WorkflowTestBase
             ],
             Messages = [new MessageDefinition("msgCancel", "order-cancelled", "orderId")]
         };
+    }
+
+    /// <summary>
+    /// A finished instance can leave a subscription behind that only a new subscriber on the same
+    /// key notices (a delivery to it is dropped as stale): a fresh instance must subscribe cleanly.
+    /// </summary>
+    private async Task AssertKeyIsFree(string key)
+    {
+        var next = await Start(InputKeyedBoundariesWorkflow($"io-boundary-next-{Guid.NewGuid():N}"), Vars(("orderRef", key)));
+        Assert.IsTrue(await DeliverMessageWhenSubscribed("ioCancel", key), "a new instance subscribes on the released key");
+        var snapshot = await WaitForCondition(next.GetPrimaryKey(), s => s.IsCompleted || s.IsFailed);
+        Assert.IsFalse(snapshot.IsFailed, "no subscription was left behind on the key");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, "cancelEnd");
+    }
+
+    private async Task AssertNotSubscribed(string messageName, string key)
+    {
+        var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.Build(messageName, key));
+        Assert.IsFalse(await correlation.DeliverMessage(new ExpandoObject()),
+            $"'{messageName}' is still subscribed on '{key}'");
+    }
+
+    /// <summary>
+    /// start → task (input <c>orderId = orderRef</c>) → end, with an interrupting <c>ioCancel</c>
+    /// boundary → cancelEnd and a non-interrupting <c>ioStatus</c> boundary → statusEnd, both keyed by orderId.
+    /// </summary>
+    private static WorkflowDefinition InputKeyedBoundariesWorkflow(string workflowId)
+    {
+        var task = new TaskActivity("task") { InputMappings = [new InputMapping("=orderRef", "orderId")] };
+        var cancel = new MessageBoundaryEvent("onCancel", "task", "msgCancel");
+        var status = new MessageBoundaryEvent("onStatus", "task", "msgStatus", IsInterrupting: false);
+        var cancelEnd = new EndEvent("cancelEnd");
+        var statusEnd = new EndEvent("statusEnd");
+        var workflow = Linear(workflowId, task);
+        workflow.Activities.AddRange([cancel, status, cancelEnd, statusEnd]);
+        workflow.SequenceFlows.AddRange([new SequenceFlow("f3", cancel, cancelEnd), new SequenceFlow("f4", status, statusEnd)]);
+        workflow.Messages.AddRange([
+            new MessageDefinition("msgCancel", "ioCancel", "orderId"),
+            new MessageDefinition("msgStatus", "ioStatus", "orderId")]);
+        return workflow;
     }
 
     private sealed class CSharpSiloConfigurator : ISiloConfigurator

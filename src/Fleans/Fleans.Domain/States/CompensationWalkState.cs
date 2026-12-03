@@ -2,7 +2,8 @@ namespace Fleans.Domain.States;
 
 /// <summary>
 /// Tracks the in-progress state of a compensation walk.
-/// There is at most one active walk per workflow instance at a time.
+/// There is at most one active walk per scope; a throw that reaches a scope with a running walk
+/// waits in <see cref="QueuedThrows"/> (#1141).
 /// Walk progress is derived from <see cref="WorkflowInstanceState.CompensationLog"/> entries
 /// (via <see cref="CompletedActivitySnapshot.IsCompensated"/>) rather than a separate
 /// "remaining" list, keeping the state event-sourcing safe.
@@ -46,6 +47,16 @@ public class CompensationWalkState
     [Id(4)]
     public Guid? CurrentCompensatedActivityInstanceId { get; private set; }
 
+    /// <summary>
+    /// Throws that reached this scope while the walk was running, in arrival order. Each is
+    /// dispatched again when the walk completes: it then finds only what this walk left
+    /// uncompensated (#1141).
+    /// </summary>
+    [Id(5)]
+    public List<QueuedCompensationThrow> QueuedThrows { get; private set; } = new();
+
+    internal void Queue(QueuedCompensationThrow queued) => QueuedThrows.Add(queued);
+
     internal void SetCurrentHandler(Guid handlerInstanceId, Guid compensatedActivityInstanceId)
     {
         CurrentHandlerInstanceId = handlerInstanceId;
@@ -55,3 +66,9 @@ public class CompensationWalkState
     internal void ClearCurrentHandler()
         => CurrentHandlerInstanceId = null;
 }
+
+/// <summary>A compensation throw waiting for the running walk of its scope (#1141).</summary>
+[GenerateSerializer]
+public record QueuedCompensationThrow(
+    [property: Id(0)] Guid ThrowerActivityInstanceId,
+    [property: Id(1)] string? TargetActivityRef);
