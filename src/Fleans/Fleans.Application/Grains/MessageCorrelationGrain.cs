@@ -191,7 +191,8 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         {
             // A transient failure is retried with the same operation id: if the failed attempt
             // applied the message, the instance acknowledges the retry instead of applying it again,
-            // so a non-interrupting boundary fires once (#1155).
+            // so a non-interrupting boundary fires once (#1155). Three attempts keep the grain in
+            // Delivering, where a concurrent send to the key is refused, for well under a second.
             consumed = await _grainFactory.CallWithRetry<IWorkflowInstanceGrain, bool>(
                 subscription.WorkflowInstanceId, operationId,
                 async instance =>
@@ -209,7 +210,8 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                         attemptedBefore = true;
                         throw;
                     }
-                });
+                },
+                maxAttempts: 3);
         }
         catch (Exception)
         {
