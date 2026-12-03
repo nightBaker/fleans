@@ -53,6 +53,8 @@ if (authEnabled)
 {
     builder.Services.AddSingleton<IUserGroupResolver, JwtUserGroupResolver>();
     builder.Services.AddSingleton<IUserIdResolver, JwtUserIdResolver>();
+    // External-task workers (#1168): the token names the worker and the task types it may run.
+    builder.Services.AddSingleton<IExternalTaskWorkerAccess, JwtExternalTaskWorkerAccess>();
 }
 else
 {
@@ -231,8 +233,11 @@ app.UseFleansAdmission();
 app.UseGrpcWeb(new GrpcWebOptions { DefaultEnabled = true });
 
 app.MapControllers();
-// External-task workers act like operators (they complete and fail activities).
-app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireOperator);
+// External-task workers: the worker role (or operator/admin); IExternalTaskWorkerAccess then limits
+// a worker-only caller to its granted task types (#1168).
+app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireWorker);
+if (!authEnabled)
+    app.Logger.LogWorkerEndpointUnauthenticated();
 // Lifecycle-event subscribers see every instance's user tasks and outcomes (#1166).
 app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireOperator);
 app.MapDefaultEndpoints();

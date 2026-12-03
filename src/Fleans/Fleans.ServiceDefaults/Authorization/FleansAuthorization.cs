@@ -15,8 +15,14 @@ public static class FleansRoles
     /// <summary>Deploys, disables, migrates and purges; approves deploy requests; edits settings.</summary>
     public const string Admin = "admin";
 
-    /// <summary>Starts and inspects instances, sends messages/signals, runs external-task workers.</summary>
+    /// <summary>Starts and inspects instances, sends messages/signals, runs external-task workers of any task type.</summary>
     public const string Operator = "operator";
+
+    /// <summary>
+    /// Runs external-task workers (the gRPC worker service) and nothing else, limited to the task
+    /// types in the caller's <c>Authentication:TaskTypesClaim</c> (#1168).
+    /// </summary>
+    public const string Worker = "worker";
 
     /// <summary>Tasklist only: lists, claims and completes user tasks.</summary>
     public const string User = "user";
@@ -36,12 +42,16 @@ public static class FleansPolicies
     public const string RequireUser = nameof(RequireUser);
     public const string RequireDeploy = nameof(RequireDeploy);
     public const string RequireDebug = nameof(RequireDebug);
+    public const string RequireWorker = nameof(RequireWorker);
 }
 
 public static class FleansAuthorizationExtensions
 {
     /// <summary>Default role claim; override with <c>Authentication:RoleClaim</c>.</summary>
     public const string DefaultRoleClaim = "roles";
+
+    /// <summary>Default task-type grant claim of the <c>worker</c> role; override with <c>Authentication:TaskTypesClaim</c>.</summary>
+    public const string DefaultTaskTypesClaim = "fleans_task_types";
 
     /// <summary>
     /// Registers the <see cref="FleansPolicies"/>. With <paramref name="authEnabled"/> each policy
@@ -60,6 +70,7 @@ public static class FleansAuthorizationExtensions
             builder.AddPolicy(FleansPolicies.RequireUser, AllowAll);
             builder.AddPolicy(FleansPolicies.RequireDeploy, AllowAll);
             builder.AddPolicy(FleansPolicies.RequireDebug, AllowAll);
+            builder.AddPolicy(FleansPolicies.RequireWorker, AllowAll);
             return builder;
         }
 
@@ -69,6 +80,7 @@ public static class FleansAuthorizationExtensions
         builder.AddPolicy(FleansPolicies.RequireUser, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.User));
         builder.AddPolicy(FleansPolicies.RequireDeploy, Require(roleClaim, FleansRoles.Admin, FleansRoles.Deployer));
         builder.AddPolicy(FleansPolicies.RequireDebug, Require(roleClaim, FleansRoles.Admin, FleansRoles.Debugger));
+        builder.AddPolicy(FleansPolicies.RequireWorker, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Worker));
         return builder;
     }
 
@@ -80,6 +92,15 @@ public static class FleansAuthorizationExtensions
     {
         var roleClaim = configuration["Authentication:RoleClaim"];
         return string.IsNullOrWhiteSpace(roleClaim) ? DefaultRoleClaim : roleClaim;
+    }
+
+    /// <summary>
+    /// The task-type grant claim: <c>Authentication:TaskTypesClaim</c>, or <see cref="DefaultTaskTypesClaim"/> when blank.
+    /// </summary>
+    public static string ResolveTaskTypesClaim(IConfiguration configuration)
+    {
+        var claim = configuration["Authentication:TaskTypesClaim"];
+        return string.IsNullOrWhiteSpace(claim) ? DefaultTaskTypesClaim : claim;
     }
 
     /// <summary>

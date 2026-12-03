@@ -12,7 +12,7 @@ namespace Fleans.Application.ExternalTasks.Grpc;
 /// one writer at a time). Tracks the tasks assigned but not yet reported, so the service can
 /// abandon them when the stream closes.
 /// </summary>
-internal sealed class WorkerConnection(string workerName, TimeProvider timeProvider) : IExternalTaskWorker
+internal sealed class WorkerConnection(string workerName, string? owner, TimeProvider timeProvider) : IExternalTaskWorker
 {
     private readonly Channel<WorkerCommand> _commands = Channel.CreateUnbounded<WorkerCommand>(
         new UnboundedChannelOptions { SingleReader = true });
@@ -21,6 +21,9 @@ internal sealed class WorkerConnection(string workerName, TimeProvider timeProvi
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N");
 
     public string WorkerName { get; } = workerName;
+
+    /// <summary>The authenticated identity behind the stream (#1168), or <c>null</c> without authentication.</summary>
+    public string? Owner { get; } = owner;
 
     public ChannelReader<WorkerCommand> Commands => _commands.Reader;
 

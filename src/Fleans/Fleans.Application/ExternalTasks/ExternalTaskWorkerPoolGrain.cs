@@ -40,7 +40,7 @@ public sealed partial class ExternalTaskWorkerPoolGrain : Grain, IExternalTaskWo
     }
 
     public Task<bool> Join(string connectionId, IExternalTaskWorker worker, VariableSelection variables,
-        string? version = null, CustomTaskParameterSchema? schema = null)
+        string? version = null, CustomTaskParameterSchema? schema = null, string? owner = null)
     {
         DropExpired();
 
@@ -54,7 +54,7 @@ public sealed partial class ExternalTaskWorkerPoolGrain : Grain, IExternalTaskWo
         }
 
         var joined = !_workers.ContainsKey(connectionId);
-        _workers[connectionId] = (new ExternalTaskPoolWorker(worker, variables, version, schema), _timeProvider.GetUtcNow());
+        _workers[connectionId] = (new ExternalTaskPoolWorker(worker, variables, version, schema, owner), _timeProvider.GetUtcNow());
         if (joined)
             LogJoined(connectionId, this.GetPrimaryKeyString());
         return Task.FromResult(true);

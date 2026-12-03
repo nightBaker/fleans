@@ -49,9 +49,10 @@ public class RoleAuthorizationTests
     private static readonly string[] OperatorUp = [FleansRoles.Operator, FleansRoles.Admin];
     private static readonly string[] AdminOnly = [FleansRoles.Admin];
     private static readonly string[] Deploy = [FleansRoles.Deployer, FleansRoles.Admin];
+    private static readonly string[] WorkerUp = [FleansRoles.Worker, FleansRoles.Operator, FleansRoles.Admin];
 
     private static readonly string[] AllRoles =
-        [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin, FleansRoles.Deployer, FleansRoles.Debugger];
+        [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin, FleansRoles.Deployer, FleansRoles.Debugger, FleansRoles.Worker];
 
     /// <summary>Every API endpoint and the roles that may call it.</summary>
     private static readonly (string Method, string Path, string[] Allowed)[] Matrix =
@@ -84,7 +85,9 @@ public class RoleAuthorizationTests
         ("GET", "/Deployments/requests", OperatorUp),
         ("GET", $"/Deployments/requests/{Id}", OperatorUp),
         ("GET", $"/Deployments/requests/{Id}/bpmn", OperatorUp),
-        ("GRPC", GrpcCompleteTask, OperatorUp),
+
+        // External-task workers (#1168) — worker, operator or admin; nothing else is open to worker.
+        ("GRPC", GrpcCompleteTask, WorkerUp),
 
         // Deploy — deployer or admin; the rest of definition and cluster management — admin only.
         ("POST", "/Definitions/deploy", Deploy),
@@ -117,6 +120,7 @@ public class RoleAuthorizationTests
     [DataRow(FleansRoles.Admin)]
     [DataRow(FleansRoles.Deployer)]
     [DataRow(FleansRoles.Debugger)]
+    [DataRow(FleansRoles.Worker)]
     public async Task EachRole_Gets403OutOfRole_AndPassesInRole(string role)
     {
         // Arrange
@@ -274,11 +278,13 @@ public class RoleAuthorizationTests
                 });
             builder.Services.AddSingleton<IUserGroupResolver, JwtUserGroupResolver>();
             builder.Services.AddSingleton<IUserIdResolver, JwtUserIdResolver>();
+            builder.Services.AddSingleton<IExternalTaskWorkerAccess, JwtExternalTaskWorkerAccess>();
         }
         else
         {
             builder.Services.AddSingleton<IUserGroupResolver, BodyUserGroupResolver>();
             builder.Services.AddSingleton<IUserIdResolver, BodyUserIdResolver>();
+            builder.Services.AddSingleton<IExternalTaskWorkerAccess, AllowAnyExternalTaskWorker>();
         }
         builder.Services.AddFleansApiAuthorization(builder.Configuration, authEnabled);
 
@@ -307,7 +313,7 @@ public class RoleAuthorizationTests
         _app.UseAuthorization();
         _app.UseGrpcWeb(new GrpcWebOptions { DefaultEnabled = true });
         _app.MapControllers();
-        _app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireOperator);
+        _app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireWorker);
         await _app.StartAsync();
         return _app.GetTestClient();
     }
