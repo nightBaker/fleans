@@ -37,8 +37,9 @@ Every event also carries `event_id`, `workflow_instance_id`, `workflow_id` (the 
 `process_definition_id`, `business_id`, `occurred_at` and `sequence`.
 
 Each user task ends with exactly one of `UserTaskCompleted`, `UserTaskCancelled` or
-`UserTaskFailed`. When `UserTaskCreated` arrives, the task is already readable through
-`GET /UserTasks/{activityInstanceId}`.
+`UserTaskFailed`. The task behind `UserTaskCreated` is written in the same engine turn and is
+usually readable through `GET /UserTasks/{activityInstanceId}` by the time the event arrives; if
+that call answers 404 right after the event, retry it shortly.
 
 ## Delivery contract
 
@@ -47,7 +48,10 @@ Each user task ends with exactly one of `UserTaskCompleted`, `UserTaskCancelled`
   an event of a silo that crashes between journaling and sending it. A subscriber that reads too
   slowly loses the events that overflow its queue (`Fleans:LifecycleEvents:MaxQueuedEvents`).
 - **`Subscribed` marks the start.** The engine answers a subscription with `Subscribed` once it
-  is in effect (about two seconds after it opens). Every event journaled after that is sent.
+  is in effect (about two seconds after it opens). Every event journaled after that is sent, and
+  no event comes before it. If the engine loses track of a subscription (for example, a silo
+  restarts), it closes the stream rather than leave a silent gap; the subscriber reconnects and
+  gets a new `Subscribed`.
   After every `Subscribed`, the first one and every reconnect, re-read the state you depend on
   through the REST API: that covers whatever happened while you were away.
 - **Order and duplicates.** Within one instance, `sequence` increases. Order by it, and drop

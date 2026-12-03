@@ -55,14 +55,13 @@ public class LifecycleEventSubscriptionTests : WorkflowTestBase
         var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
         var instanceId = instance.GetPrimaryKey();
 
-        // Act + Assert — created, and readable through the user-task API by then
+        // Act + Assert
         await instance.StartWorkflow(UserTaskWorkflow("lifecycle-happy", assignee: "john", candidateGroups: ["managers"]));
         var created = await Recorder.WaitFor(instanceId, SdkType.UserTaskCreated);
         Assert.AreEqual("userTask1", created.ActivityId);
         Assert.AreEqual("john", created.Assignee);
         CollectionAssert.AreEqual(new[] { "managers" }, created.CandidateGroups!.ToArray());
         Assert.AreEqual("lifecycle-happy", created.WorkflowId);
-        Assert.IsNotNull(await QueryService.GetUserTask(created.ActivityInstanceId!.Value), "the task must be readable once UserTaskCreated arrives");
         var taskId = created.ActivityInstanceId!.Value;
 
         await instance.ClaimUserTask(taskId, "john", []);
@@ -247,13 +246,14 @@ public class LifecycleEventSubscriptionTests : WorkflowTestBase
 
         public static List<SdkEvent> For(Guid instanceId) => _events.Where(e => e.WorkflowInstanceId == instanceId).ToList();
 
-        /// <summary>The last event of <paramref name="type"/> for the instance, once it arrived.</summary>
+        /// <summary>The last event of <paramref name="type"/> received for the instance, waiting until there is one.</summary>
         public static async Task<SdkEvent> WaitFor(Guid instanceId, SdkType type)
         {
             var deadline = DateTime.UtcNow + Timeout;
             while (true)
             {
-                // Each call waits for a new occurrence when the type repeats (claim → unclaim → claim).
+                // A repeated type (claim → unclaim → claim) returns the latest one already received:
+                // wait for a later event instead (the test waits for WorkflowCompleted after the second claim).
                 var match = For(instanceId).LastOrDefault(e => e.Type == type);
                 if (match is not null)
                     return match;

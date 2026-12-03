@@ -14,7 +14,11 @@ namespace Fleans.Application.LifecycleEvents.Grpc;
 /// <c>Subscribe</c> stream becomes an <see cref="ILifecycleEventSubscriber"/> observer joined to
 /// <see cref="ILifecycleEventHubGrain"/>, renewed on every heartbeat and removed when the stream
 /// closes. <c>Subscribed</c> is sent two refresh intervals after the join: by then every silo's
-/// <see cref="LifecycleEventFanout"/> has reloaded a list that holds it.
+/// <see cref="LifecycleEventFanout"/> has reloaded a list that holds it. Events that reach the
+/// connection before <c>Subscribed</c> are dropped, so the client's resync after <c>Subscribed</c>
+/// covers everything before its first event. When a renewal finds the hub had lost the
+/// subscription (reactivated, or expired after failed renewals), events were dropped meanwhile: the
+/// stream is closed so the client reconnects and resyncs.
 /// </summary>
 public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecycleEvents.WorkflowLifecycleEventsBase
 {
@@ -97,7 +101,12 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
         try
         {
             await Task.Delay(_options.RefreshInterval * 2, _timeProvider, ct);
-            connection.Write(new LifecycleStreamMessage { Subscribed = new Subscribed() });
+            if (!connection.Announce())
+            {
+                // The queue is full: without Subscribed the client would never resync.
+                LogAnnounceDropped(connection.ConnectionId);
+                connection.Close();
+            }
         }
         catch (OperationCanceledException)
         {
@@ -113,10 +122,16 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
         {
             while (await timer.WaitForNextTickAsync(ct))
             {
-                connection.Write(new LifecycleStreamMessage { Heartbeat = new LifecycleHeartbeat() });
+                connection.Heartbeat();
                 try
                 {
-                    await _grainFactory.GetGrain<ILifecycleEventHubGrain>(0).Join(connection.ConnectionId, subscriber, filter);
+                    if (await _grainFactory.GetGrain<ILifecycleEventHubGrain>(0).Join(connection.ConnectionId, subscriber, filter))
+                    {
+                        // The hub had lost it: the silos dropped this subscriber's events until now.
+                        LogSubscriptionLapsed(connection.ConnectionId);
+                        connection.Close();
+                        return;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -238,6 +253,14 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
         Message = "Renewing lifecycle-event subscription {ConnectionId} failed; retrying at the next heartbeat")]
     private partial void LogRenewFailed(Exception ex, string connectionId);
 
+    [LoggerMessage(EventId = 14725, Level = LogLevel.Warning,
+        Message = "Lifecycle-event subscription {ConnectionId} had lapsed in the hub (events were dropped); closing the stream so the subscriber resyncs")]
+    private partial void LogSubscriptionLapsed(string connectionId);
+
+    [LoggerMessage(EventId = 14726, Level = LogLevel.Warning,
+        Message = "Lifecycle-event subscription {ConnectionId}: Subscribed could not be queued (the queue is full); closing the stream")]
+    private partial void LogAnnounceDropped(string connectionId);
+
     [LoggerMessage(EventId = 14724, Level = LogLevel.Warning,
         Message = "Removing lifecycle-event subscription {ConnectionId} failed; it expires after the subscriber timeout")]
     private partial void LogLeaveFailed(Exception ex, string connectionId);
@@ -245,14 +268,16 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
 
 /// <summary>
 /// One open <c>Subscribe</c> stream: the observer the silos call, and the bounded queue of
-/// messages the service writes to the stream (a gRPC stream takes one writer at a time). When the
-/// subscriber reads too slowly and the queue is full, further events are dropped and counted.
+/// messages the service writes to the stream (a gRPC stream takes one writer at a time). Events
+/// are dropped until <see cref="Announce"/> queued <c>Subscribed</c>; when the subscriber reads too
+/// slowly and the queue is full, further events are dropped and counted.
 /// </summary>
 internal sealed class LifecycleSubscriberConnection(int capacity) : ILifecycleEventSubscriber
 {
     private readonly Channel<LifecycleStreamMessage> _messages = Channel.CreateBounded<LifecycleStreamMessage>(
         new BoundedChannelOptions(capacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
     private long _dropped;
+    private volatile bool _announced;
 
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N");
 
@@ -263,6 +288,8 @@ internal sealed class LifecycleSubscriberConnection(int capacity) : ILifecycleEv
 
     public Task OnEvents(List<WorkflowLifecycleEvent> events)
     {
+        if (!_announced)
+            return Task.CompletedTask;
         foreach (var evt in events)
         {
             if (!_messages.Writer.TryWrite(new LifecycleStreamMessage { Event = WorkflowLifecycleEventsGrpcService.ToProto(evt) }))
@@ -271,8 +298,17 @@ internal sealed class LifecycleSubscriberConnection(int capacity) : ILifecycleEv
         return Task.CompletedTask;
     }
 
-    /// <summary>Queues a control message (<c>Subscribed</c>, a heartbeat); dropped like an event when the queue is full.</summary>
-    public void Write(LifecycleStreamMessage message) => _messages.Writer.TryWrite(message);
+    /// <summary>Queues <c>Subscribed</c> and starts passing events; <c>false</c> when the queue is full.</summary>
+    public bool Announce()
+    {
+        if (!_messages.Writer.TryWrite(new LifecycleStreamMessage { Subscribed = new Subscribed() }))
+            return false;
+        _announced = true;
+        return true;
+    }
+
+    /// <summary>Queues a heartbeat; skipped when the queue is full (the stream is busy anyway).</summary>
+    public void Heartbeat() => _messages.Writer.TryWrite(new LifecycleStreamMessage { Heartbeat = new LifecycleHeartbeat() });
 
     public void Close() => _messages.Writer.TryComplete();
 }

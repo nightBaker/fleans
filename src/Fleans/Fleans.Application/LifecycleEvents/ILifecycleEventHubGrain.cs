@@ -25,14 +25,19 @@ public interface ILifecycleEventSubscriber : IGrainObserver
 /// </summary>
 public interface ILifecycleEventHubGrain : IGrainWithIntegerKey
 {
-    /// <summary>Adds or renews the subscription behind <paramref name="connectionId"/>.</summary>
-    Task Join(string connectionId, ILifecycleEventSubscriber subscriber, LifecycleEventFilter filter);
+    /// <summary>
+    /// Adds or renews the subscription behind <paramref name="connectionId"/>. <c>true</c> when it
+    /// was not there: a first join, or a renewal after the hub lost it (reactivated, or expired).
+    /// </summary>
+    Task<bool> Join(string connectionId, ILifecycleEventSubscriber subscriber, LifecycleEventFilter filter);
 
     /// <summary>Removes the subscription behind <paramref name="connectionId"/>; no-op when absent.</summary>
     Task Leave(string connectionId);
 
-    /// <summary>The subscriptions renewed within <see cref="LifecycleEventOptions.SubscriberTimeout"/>.</summary>
-    [ReadOnly]
+    /// <summary>
+    /// The subscriptions renewed within <see cref="LifecycleEventOptions.SubscriberTimeout"/>;
+    /// drops the expired ones (so not <c>[ReadOnly]</c>).
+    /// </summary>
     Task<List<LifecycleSubscription>> GetSubscriptions();
 }
 

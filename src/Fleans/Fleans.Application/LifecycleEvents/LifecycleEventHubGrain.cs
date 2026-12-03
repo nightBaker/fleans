@@ -24,13 +24,15 @@ public sealed partial class LifecycleEventHubGrain : Grain, ILifecycleEventHubGr
         _logger = logger;
     }
 
-    public Task Join(string connectionId, ILifecycleEventSubscriber subscriber, LifecycleEventFilter filter)
+    public Task<bool> Join(string connectionId, ILifecycleEventSubscriber subscriber, LifecycleEventFilter filter)
     {
         var joined = !_subscriptions.ContainsKey(connectionId);
         _subscriptions[connectionId] = (new LifecycleSubscription(connectionId, subscriber, filter), _timeProvider.GetUtcNow());
         if (joined)
             LogJoined(connectionId);
-        return Task.CompletedTask;
+        else
+            LogRenewed(connectionId);
+        return Task.FromResult(joined);
     }
 
     public Task Leave(string connectionId)
@@ -54,6 +56,10 @@ public sealed partial class LifecycleEventHubGrain : Grain, ILifecycleEventHubGr
     [LoggerMessage(EventId = 14700, Level = LogLevel.Information,
         Message = "Lifecycle-event subscription {ConnectionId} joined")]
     private partial void LogJoined(string connectionId);
+
+    [LoggerMessage(EventId = 14703, Level = LogLevel.Debug,
+        Message = "Lifecycle-event subscription {ConnectionId} renewed")]
+    private partial void LogRenewed(string connectionId);
 
     [LoggerMessage(EventId = 14701, Level = LogLevel.Information,
         Message = "Lifecycle-event subscription {ConnectionId} left")]

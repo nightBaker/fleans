@@ -69,7 +69,10 @@ public sealed partial class LifecycleEventFanout : ILifecycleParticipant<ISiloLi
     {
         try
         {
-            _subscriptions = await _grainFactory.GetGrain<ILifecycleEventHubGrain>(0).GetSubscriptions();
+            var subscriptions = await _grainFactory.GetGrain<ILifecycleEventHubGrain>(0).GetSubscriptions();
+            if (subscriptions.Count != _subscriptions.Count)
+                LogSubscriptionsChanged(subscriptions.Count);
+            _subscriptions = subscriptions;
         }
         catch (Exception ex)
         {
@@ -116,6 +119,10 @@ public sealed partial class LifecycleEventFanout : ILifecycleParticipant<ISiloLi
     [LoggerMessage(EventId = 14710, Level = LogLevel.Warning,
         Message = "Reloading the lifecycle-event subscriptions failed; the silo keeps sending to the last known list")]
     private partial void LogRefreshFailed(Exception ex);
+
+    [LoggerMessage(EventId = 14712, Level = LogLevel.Debug,
+        Message = "The silo now sends lifecycle events to {Count} subscriptions")]
+    private partial void LogSubscriptionsChanged(int count);
 
     [LoggerMessage(EventId = 14711, Level = LogLevel.Warning,
         Message = "Sending lifecycle events to subscription {ConnectionId} failed; the events are dropped for it")]

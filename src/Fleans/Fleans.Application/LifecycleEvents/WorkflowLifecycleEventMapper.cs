@@ -76,7 +76,8 @@ public static class WorkflowLifecycleEventMapper
             WorkflowCompleted => Event(LifecycleEventType.WorkflowCompleted),
             WorkflowFailed f => Event(LifecycleEventType.WorkflowFailed) with
             {
-                ActivityInstanceId = f.FailedActivityInstanceId,
+                // A root event sub-process start that failed to register names the instance itself.
+                ActivityInstanceId = f.FailedActivityInstanceId == state.Id ? null : f.FailedActivityInstanceId,
                 ActivityId = f.FailedActivityId,
                 ErrorCode = f.ErrorCode,
                 ErrorMessage = f.ErrorMessage,

@@ -7,7 +7,9 @@
 //   1. Subscribe opens one long-lived server stream. Its request filters what the subscriber
 //      receives (event types, a process key, one instance).
 //   2. The engine answers with Subscribed once the subscription is in effect: every event
-//      journaled after it is delivered. Then come the events, and a Heartbeat every few seconds.
+//      journaled after it is delivered, and none before it. Then come the events, and a Heartbeat
+//      every few seconds. If the engine loses the subscription (a silo restart), it closes the
+//      stream: reconnect, and resync after the new Subscribed.
 //   3. Delivery is AT-MOST-ONCE. Events journaled while the subscriber is disconnected, still
 //      subscribing, or too slow to keep up are not delivered again, and neither are the events of
 //      a silo that crashes between journaling and sending them. After every Subscribed (the first
@@ -92,8 +94,8 @@ message WorkflowLifecycleEvent {
   }
 }
 
-// A user task became active. It is readable through GET /UserTasks/{activity_instance_id}
-// once this event is delivered.
+// A user task became active. Its record behind GET /UserTasks/{activity_instance_id} is written
+// in the same engine turn, usually before this event arrives; on a 404 right after it, retry shortly.
 message UserTaskCreated {
   string activity_instance_id = 1;
   string activity_id = 2;

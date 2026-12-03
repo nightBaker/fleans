@@ -73,11 +73,11 @@ internal sealed partial class WorkflowLifecycleSubscriberService(
                     {
                         case LifecycleStreamMessage.MessageOneofCase.Subscribed:
                             LogSubscribed(_options.EngineUrl!, _options.SubscriberName);
-                            await RunHandlerAsync(h => h.OnSubscribedAsync(stoppingToken), "Subscribed");
+                            await RunHandlerAsync(h => h.OnSubscribedAsync(stoppingToken), "Subscribed", stoppingToken);
                             break;
                         case LifecycleStreamMessage.MessageOneofCase.Event:
                             var lifecycleEvent = FromProto(message.Event);
-                            await RunHandlerAsync(h => h.HandleAsync(lifecycleEvent, stoppingToken), lifecycleEvent.EventId);
+                            await RunHandlerAsync(h => h.HandleAsync(lifecycleEvent, stoppingToken), lifecycleEvent.EventId, stoppingToken);
                             break;
                     }
                 }
@@ -107,14 +107,16 @@ internal sealed partial class WorkflowLifecycleSubscriberService(
         }
     }
 
-    private async Task RunHandlerAsync(Func<WorkflowLifecycleEventHandler, Task> call, string what)
+    private async Task RunHandlerAsync(Func<WorkflowLifecycleEventHandler, Task> call, string what, CancellationToken stoppingToken)
     {
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             await call(scope.ServiceProvider.GetRequiredService<WorkflowLifecycleEventHandler>());
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // A handler's own cancellation (an HttpClient timeout) is a handler failure, not a lost
+        // stream: only the host stopping ends the subscription.
+        catch (Exception ex) when (!(ex is OperationCanceledException && stoppingToken.IsCancellationRequested))
         {
             LogHandlerFailed(ex, what);
         }
