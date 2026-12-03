@@ -197,12 +197,12 @@ public class WorkflowInstanceState
     public List<MigrationRecord> Migrations { get; private set; } = [];
 
     /// <summary>
-    /// The last message delivery each subscription applied, by the correlation grain's operation
-    /// id (#1155). A delivery whose call failed after the instance applied it is retried with the
-    /// same id; finding it here, the instance acknowledges the retry instead of firing a
-    /// non-interrupting boundary or event sub-process again. One row per subscription (a newer
-    /// delivery replaces it); rows of finished hosts are pruned with finished history. In-memory —
-    /// excluded from EF Core schema.
+    /// The last <see cref="MessageDeliveriesKeptPerListener"/> message deliveries each listener
+    /// applied, by the correlation grain's operation id (#1155). A delivery whose call failed after
+    /// the instance applied it is retried with the same id; finding it here, the instance
+    /// acknowledges the retry instead of firing a non-interrupting boundary or event sub-process
+    /// again. The oldest row of a listener goes when a newer delivery is recorded; rows of finished
+    /// hosts are pruned with finished history. In-memory — excluded from EF Core schema.
     /// </summary>
     [Id(33)]
     public List<AppliedMessageDelivery> AppliedMessageDeliveries { get; private set; } = [];
@@ -234,10 +234,19 @@ public class WorkflowInstanceState
 
     public bool HasPendingOperation(string opKey) => PendingOperations.ContainsKey(opKey);
 
+    /// <summary>
+    /// How many applied deliveries a listener remembers: a repeat still finds its record after this
+    /// many minus one later messages to the same listener (a multiple boundary's messages share one).
+    /// </summary>
+    public const int MessageDeliveriesKeptPerListener = 10;
+
     public void RecordMessageDelivery(Guid hostActivityInstanceId, string activityId, string operationId)
     {
-        AppliedMessageDeliveries.RemoveAll(d =>
-            d.HostActivityInstanceId == hostActivityInstanceId && d.ActivityId == activityId);
+        var listener = AppliedMessageDeliveries
+            .Where(d => d.HostActivityInstanceId == hostActivityInstanceId && d.ActivityId == activityId)
+            .ToList();
+        foreach (var oldest in listener.Take(listener.Count - MessageDeliveriesKeptPerListener + 1))
+            AppliedMessageDeliveries.Remove(oldest);
         AppliedMessageDeliveries.Add(new AppliedMessageDelivery(hostActivityInstanceId, activityId, operationId));
     }
 

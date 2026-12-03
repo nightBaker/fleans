@@ -705,18 +705,23 @@ public class WorkflowExecutionBoundaryTests
     }
 
     [TestMethod]
-    public void NonInterruptingBoundaryMessage_NextDelivery_ReplacesTheRecord()
+    public void NonInterruptingBoundaryMessage_KeepsTheLastDeliveriesOfTheListener_AndDropsTheOldest()
     {
         // Arrange
         var (execution, state, taskEntry) = CreateNonInterruptingMessageBoundary();
-        execution.HandleMessageDelivery("op-1", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        var kept = WorkflowInstanceState.MessageDeliveriesKeptPerListener;
+        for (var i = 1; i <= kept; i++)
+            execution.HandleMessageDelivery($"op-{i}", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        var firstKeptWhileFull = execution.IsMessageDeliveryApplied("op-1", "bm1", taskEntry.ActivityInstanceId);
 
         // Act
-        execution.HandleMessageDelivery("op-2", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        execution.HandleMessageDelivery($"op-{kept + 1}", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
 
-        // Assert — one record per subscription, so the record stays bounded
-        Assert.AreEqual("op-2", state.AppliedMessageDeliveries.Single().OperationId);
+        // Assert — a repeat behind a few later messages is still recognised; the record stays bounded
+        Assert.IsTrue(firstKeptWhileFull);
         Assert.IsFalse(execution.IsMessageDeliveryApplied("op-1", "bm1", taskEntry.ActivityInstanceId));
+        Assert.IsTrue(execution.IsMessageDeliveryApplied("op-2", "bm1", taskEntry.ActivityInstanceId));
+        Assert.AreEqual(kept, state.AppliedMessageDeliveries.Count);
     }
 
     [TestMethod]

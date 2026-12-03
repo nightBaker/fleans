@@ -194,8 +194,22 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             // so a non-interrupting boundary fires once (#1155).
             consumed = await _grainFactory.CallWithRetry<IWorkflowInstanceGrain, bool>(
                 subscription.WorkflowInstanceId, operationId,
-                instance => instance.HandleMessageDelivery(
-                    operationId, subscription.ActivityId, subscription.HostActivityInstanceId, variables));
+                async instance =>
+                {
+                    try
+                    {
+                        return await instance.HandleMessageDelivery(
+                            operationId, subscription.ActivityId, subscription.HostActivityInstanceId, variables);
+                    }
+                    catch
+                    {
+                        // The failed attempt may have applied the message, and the record of it may
+                        // be pruned before the retry (a catch's host finished): the retry's "not
+                        // consumed" then still counts as delivered, as for an earlier failed call.
+                        attemptedBefore = true;
+                        throw;
+                    }
+                });
         }
         catch (Exception)
         {
