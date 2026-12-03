@@ -34,6 +34,19 @@ public class MessageDeduplicationState
     public bool IsRecorded(DateTimeOffset now)
         => Status != MessageDeduplicationStatus.None && now - ReceivedAt < Window;
 
+    /// <summary>
+    /// When the window of a send at <paramref name="now"/> began: the time of a delivery attempt
+    /// of this key that failed within the window (<see cref="RecordFailedDelivery"/>), else now. It
+    /// names the delivery, so a repeat of a failed send is recognised by the instance (#1155).
+    /// </summary>
+    public DateTimeOffset DeliveryWindowStart(DateTimeOffset now)
+        => Status == MessageDeduplicationStatus.None && ReceivedAt != default && now - ReceivedAt < Window
+            ? ReceivedAt
+            : now;
+
+    /// <summary>A delivery attempted at <paramref name="at"/> failed: no outcome, but its time is kept.</summary>
+    public void RecordFailedDelivery(DateTimeOffset at) => Reset(at);
+
     /// <summary>The message was delivered to the running instance subscribed to its correlation key.</summary>
     public void RecordCorrelated(DateTimeOffset at)
     {

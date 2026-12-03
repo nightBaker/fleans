@@ -1,3 +1,4 @@
+using Fleans.Application.Effects;
 using Fleans.Application.Placement;
 using Fleans.Domain;
 using Fleans.Domain.States;
@@ -134,9 +135,10 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         }
     }
 
-    public async ValueTask<bool> DeliverMessage(ExpandoObject variables)
+    public async ValueTask<bool> DeliverMessage(ExpandoObject variables, string? operationId = null)
     {
         var grainKey = this.GetPrimaryKeyString();
+        operationId ??= $"message:{Guid.NewGuid()}";
         MessageSubscription subscription;
         bool attemptedBefore;
 
@@ -184,13 +186,32 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             _mutex.Release();
         }
 
-        var workflowInstance = _grainFactory.GetGrain<IWorkflowInstanceGrain>(subscription.WorkflowInstanceId);
-
         bool consumed;
         try
         {
-            consumed = await workflowInstance.HandleMessageDelivery(
-                subscription.ActivityId, subscription.HostActivityInstanceId, variables);
+            // A transient failure is retried with the same operation id: if the failed attempt
+            // applied the message, the instance acknowledges the retry instead of applying it again,
+            // so a non-interrupting boundary fires once (#1155). Three attempts keep the grain in
+            // Delivering, where a concurrent send to the key is refused, for well under a second.
+            consumed = await _grainFactory.CallWithRetry<IWorkflowInstanceGrain, bool>(
+                subscription.WorkflowInstanceId, operationId,
+                async instance =>
+                {
+                    try
+                    {
+                        return await instance.HandleMessageDelivery(
+                            operationId, subscription.ActivityId, subscription.HostActivityInstanceId, variables);
+                    }
+                    catch
+                    {
+                        // The failed attempt may have applied the message, and the record of it may
+                        // be pruned before the retry (a catch's host finished): the retry's "not
+                        // consumed" then still counts as delivered, as for an earlier failed call.
+                        attemptedBefore = true;
+                        throw;
+                    }
+                },
+                maxAttempts: 3);
         }
         catch (Exception)
         {

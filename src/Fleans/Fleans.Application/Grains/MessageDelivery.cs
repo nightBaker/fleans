@@ -9,10 +9,12 @@ internal static class MessageDelivery
     /// Delivers <paramref name="variables"/> to the running instance subscribed to
     /// <paramref name="messageName"/> + <paramref name="correlationKey"/>. <c>false</c> when there is
     /// no key or no subscriber; a key over the length limit can have no subscriber, so it is
-    /// <c>false</c> too and the send goes on to the message start events.
+    /// <c>false</c> too and the send goes on to the message start events. <paramref name="operationId"/>
+    /// names the send for <see cref="IMessageCorrelationGrain.DeliverMessage"/> (#1155).
     /// </summary>
     public static async Task<bool> TryCorrelate(
-        IGrainFactory grainFactory, string messageName, string? correlationKey, ExpandoObject variables)
+        IGrainFactory grainFactory, string messageName, string? correlationKey, ExpandoObject variables,
+        string? operationId = null)
     {
         var grainKey = string.IsNullOrWhiteSpace(correlationKey)
             ? null
@@ -20,7 +22,7 @@ internal static class MessageDelivery
         if (grainKey is null)
             return false;
 
-        return await grainFactory.GetGrain<IMessageCorrelationGrain>(grainKey).DeliverMessage(variables);
+        return await grainFactory.GetGrain<IMessageCorrelationGrain>(grainKey).DeliverMessage(variables, operationId);
     }
 }
 

@@ -684,6 +684,84 @@ public class WorkflowExecutionBoundaryTests
     // =========================================================================
 
     [TestMethod]
+    public void NonInterruptingBoundaryMessage_DeliveryWithOperationId_IsRecorded_RepeatIsRecognised_AndRearmed()
+    {
+        // Arrange
+        var (execution, state, taskEntry) = CreateNonInterruptingMessageBoundary();
+
+        // Act
+        execution.HandleMessageDelivery("op-1", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        var rearm = execution.RearmMessageSubscription("bm1", taskEntry.ActivityInstanceId);
+
+        // Assert — recorded in the same batch, recognised by its id only (#1155)
+        var applied = execution.GetUncommittedEvents().OfType<MessageDeliveryApplied>().Single();
+        Assert.AreEqual(taskEntry.ActivityInstanceId, applied.HostActivityInstanceId);
+        Assert.AreEqual("op-1", applied.OperationId);
+        Assert.IsTrue(execution.IsMessageDeliveryApplied("op-1", "bm1", taskEntry.ActivityInstanceId));
+        Assert.IsFalse(execution.IsMessageDeliveryApplied("op-2", "bm1", taskEntry.ActivityInstanceId), "a distinct message is not a repeat");
+        var subscribe = rearm.OfType<SubscribeMessageEffect>().Single();
+        Assert.AreEqual("OrderMsg", subscribe.MessageName);
+        Assert.AreEqual("order-1", subscribe.CorrelationKey);
+    }
+
+    [TestMethod]
+    public void NonInterruptingBoundaryMessage_KeepsTheLastDeliveriesOfTheListener_AndDropsTheOldest()
+    {
+        // Arrange
+        var (execution, state, taskEntry) = CreateNonInterruptingMessageBoundary();
+        var kept = WorkflowInstanceState.MessageDeliveriesKeptPerListener;
+        for (var i = 1; i <= kept; i++)
+            execution.HandleMessageDelivery($"op-{i}", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        var firstKeptWhileFull = execution.IsMessageDeliveryApplied("op-1", "bm1", taskEntry.ActivityInstanceId);
+
+        // Act
+        execution.HandleMessageDelivery($"op-{kept + 1}", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+
+        // Assert — a repeat behind a few later messages is still recognised; the record stays bounded
+        Assert.IsTrue(firstKeptWhileFull);
+        Assert.IsFalse(execution.IsMessageDeliveryApplied("op-1", "bm1", taskEntry.ActivityInstanceId));
+        Assert.IsTrue(execution.IsMessageDeliveryApplied("op-2", "bm1", taskEntry.ActivityInstanceId));
+        Assert.AreEqual(kept, state.AppliedMessageDeliveries.Count);
+    }
+
+    [TestMethod]
+    public void MessageDelivery_ToAFinishedHost_RecordsNothing_AndFinishedHostRecordsArePruned()
+    {
+        // Arrange
+        var (execution, state, taskEntry) = CreateNonInterruptingMessageBoundary();
+        execution.HandleMessageDelivery("op-1", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        execution.CompleteActivity("task1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        execution.ClearUncommittedEvents();
+
+        // Act
+        execution.HandleMessageDelivery("op-2", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+        var rearm = execution.RearmMessageSubscription("bm1", taskEntry.ActivityInstanceId);
+        var pruned = state.RemoveMessageDeliveriesOfFinishedHosts();
+
+        // Assert — a stale delivery applies and records nothing; the host's record goes at pruning
+        Assert.AreEqual(0, execution.GetUncommittedEvents().Count);
+        Assert.AreEqual(0, rearm.Count);
+        Assert.AreEqual(1, pruned);
+        Assert.AreEqual(0, state.AppliedMessageDeliveries.Count);
+    }
+
+    private static (WorkflowExecution execution, WorkflowInstanceState state, ActivityInstanceEntry taskEntry)
+        CreateNonInterruptingMessageBoundary()
+    {
+        var boundaryMsg = new MessageBoundaryEvent("bm1", "task1", "msgDef1", IsInterrupting: false);
+        var handler = new ScriptTask("handler1", "return 'h';");
+        var msgDef = new MessageDefinition("msgDef1", "OrderMsg", "= orderId");
+        var (execution, state, taskEntry) = CreateWithExecutingTask(
+            [boundaryMsg, handler],
+            [new("seq-bm", boundaryMsg, handler)],
+            messages: [msgDef]);
+        var vars = new ExpandoObject();
+        ((IDictionary<string, object?>)vars)["orderId"] = "order-1";
+        state.MergeState(state.VariableStates.First().Id, vars);
+        return (execution, state, taskEntry);
+    }
+
+    [TestMethod]
     public void NonInterruptingBoundaryMessage_ShouldLeaveAttachedRunningAndCloneVars()
     {
         var boundaryMsg = new MessageBoundaryEvent("bm1", "task1", "msgDef1", IsInterrupting: false);

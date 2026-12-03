@@ -360,6 +360,7 @@ public abstract class WorkflowTestBase
                 .AddCustomStorageBasedLogConsistencyProviderAsDefault()
                 .AddGrainExtension<IWorkflowInstanceInspector, WorkflowInstanceInspector>()
                 .AddIncomingGrainCallFilter<SignalDeliveryFaults>()
+                .AddIncomingGrainCallFilter<MessageDeliveryFaults>()
                 .UseInMemoryReminderService()
                 .ConfigureServices(services =>
                 {

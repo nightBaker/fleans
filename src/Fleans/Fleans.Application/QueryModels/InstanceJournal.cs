@@ -245,6 +245,7 @@ public sealed class InstanceJournal
         PendingEventEnqueued e => ($"External event queued: {e.Payload.GetType().Name.Replace("Pending", "").Replace("Payload", "")}", "info"),
         PendingEventDrained => ("External event taken from the queue", "info"),
         PendingEventApplied => ("External event applied", "info"),
+        MessageDeliveryApplied e => ($"{e.ActivityId} message delivery {e.OperationId} recorded", "info"),
         _ => (evt.GetType().Name, "info")
     };
 
