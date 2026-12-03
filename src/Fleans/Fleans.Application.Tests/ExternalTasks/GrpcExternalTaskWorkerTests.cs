@@ -718,6 +718,86 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
         Assert.AreEqual(StatusCode.InvalidArgument, refused.StatusCode);
     }
 
+    // --- Worker access: task-type grants and caller-bound task tokens (#1168) ---
+
+    [TestMethod]
+    public async Task Worker_granted_its_task_type_runs_it_and_the_catalog_names_its_identity()
+    {
+        // Arrange
+        await _workers.StartAsync("worker-a", s => s.AddExternalTaskHandler<EchoHandler>("grpc-granted"),
+            accessToken: "alice;grpc-gr*");
+        await WaitForCatalogWorkers("grpc-granted", "worker-a [alice]");
+        var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+
+        // Act
+        await instance.StartWorkflow(SingleCustomTaskWorkflow("grpc-granted", "grpc-granted"));
+
+        // Assert
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted);
+        Assert.IsFalse(snapshot.IsFailed);
+        Assert.AreEqual("worker-a", Variable(snapshot, "echoedBy"));
+    }
+
+    [TestMethod]
+    [DataRow("grpc-denied", "alice;other-type", DisplayName = "a type outside the grants")]
+    [DataRow("rest:*", "alice;rest:get", DisplayName = "a wildcard wider than the grant")]
+    [DataRow("grpc-denied", "alice;", DisplayName = "a worker without grants")]
+    public async Task Subscription_to_an_ungranted_task_type_is_denied(string taskType, string token)
+    {
+        // Arrange
+        using var channel = GrpcChannel.ForAddress("http://engine", new GrpcChannelOptions { HttpHandler = await _workers.GetEngineHandlerAsync() });
+        var client = new Protocol.ExternalTaskWorker.ExternalTaskWorkerClient(channel);
+        var request = new Protocol.SubscribeRequest
+        {
+            WorkerName = "worker-a",
+            TaskTypes = { new Protocol.TaskTypeRegistration { TaskType = taskType } },
+        };
+
+        // Act
+        using var call = client.Subscribe(request, TestWorkerAccess.As(token));
+        var refused = await Assert.ThrowsExactlyAsync<RpcException>(() => call.ResponseStream.MoveNext(CancellationToken.None));
+
+        // Assert
+        Assert.AreEqual(StatusCode.PermissionDenied, refused.StatusCode);
+        Assert.IsNull(await Cluster.GrainFactory.GetGrain<ICustomTaskCatalogGrain>(0).Get(taskType));
+    }
+
+    [TestMethod]
+    public async Task Report_from_another_identity_is_rejected_and_the_owner_still_completes_the_task()
+    {
+        // Arrange — alice holds the task; bob is a valid worker of the same type.
+        using var channel = GrpcChannel.ForAddress("http://engine", new GrpcChannelOptions { HttpHandler = await _workers.GetEngineHandlerAsync() });
+        var client = new Protocol.ExternalTaskWorker.ExternalTaskWorkerClient(channel);
+        using var stream = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var call = client.Subscribe(new Protocol.SubscribeRequest
+        {
+            WorkerName = "raw",
+            TaskTypes = { new Protocol.TaskTypeRegistration { TaskType = "grpc-owned" } },
+        }, TestWorkerAccess.As("alice;grpc-owned"), cancellationToken: stream.Token);
+        await WaitForCatalogWorkers("grpc-owned", "raw [alice]");
+        var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        await instance.StartWorkflow(SingleCustomTaskWorkflow("grpc-owned", "grpc-owned"));
+        string? token = null;
+        while (token is null && await call.ResponseStream.MoveNext(stream.Token))
+            token = call.ResponseStream.Current.Task?.TaskToken;
+        Assert.IsNotNull(token);
+
+        // Act
+        var completeAsBob = await Assert.ThrowsExactlyAsync<RpcException>(async () => await client.CompleteTaskAsync(
+            new Protocol.CompleteTaskRequest { TaskToken = token, ResultJson = """{"by":"bob"}""" }, TestWorkerAccess.As("bob;grpc-owned")));
+        var failAsBob = await Assert.ThrowsExactlyAsync<RpcException>(async () => await client.FailTaskAsync(
+            new Protocol.FailTaskRequest { TaskToken = token, Code = "500", Message = "bob" }, TestWorkerAccess.As("bob;grpc-owned")));
+        await client.CompleteTaskAsync(
+            new Protocol.CompleteTaskRequest { TaskToken = token, ResultJson = """{"by":"alice"}""" }, TestWorkerAccess.As("alice;grpc-owned"));
+
+        // Assert — bob changed nothing; alice's result completed the activity.
+        Assert.AreEqual(StatusCode.PermissionDenied, completeAsBob.StatusCode);
+        Assert.AreEqual(StatusCode.PermissionDenied, failAsBob.StatusCode);
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted);
+        Assert.IsFalse(snapshot.IsFailed);
+        Assert.AreEqual("alice", Variable(snapshot, "by"));
+    }
+
     // --- Plugin versions and the input contract (#1051) ---
 
     private static ExternalTaskParameterSchema Requires(string name, ExternalTaskParameterType type = ExternalTaskParameterType.String) =>

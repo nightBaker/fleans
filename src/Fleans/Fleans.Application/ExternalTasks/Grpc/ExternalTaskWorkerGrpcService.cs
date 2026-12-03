@@ -20,6 +20,11 @@ namespace Fleans.Application.ExternalTasks.Grpc;
 /// reported are abandoned, so their dispatchers let the stream redeliver them.
 /// <c>CompleteTask</c> / <c>FailTask</c> / <c>DeferTask</c> hand the outcome to the
 /// <see cref="IExternalTaskDispatcherGrain"/> named by the task token.
+/// <para>
+/// Access (#1168): the endpoint's role policy lets a caller in; <see cref="IExternalTaskWorkerAccess"/>
+/// then names it and limits the task types it may subscribe to, and a task dispatched to an
+/// identity can only be reported by that identity.
+/// </para>
 /// </summary>
 public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.ExternalTaskWorkerBase
 {
@@ -28,6 +33,7 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
 
     private readonly IGrainFactory _grainFactory;
     private readonly ExternalTaskWorkerConnections _connections;
+    private readonly IExternalTaskWorkerAccess _access;
     private readonly ExternalTaskOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ExternalTaskWorkerGrpcService> _logger;
@@ -35,12 +41,14 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
     public ExternalTaskWorkerGrpcService(
         IGrainFactory grainFactory,
         ExternalTaskWorkerConnections connections,
+        IExternalTaskWorkerAccess access,
         IOptions<ExternalTaskOptions> options,
         TimeProvider timeProvider,
         ILogger<ExternalTaskWorkerGrpcService> logger)
     {
         _grainFactory = grainFactory;
         _connections = connections;
+        _access = access;
         _options = options.Value;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -49,8 +57,19 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
     public override async Task Subscribe(
         SubscribeRequest request, IServerStreamWriter<WorkerCommand> responseStream, ServerCallContext context)
     {
-        var subscriptions = ToSubscriptions(request);
-        var connection = new WorkerConnection(request.WorkerName, _timeProvider);
+        var caller = _access.Resolve(context);
+        // The catalog and the logs show who authenticated, not only the name the worker chose.
+        var workerName = caller.Identity is null ? request.WorkerName : $"{request.WorkerName} [{caller.Identity}]";
+        var subscriptions = ToSubscriptions(request, workerName);
+        var denied = subscriptions.Select(s => s.Registration.TaskType).Where(t => !caller.MayHandle(t)).ToList();
+        if (denied.Count > 0)
+        {
+            var list = string.Join(", ", denied);
+            LogSubscribeDenied(workerName, list);
+            throw new RpcException(new Status(StatusCode.PermissionDenied,
+                $"The caller may not run task types: {list}. Grant them in the token's task-type claim."));
+        }
+        var connection = new WorkerConnection(workerName, caller.Identity, _timeProvider);
         // Orleans holds observers weakly: `connection` stays referenced until the stream closes.
         var worker = _grainFactory.CreateObjectReference<IExternalTaskWorker>(connection);
         _connections.Add(connection);
@@ -99,12 +118,10 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
         var (activityInstanceId, dispatchId) = ParseToken(request.TaskToken);
         var result = ParseJsonObject(request.ResultJson, "result_json");
 
-        _connections.Release(request.TaskToken);
-        var accepted = await _grainFactory.GetGrain<IExternalTaskDispatcherGrain>(activityInstanceId.ToString("D"))
-            .Complete(dispatchId, result);
-        if (!accepted)
-            throw NotWaiting(request.TaskToken);
-        return new CompleteTaskResponse();
+        var caller = _access.Resolve(context).Identity;
+        var report = await _grainFactory.GetGrain<IExternalTaskDispatcherGrain>(activityInstanceId.ToString("D"))
+            .Complete(dispatchId, result, caller);
+        return Reported(report, request.TaskToken) ? new CompleteTaskResponse() : throw NotWaiting(request.TaskToken);
     }
 
     public override async Task<FailTaskResponse> FailTask(FailTaskRequest request, ServerCallContext context)
@@ -112,24 +129,33 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
         var (activityInstanceId, dispatchId) = ParseToken(request.TaskToken);
         var code = string.IsNullOrEmpty(request.Code) ? "500" : request.Code;
 
-        _connections.Release(request.TaskToken);
-        var accepted = await _grainFactory.GetGrain<IExternalTaskDispatcherGrain>(activityInstanceId.ToString("D"))
-            .Fail(dispatchId, code, request.Message);
-        if (!accepted)
-            throw NotWaiting(request.TaskToken);
-        return new FailTaskResponse();
+        var caller = _access.Resolve(context).Identity;
+        var report = await _grainFactory.GetGrain<IExternalTaskDispatcherGrain>(activityInstanceId.ToString("D"))
+            .Fail(dispatchId, code, request.Message, caller);
+        return Reported(report, request.TaskToken) ? new FailTaskResponse() : throw NotWaiting(request.TaskToken);
     }
 
     public override async Task<DeferTaskResponse> DeferTask(DeferTaskRequest request, ServerCallContext context)
     {
         var (activityInstanceId, dispatchId) = ParseToken(request.TaskToken);
 
-        _connections.Release(request.TaskToken);
-        var accepted = await _grainFactory.GetGrain<IExternalTaskDispatcherGrain>(activityInstanceId.ToString("D"))
-            .Defer(dispatchId);
-        if (!accepted)
-            throw NotWaiting(request.TaskToken);
-        return new DeferTaskResponse();
+        var caller = _access.Resolve(context).Identity;
+        var report = await _grainFactory.GetGrain<IExternalTaskDispatcherGrain>(activityInstanceId.ToString("D"))
+            .Defer(dispatchId, caller);
+        return Reported(report, request.TaskToken) ? new DeferTaskResponse() : throw NotWaiting(request.TaskToken);
+    }
+
+    /// <summary>
+    /// Releases the task on this process unless the report came from the wrong identity — the
+    /// real worker still holds it then. Throws <c>PermissionDenied</c> for the wrong identity.
+    /// </summary>
+    private bool Reported(ExternalTaskReportResult report, string taskToken)
+    {
+        if (report == ExternalTaskReportResult.WrongCaller)
+            throw new RpcException(new Status(StatusCode.PermissionDenied,
+                "The task was dispatched to another worker identity; only it can report the outcome."));
+        _connections.Release(taskToken);
+        return report == ExternalTaskReportResult.Accepted;
     }
 
     private async Task RenewAsync(
@@ -143,7 +169,8 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
             var joined = await _grainFactory.GetGrain<IExternalTaskWorkerPoolGrain>(ExternalTaskWorkerPoolGrain.KeyFor(registration.TaskType))
                 .Join(connection.ConnectionId, worker, variables,
                     wildcard ? null : registration.Version,
-                    wildcard ? null : registration.ParameterSchema);
+                    wildcard ? null : registration.ParameterSchema,
+                    connection.Owner);
             if (!joined)
             {
                 throw new WorkerRefusedException(
@@ -229,7 +256,7 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
     /// <summary>One task type of a worker: what the catalog lists, and the variables the worker declared for it.</summary>
     private sealed record Subscription(CustomTaskRegistration Registration, VariableSelection Variables);
 
-    private static List<Subscription> ToSubscriptions(SubscribeRequest request)
+    private static List<Subscription> ToSubscriptions(SubscribeRequest request, string workerName)
     {
         if (string.IsNullOrWhiteSpace(request.WorkerName) || request.WorkerName.Length > MaxWorkerNameLength)
             throw InvalidArgument($"worker_name must be 1–{MaxWorkerNameLength} characters.");
@@ -282,7 +309,7 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
                     taskType.TaskType,
                     taskType.HasDisplayName ? taskType.DisplayName : null,
                     taskType.ParameterSchema is null ? null : ToSchema(taskType.TaskType, taskType.ParameterSchema),
-                    request.WorkerName,
+                    workerName,
                     category,
                     visibility,
                     taskType.AllowedProcessKeys.ToList(),
@@ -381,4 +408,8 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
     [LoggerMessage(EventId = 14545, Level = LogLevel.Warning,
         Message = "Abandoning a task of disconnected external-task worker '{WorkerName}' failed; the execution timeout redelivers it")]
     private partial void LogAbandonFailed(Exception ex, string workerName);
+
+    [LoggerMessage(EventId = 14546, Level = LogLevel.Warning,
+        Message = "External-task worker '{WorkerName}' refused: it may not run task types {TaskTypes}")]
+    private partial void LogSubscribeDenied(string workerName, string taskTypes);
 }

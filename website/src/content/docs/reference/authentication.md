@@ -43,7 +43,8 @@ Authentication__RequireHttpsMetadata=false
 | `Audience` | No | `fleans-api` (MCP server: `fleans-mcp`) | Expected `aud` claim in the JWT. |
 | `RequireHttpsMetadata` | No | `true` | Set to `false` only for local dev with an HTTP-only IdP (e.g., Keycloak dev mode). |
 | `UserIdClaim` | No | `preferred_username` | JWT claim holding the acting user id for user-task claim/complete. Its values must match what your BPMN `camunda:assignee` / `camunda:candidateUsers` contain. `sub` is also accepted. |
-| `RoleClaim` | No | `roles` | JWT claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`; one claim entry per role). Read by the API and the Admin UI. See [Authorization (roles)](/fleans/reference/authorization/). |
+| `RoleClaim` | No | `roles` | JWT claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker`; one claim entry per role). Read by the API and the Admin UI. See [Authorization (roles)](/fleans/reference/authorization/). |
+| `TaskTypesClaim` | No | `fleans_task_types` | JWT claim listing the task types a `worker`-only caller may run over gRPC. See [External-task workers](/fleans/reference/authorization/#external-task-workers). |
 | `GroupsClaim` | No | `groups` | JWT claim holding the caller's groups for `candidateGroups` checks and [deploy reviewer groups](/fleans/guides/deployments/#who-may-approve) (one claim entry per group). Also read by the Admin UI from the sign-in (ID token or UserInfo). Set it to `roles` to use roles instead. |
 
 ## Behavior when enabled

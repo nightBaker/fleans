@@ -45,6 +45,13 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
     private readonly ExternalTaskOptions _options;
     private readonly Dictionary<Guid, TaskCompletionSource<Outcome>> _pending = [];
 
+    /// <summary>
+    /// The authenticated identity each pending dispatch went to (#1168); only it may report the
+    /// outcome. Set before the worker is handed the task, since its report can arrive before
+    /// <see cref="IExternalTaskWorker.Assign"/> returns. Absent or <c>null</c>: anyone may report.
+    /// </summary>
+    private readonly Dictionary<Guid, string?> _owners = [];
+
     // Cancel-only — no Timer, no unmanaged handles to dispose.
     private CancellationTokenSource? _lifetime;
 
@@ -95,14 +102,27 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
         DeactivateOnIdle();
     }
 
-    public Task<bool> Complete(Guid dispatchId, ExpandoObject result) =>
-        Task.FromResult(_pending.TryGetValue(dispatchId, out var pending) && pending.TrySetResult(new Outcome(result, null, null)));
+    public Task<ExternalTaskReportResult> Complete(Guid dispatchId, ExpandoObject result, string? caller) =>
+        Task.FromResult(Report(dispatchId, caller, new Outcome(result, null, null)));
 
-    public Task<bool> Fail(Guid dispatchId, string code, string message) =>
-        Task.FromResult(_pending.TryGetValue(dispatchId, out var pending) && pending.TrySetResult(new Outcome(null, code, message)));
+    public Task<ExternalTaskReportResult> Fail(Guid dispatchId, string code, string message, string? caller) =>
+        Task.FromResult(Report(dispatchId, caller, new Outcome(null, code, message)));
 
-    public Task<bool> Defer(Guid dispatchId) =>
-        Task.FromResult(_pending.TryGetValue(dispatchId, out var pending) && pending.TrySetResult(Outcome.Deferred));
+    public Task<ExternalTaskReportResult> Defer(Guid dispatchId, string? caller) =>
+        Task.FromResult(Report(dispatchId, caller, Outcome.Deferred));
+
+    private ExternalTaskReportResult Report(Guid dispatchId, string? caller, Outcome outcome)
+    {
+        if (!_pending.TryGetValue(dispatchId, out var pending))
+            return ExternalTaskReportResult.NotWaiting;
+        if (_owners.TryGetValue(dispatchId, out var owner) && owner is not null
+            && !string.Equals(owner, caller, StringComparison.Ordinal))
+        {
+            LogWrongCaller(dispatchId, owner, caller);
+            return ExternalTaskReportResult.WrongCaller;
+        }
+        return pending.TrySetResult(outcome) ? ExternalTaskReportResult.Accepted : ExternalTaskReportResult.NotWaiting;
+    }
 
     public Task Abandon(Guid dispatchId)
     {
@@ -330,8 +350,9 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
         try
         {
             IExternalTaskWorker? assignedTo = null;
-            foreach (var (worker, selection, _, _) in workers)
+            foreach (var (worker, selection, _, _, owner) in workers)
             {
+                _owners[dispatchId] = owner;
                 var variablesJson = ExternalTaskJson.Serialize(selection.Apply(variables));
                 try
                 {
@@ -383,6 +404,7 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
         finally
         {
             _pending.Remove(dispatchId);
+            _owners.Remove(dispatchId);
         }
     }
 
@@ -642,6 +664,10 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
     [LoggerMessage(EventId = 14518, Level = LogLevel.Warning,
         Message = "Renewing, releasing or holding the claim on the external task for activity {ActivityId} failed; the lease runs out on its own")]
     private partial void LogClaimCallFailed(Exception ex, string activityId);
+
+    [LoggerMessage(EventId = 14520, Level = LogLevel.Warning,
+        Message = "Report for external task dispatch {DispatchId} rejected: it was dispatched to '{Owner}', but '{Caller}' reported it")]
+    private partial void LogWrongCaller(Guid dispatchId, string owner, string? caller);
 }
 
 /// <summary>

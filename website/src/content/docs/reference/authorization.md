@@ -6,16 +6,17 @@ sidebar:
 ---
 
 When [authentication](/fleans/reference/authentication/) is on, every caller also needs a **role**.
-Fleans has three roles in a hierarchy, where each includes the ones below it, and two roles that
+Fleans has three roles in a hierarchy, where each includes the ones below it, and three roles that
 each grant one thing:
 
 | Role | What it is for | Includes |
 |------|----------------|----------|
-| `admin` | Everything: disable and enable definitions; migrate and purge instances; approve, reject and retry deploy requests; edit custom-task settings; promote to other environments | `operator`, `user`, `deployer`, `debugger` |
-| `operator` | Start and inspect instances; send messages and signals; complete or fail activities; run external-task workers | `user` |
+| `admin` | Everything: disable and enable definitions; migrate and purge instances; approve, reject and retry deploy requests; edit custom-task settings; promote to other environments | `operator`, `user`, `deployer`, `debugger`, `worker` |
+| `operator` | Start and inspect instances; send messages and signals; complete or fail activities; run external-task workers of any task type | `user`, `worker` |
 | `user` | The tasklist: list, claim, complete, fail and cancel user tasks | — |
 | `deployer` | Deploy definitions, directly or by submitting a deploy request, and use the editor | — |
 | `debugger` | Use the instance page's **Debug** mode (step through the journal) | — |
+| `worker` | Run [external-task workers](/fleans/guides/external-workers/) for the task types granted in the token, and nothing else | — |
 
 `deployer` and `debugger` add to whatever else the caller has. A token with `operator` and `deployer`
 can do both. `deployer` alone is enough for a CI pipeline that only deploys. `debugger` alone opens no
@@ -46,18 +47,18 @@ Environment variable: `Authentication__RoleClaim=roles`.
 ### Identity providers
 
 - **Keycloak** puts realm roles under `realm_access.roles`, which Fleans does not read. Create realm
-  roles `admin`, `operator`, `user`, `deployer` and `debugger`, then add a **User Realm Role** mapper to the `fleans-api` and
+  roles `admin`, `operator`, `user`, `deployer`, `debugger` and `worker`, then add a **User Realm Role** mapper to the `fleans-api` and
   `fleans-web` clients with *Token Claim Name* `roles`, *Multivalued* on, and *Add to ID token*,
   *access token* and *userinfo* on.
 - **Microsoft Entra ID** sends app roles in the `roles` claim. Define app roles with the values
-  `admin`, `operator`, `user`, `deployer` and `debugger` on the app registration and assign them to users, groups or service
+  `admin`, `operator`, `user`, `deployer`, `debugger` and `worker` on the app registration and assign them to users, groups or service
   principals.
 - **Auth0** needs an Action that copies the user's roles into a claim. If the claim name is
   namespaced (for example `https://fleans/roles`), set `Authentication:RoleClaim` to it.
 
 Service accounts need a role too. A CI pipeline that deploys needs `deployer`. An
 [external-task worker](/fleans/guides/external-workers/) (`Fleans__ExternalTaskWorker__AccessToken`)
-needs `operator`. Another environment's Admin UI that [promotes](/fleans/guides/deployments/#environments-and-promotion)
+needs `worker` and a [task-type grant](#external-task-workers) (or `operator`, which may run every task type). Another environment's Admin UI that [promotes](/fleans/guides/deployments/#environments-and-promotion)
 versions here calls `POST /Deployments/requests` and reads `/Definitions/latest` and `/Deployments/requests`,
 so its client-credentials identity needs `deployer` and `operator`.
 
@@ -78,7 +79,7 @@ so its client-credentials identity needs `deployer` and `operator`.
 | `GET /Definitions`, `/Definitions/latest`, `/Definitions/{key}/instances`, `/Definitions/{key}/{version}/instances`, `/Definitions/{key}/versions/{from}/migration-preview` | | ✓ | | ✓ |
 | `GET /custom-tasks`, `GET /custom-tasks/{taskType}` | | ✓ | | ✓ |
 | `GET /Deployments/requests`, `/Deployments/requests/{id}`, `/Deployments/requests/{id}/bpmn` | | ✓ | | ✓ |
-| External-task worker gRPC service (`Subscribe`, `CompleteTask`, `FailTask`, …) | | ✓ | | ✓ |
+| External-task worker gRPC service (`Subscribe`, `CompleteTask`, `FailTask`, …) — also `worker` | | ✓ | | ✓ |
 | `POST /Definitions/deploy` | | | ✓ | ✓ |
 | `POST /Definitions/disable`, `/enable` | | | | ✓ |
 | `POST /Instances/purge`, `/Instances/{id}/migrate`, `/Instances/migrate` | | | | ✓ |
@@ -88,6 +89,44 @@ so its client-credentials identity needs `deployer` and `operator`.
 
 Submitting a deployment request needs `deployer` (or `admin`) because, when
 `Fleans__Deployments__RequiredApprovals` is `0`, the request deploys at once.
+
+`worker` grants only the external-task worker gRPC service: every REST endpoint returns `403` to a
+token whose only role is `worker`, and the Admin UI shows *Access denied*.
+
+## External-task workers
+
+A gRPC worker receives its tasks' inputs and variables, and its result is written into the workflow,
+so give each worker host its own client-credentials identity with the `worker` role and only the
+task types it runs ([#1168](https://github.com/nightBaker/fleans/issues/1168)):
+
+- **Task-type grants.** A token with only `worker` may subscribe to the task types listed in the
+  `fleans_task_types` claim (rename it with `Authentication:TaskTypesClaim`). Send one claim value per
+  grant (a JSON array) or space-separated values in one string. A grant is a task type
+  (`charge-card`, matched case-insensitively), or a prefix ending in `*`: `payments.*` covers
+  `payments.charge`, `rest:*` covers the `rest:*` wildcard subscription and every `rest:` type, and
+  `*` covers everything. A `Subscribe` with any type outside the grants fails with
+  `PermissionDenied` and connects nothing. `operator` and `admin` may run every task type.
+- **Tasks belong to the identity that received them.** A task reported with `CompleteTask`,
+  `FailTask` or `DeferTask` by a different identity than the one it was dispatched to fails with
+  `PermissionDenied` and changes nothing. The identity is the token's `client_id`, else `azp`,
+  `appid`, then `sub`, so all replicas of one worker host share it.
+- **The catalog shows who connected.** The worker name in the custom-task catalog and the logs
+  is the name the worker sent followed by its identity, such as `fleans-plugins [plugins-host]`.
+
+Example claims for a worker host that runs the REST caller and everything under `payments.`:
+
+```json
+{ "azp": "plugins-host", "roles": ["worker"], "fleans_task_types": ["rest:*", "payments.*"] }
+```
+
+In Keycloak, add a *Hardcoded claim* mapper (multivalued, claim name `fleans_task_types`) to the
+worker's client. In Entra ID or Auth0, add the claim with a claims-mapping policy or an Action.
+
+:::caution[Authentication off]
+Without `Authentication:Authority` the worker endpoint is open: any client that reaches the API can
+connect as a worker, read task variables and complete tasks. `Fleans.Api` logs a warning (EventId
+14547) at startup. Use that only for local development.
+:::
 
 ### Roles and the existing user checks
 
@@ -137,8 +176,10 @@ The MCP server (`Fleans.Mcp`) still only checks that a token is valid. It does n
 
 | Symptom | Likely cause |
 |---------|-------------|
-| `403` on every endpoint with a valid token | The token has no `admin`, `operator`, `user` or `deployer` value in `Authentication:RoleClaim`. Decode the token and check the claim's name and values. |
+| `403` on every endpoint with a valid token | The token has no `admin`, `operator`, `user` or `deployer` value (`worker` alone opens only the worker gRPC service) in `Authentication:RoleClaim`. Decode the token and check the claim's name and values. |
 | `403` only on deploy | The caller has no `deployer` (or `admin`) role. |
 | `403` only on disable, enable, migrate or purge | The caller is an `operator`. These need `admin`. |
+| Worker `Subscribe` fails with `PermissionDenied` | The token has only `worker`, and a task type the host registers is missing from `fleans_task_types` (or `Authentication:TaskTypesClaim`). The error names the missing types. |
+| Worker `CompleteTask` fails with `PermissionDenied` | Another identity received the task. Every replica of a worker host must use the same client id. |
 | Admin UI shows *Access denied* after sign-in | The ID token or UserInfo has no role. With Keycloak, turn on *Add to ID token* or *Add to userinfo* on the roles mapper. |
 | Roles are in the token but still `403` | The values differ in case (`Admin`), or the roles are nested, like Keycloak's `realm_access.roles`. Fleans reads only one top-level claim. |

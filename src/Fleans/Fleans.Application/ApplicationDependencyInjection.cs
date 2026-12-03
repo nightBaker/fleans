@@ -75,6 +75,8 @@ namespace Fleans.Application
                 .ValidateOnStart();
             // The gRPC worker connections this process holds (Fleans.Api's ExternalTaskWorkerGrpcService).
             services.AddSingleton<ExternalTaskWorkerConnections>();
+            // Who may run which task types (#1168); Fleans.Api replaces it when authentication is on.
+            services.TryAddSingleton<IExternalTaskWorkerAccess, AllowAnyExternalTaskWorker>();
 
             services.AddOptions<InstanceMigrationOptions>()
                 .BindConfiguration(InstanceMigrationOptions.SectionName)
