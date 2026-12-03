@@ -128,6 +128,43 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         Assert.AreEqual(2, afterNext.ActiveActivities.Count(a => a.ActivityId == "handler"));
     }
 
+    [TestMethod]
+    public async Task NextCatchOnTheSameKey_DeliveryFailsAfterApply_IsStillSubscribed_AndGetsTheNextMessage()
+    {
+        // Arrange — start → first (catch) → second (catch, same message and key) → end (#1171)
+        var orderId = $"order-{Guid.NewGuid():N}";
+        var start = new StartEvent("start");
+        var first = new MessageIntermediateCatchEvent("first", "msg1");
+        var second = new MessageIntermediateCatchEvent("second", "msg1");
+        var end = new EndEvent("end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "two-catches-one-key",
+            Activities = [start, first, second, end],
+            SequenceFlows =
+            [
+                new SequenceFlow("f1", start, first),
+                new SequenceFlow("f2", first, second),
+                new SequenceFlow("f3", second, end)
+            ],
+            Messages = [new MessageDefinition("msg1", MessageName, "orderId")]
+        };
+        var instance = await Start(workflow, orderId);
+        var instanceId = instance.GetPrimaryKey();
+
+        // Act — the first message completes "first" and subscribes "second", then the call fails
+        await DeliverWhenSubscribedThenFail(instanceId, orderId);
+        var afterFailure = await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("second"));
+        var next = await Correlation(orderId).DeliverMessage(Payload("delivered"));
+
+        // Assert — the next message reaches "second", not the finished "first"
+        Assert.IsTrue(afterFailure.CompletedActivityIds.Contains("first"));
+        Assert.IsTrue(next);
+        var done = await WaitForCondition(instanceId, s => s.IsCompleted);
+        Assert.IsTrue(done.CompletedActivityIds.Contains("second"), "the second catch got the next message");
+        CollectionAssert.Contains(done.CompletedActivityIds, "end");
+    }
+
     private async Task<(IWorkflowInstanceGrain Instance, string OrderId)> StartWithNonInterruptingBoundary()
     {
         // start → task1 (+ non-interrupting message boundary → record → recordEnd) → end

@@ -42,6 +42,9 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
 
         if (_state.State.Status == MessageSubscriptionStatus.Delivering)
         {
+            // A buffered subscribe replaces the subscription, as when a delivery call fails (#1171).
+            if (_state.State.Pending is { } pending)
+                _state.State.Subscription = pending.Subscription;
             _state.State.Status = MessageSubscriptionStatus.Subscribed;
             _state.State.Pending = null;
             await _state.WriteStateAsync();
@@ -218,10 +221,16 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
             await _mutex.WaitAsync();
             try
             {
+                // A subscribe buffered meanwhile comes from a transition the instance applied before
+                // the call failed (the next catch on this key, a re-armed listener), so it replaces
+                // the subscription the message went to, as after a delivery that succeeds (#1171).
+                var pending = _state.State.Pending;
+                if (pending is not null)
+                    _state.State.Subscription = pending.Subscription;
                 _state.State.Status = MessageSubscriptionStatus.Subscribed;
                 _state.State.Pending = null;
                 await _state.WriteStateAsync();
-                LogDeliveryFailedRestored(grainKey);
+                LogDeliveryFailedRestored(grainKey, pending is not null);
             }
             finally
             {
@@ -305,8 +314,8 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     private partial void LogPendingMaterialized(string grainKey);
 
     [LoggerMessage(EventId = 9008, Level = LogLevel.Warning,
-        Message = "Message correlation '{GrainKey}': delivery failed, restored Subscribed, pending dropped")]
-    private partial void LogDeliveryFailedRestored(string grainKey);
+        Message = "Message correlation '{GrainKey}': delivery failed, restored Subscribed (to the subscriber buffered during the delivery: {PendingKept})")]
+    private partial void LogDeliveryFailedRestored(string grainKey, bool pendingKept);
 
     [LoggerMessage(EventId = 9009, Level = LogLevel.Warning,
         Message = "Message correlation '{GrainKey}': crash recovery — reverted Delivering to Subscribed")]
