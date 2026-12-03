@@ -1203,7 +1203,7 @@ public partial class WorkflowInstance :
         SetWorkflowRequestContext();
         using var scope = BeginWorkflowScope();
 
-        var operationKey = $"message:{operationId:N}";
+        var operationKey = MessageDeliveryOpKey.Build(hostActivityInstanceId, activityId, operationId);
         if (State.TryGetAppliedOperation(operationKey, out _))
         {
             LogPendingOpDeduplicated(operationKey);

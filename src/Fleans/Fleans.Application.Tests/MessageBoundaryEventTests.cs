@@ -115,6 +115,61 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
     }
 
     [TestMethod]
+    public async Task NonInterruptingBoundaryMessage_NextSendAfterARetriedDelivery_FiresAgain()
+    {
+        // Arrange — Start → Task(+NonInterruptingBoundaryMessage) → End, BoundaryMsg → afterMsg → MsgEnd
+        var start = new StartEvent("start");
+        var task = new TaskActivity("task1");
+        var msgDef = new MessageDefinition("msg1", "orderStatus", "orderId");
+        var boundaryMsg = new MessageBoundaryEvent("bmsg1", "task1", "msg1", IsInterrupting: false);
+        var end = new EndEvent("end");
+        var afterMsg = new TaskActivity("afterMsg");
+        var msgEnd = new EndEvent("msgEnd");
+
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = "ni-msg-boundary-retry-test",
+            Activities = [start, task, boundaryMsg, end, afterMsg, msgEnd],
+            SequenceFlows =
+            [
+                new SequenceFlow("f1", start, task),
+                new SequenceFlow("f2", task, end),
+                new SequenceFlow("f3", boundaryMsg, afterMsg),
+                new SequenceFlow("f4", afterMsg, msgEnd)
+            ],
+            Messages = [msgDef]
+        };
+
+        var workflowInstance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        dynamic initVars = new ExpandoObject();
+        initVars.orderId = Guid.NewGuid().ToString("N");
+        await workflowInstance.StartWorkflow(workflow, variables: (ExpandoObject)initVars);
+        var instanceId = workflowInstance.GetPrimaryKey();
+        var hostId = (await QueryService.GetStateSnapshot(instanceId))!
+            .ActiveActivities.Single(a => a.ActivityId == "task1").ActivityInstanceId;
+
+        // A delivery applied, then retried with its op-id (the reply was lost).
+        var operationId = Guid.NewGuid();
+        Assert.IsTrue(await workflowInstance.HandleMessageDelivery(operationId, "bmsg1", hostId, new ExpandoObject()));
+        Assert.IsTrue(await workflowInstance.HandleMessageDelivery(operationId, "bmsg1", hostId, new ExpandoObject()));
+
+        // Act — the next send is another message, not a retry of the first (#1155 review).
+        var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.Build("orderStatus", (string)initVars.orderId));
+        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+
+        // Assert — one boundary path per message, and the ledger keeps one key per subscription.
+        Assert.IsTrue(delivered, "the next send must be delivered");
+        var snapshot = await QueryService.GetStateSnapshot(instanceId);
+        Assert.AreEqual(2, snapshot!.ActiveActivities.Count(a => a.ActivityId == "afterMsg"),
+            "two messages, two boundary paths: the retry added none and the next send was not swallowed");
+        Assert.IsTrue(snapshot.ActiveActivities.Any(a => a.ActivityId == "task1"), "task1 is still active");
+        var messageKeys = (await workflowInstance.GetAppliedOperationKeys())
+            .Where(k => k.StartsWith("message:", StringComparison.Ordinal)).ToList();
+        Assert.AreEqual(1, messageKeys.Count, "only the latest delivery to the subscription is kept in the ledger");
+    }
+
+    [TestMethod]
     public async Task BoundaryMessage_DirectCallAfterCompletion_ShouldBeSilentlyIgnored()
     {
         var start = new StartEvent("start");

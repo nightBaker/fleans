@@ -162,7 +162,7 @@ public class WorkflowInstanceState
 
     /// <summary>
     /// Dedup ledger for caller-retried operations: op-key → durable outcome (null for void ops).
-    /// Populated only by the three retried methods (child completed/failed/escalation) via
+    /// Populated by the retried methods (child callbacks, signal and message deliveries) via
     /// <c>PendingEventApplied</c>; consulted on retry to short-circuit double-apply. Cleared on
     /// terminal state (the existing IsCompleted stale guard protects post-completion retries). Issue #657.
     /// </summary>
@@ -210,6 +210,12 @@ public class WorkflowInstanceState
 
     public void RecordAppliedOperation(string opKey, PendingEventResult? result)
     {
+        // A message delivery replaces the earlier one to its subscription: only the latest can be retried.
+        if (MessageDeliveryOpKey.SubscriptionPrefixOf(opKey) is { } subscription)
+        {
+            foreach (var key in AppliedOperations.Keys.Where(k => k.StartsWith(subscription, StringComparison.Ordinal)).ToList())
+                AppliedOperations.Remove(key);
+        }
         AppliedOperations[opKey] = result;
     }
 
