@@ -65,50 +65,11 @@ Invalid values throw at startup. The simplest production topology is one `Combin
 
 ## Path 1 — Docker Compose
 
-The release pipeline attaches `docker-compose-v<version>.zip` to every GitHub Release. Download and unpack:
-
-```bash
-gh release download v1.0.0-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
-unzip docker-compose-v1.0.0-beta.zip -d fleans
-cd fleans
-docker compose up -d
-docker compose ps
-```
-
-The bundle holds two files: `docker-compose.yaml` and an `.env` with the image tags and generated
-passwords. The host ports are fixed in `docker-compose.yaml`:
-
-- Admin UI: <http://localhost:8080>
-- REST API: <http://localhost:8081>
-- MCP server: not published on the host
-- Health, from the host: `curl -fsS http://localhost:8081/health`
-
-[Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) walks through the `.env`
-variables, the telemetry dashboard, backups and troubleshooting.
-
-### Override managed Postgres / Redis
-
-Only image tags, ports, passwords, the cluster id and the OIDC settings come from `.env`. Every
-other setting is a literal in `docker-compose.yaml`; change it in a `docker-compose.override.yaml`
-next to it. The override example for a managed PostgreSQL, read replica and Redis is in
-[Self-host with Docker Compose → External Postgres](/fleans/guides/self-host-docker-compose/#5-external-postgres).
-
-### Scale Worker silos
-
-```bash
-docker compose up -d --scale fleans-worker=3
-```
-
-`fleans-worker` publishes no host port, so its replicas can run side by side. `fleans-core` binds
-host port `8081` and cannot be scaled this way.
-
-### Logs and teardown
-
-```bash
-docker compose logs -f fleans-core
-docker compose down               # keep volumes
-docker compose down -v            # also drop data
-```
+The release's Compose bundle (`docker-compose-v<version>.zip` on every GitHub Release) runs the whole
+stack on one host: admin UI on <http://localhost:8080>, REST API on <http://localhost:8081>.
+[Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) is the guide for it:
+download, `.env`, overrides for managed Postgres and Redis, scaling Worker silos, backups and
+troubleshooting.
 
 ## Path 2 — Kubernetes (raw manifests via `helm template`)
 
