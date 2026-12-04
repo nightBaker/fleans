@@ -23,6 +23,10 @@ public class MessageCorrelationState
     // Set before a delivery call and kept when it fails: the next delivery may find the message
     // already applied by the attempt that failed, and must still report it delivered (#847).
     [Id(5)] public bool DeliveryAttempted { get; set; }
+    // The operation id of a delivery that failed after its instance applied it and moved the
+    // subscription on to the subscriber it buffered: a repeat of it is acknowledged, not delivered
+    // to that subscriber (#1171). Cleared by the next delivery.
+    [Id(6)] public string? AppliedOperationId { get; set; }
 }
 
 [GenerateSerializer]
