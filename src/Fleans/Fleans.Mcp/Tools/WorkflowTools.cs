@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Fleans.Application;
 using Fleans.Application.QueryModels;
+using Fleans.ServiceDefaults.Authorization;
 using Fleans.Application.Bpmn;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -16,10 +17,12 @@ public static class WorkflowTools
 
     [McpServerTool, Description("Deploy a BPMN XML workflow definition to the engine. Returns the process definition ID, key, version, and activity/flow counts.")]
     public static async Task<string> DeployWorkflow(
+        McpAccess access,
         IBpmnConverter bpmnConverter,
         IWorkflowCommandService commandService,
         [Description("The complete BPMN 2.0 XML string to deploy")] string bpmnXml)
     {
+        await access.RequireAsync(FleansPolicies.RequireDeploy);
         if (string.IsNullOrWhiteSpace(bpmnXml))
             throw new McpException("BPMN XML cannot be null or empty");
 
@@ -42,12 +45,14 @@ public static class WorkflowTools
 
     [McpServerTool, Description("List deployed process definitions with optional pagination and filtering. Returns paginated results with definition IDs, keys, versions, and activity counts.")]
     public static async Task<string> ListDefinitions(
+        McpAccess access,
         IWorkflowQueryService queryService,
         [Description("Page number (1-based, default: 1)")] int page = 1,
         [Description("Items per page (1-100, default: 50)")] int pageSize = 50,
         [Description("Sieve sort expression (e.g. '-DeployedAt' for newest first)")] string? sorts = null,
         [Description("Sieve filter expression (e.g. 'IsActive==true')")] string? filters = null)
     {
+        await access.RequireAsync(FleansPolicies.RequireOperator);
         try
         {
             var request = new PageRequest(page, pageSize, sorts, filters);

@@ -13,6 +13,10 @@ defaults:
   run:
     working-directory:  src/Fleans
     
+# Tests only read the repository; the token gets nothing else.
+permissions:
+  contents: read
+
 jobs:
   build:
 

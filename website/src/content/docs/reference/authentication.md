@@ -5,11 +5,16 @@ sidebar:
   order: 2
 ---
 
-The Fleans REST API supports **opt-in JWT bearer authentication** via any OIDC-compliant identity provider (Keycloak, Auth0, Microsoft Entra ID, etc.). Authentication is **disabled by default** — when no `Authentication:Authority` is configured, the API runs fully unauthenticated, identical to previous behavior.
+The Fleans REST API supports **opt-in JWT bearer authentication** via any OIDC-compliant identity provider (Keycloak, Auth0, Microsoft Entra ID, etc.). Authentication is turned on by setting `Authentication:Authority`. Without it a host starts only in the `Development` environment, or when `Authentication:AllowAnonymous=true` says that running without authentication is intended; otherwise the API, the Admin UI and the MCP server refuse to start.
 
-## Why opt-in?
+## Running without authentication
 
-Local development and single-tenant deployments often don't need authentication. Production multi-tenant deployments do. By making it configuration-driven, the same binary serves both scenarios without recompilation.
+Local development and evaluation often don't need authentication, so it stays a configuration choice. It is an explicit one, though. With authentication off every endpoint is open to anyone who can reach it: deploying processes (which run scripts), starting instances, reading their variables.
+
+- In `Development` (`ASPNETCORE_ENVIRONMENT=Development`, as under `dotnet run` and the Aspire AppHost) a host without `Authentication:Authority` starts and runs anonymously.
+- Everywhere else, including the released images, such a host fails at startup with a message that names the missing setting. Set `Authentication__AllowAnonymous=true` to run anonymously on purpose. Each host then logs a warning at startup.
+
+The released bundles make that choice visible: the Compose bundle ships `AUTH_ALLOW_ANONYMOUS=true` in its `.env` and publishes its ports on `127.0.0.1` only; the Helm chart refuses to render until you set `auth.authority` or `auth.allowAnonymous=true`.
 
 ## Quick start
 
@@ -39,10 +44,11 @@ Authentication__RequireHttpsMetadata=false
 
 | Key | Required | Default | Description |
 |-----|----------|---------|-------------|
+| `AllowAnonymous` | No | `false` | `true` lets a host without `Authority` start outside `Development`. Ignored when `Authority` is set. See [Running without authentication](#running-without-authentication). |
 | `Authority` | Yes (to enable auth) | *(absent — auth disabled)* | OIDC issuer URL. When set, all API endpoints require a valid JWT. It must be **both** reachable from the API and MCP pods (they fetch `/.well-known/openid-configuration` from it) **and** equal to the `iss` claim of the tokens — see [Issuer and reachability](#issuer-and-reachability). |
 | `Audience` | No | `fleans-api` (MCP server: `fleans-mcp`) | Expected `aud` claim in the JWT. One key for both hosts: setting it in shared configuration (the Helm chart's `extraEnv`, a shared env file) changes the API's and the MCP server's audience together. |
 | `RequireHttpsMetadata` | No | `true` | Set to `false` only for local dev with an HTTP-only IdP (e.g., Keycloak dev mode). |
-| `UserIdClaim` | No | `preferred_username` | JWT claim holding the acting user id for user-task claim/complete. Its values must match what your BPMN `camunda:assignee` / `camunda:candidateUsers` contain. `sub` is also accepted. |
+| `UserIdClaim` | No | `preferred_username` | JWT claim holding the acting user id for user-task claim/complete. Its values must match what your BPMN `camunda:assignee` / `camunda:candidateUsers` contain. `sub` is also accepted. The Admin UI reads the same key for the name it records on deployment reviews. **Use a claim users cannot change**: some identity providers let users edit `preferred_username`, and a user who takes a colleague's name can then claim that colleague's tasks. Either make the username read-only in the identity provider or set this to `sub` (or `oid` on Entra ID). The API logs a warning at startup while the key is unset. |
 | `RoleClaim` | No | `roles` | JWT claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker`; one claim entry per role). Read by the API and the Admin UI. See [Authorization (roles)](/fleans/reference/authorization/). |
 | `TaskTypesClaim` | No | `fleans_task_types` | JWT claim listing the task types a `worker`-only caller may run over gRPC. See [External-task workers](/fleans/reference/authorization/#external-task-workers). |
 | `GroupsClaim` | No | `groups` | JWT claim holding the caller's groups for `candidateGroups` checks and [deploy reviewer groups](/fleans/guides/deployments/#who-may-approve) (one claim entry per group). Also read by the Admin UI from the sign-in (ID token or UserInfo). Set it to `roles` to use roles instead. |
@@ -64,7 +70,7 @@ IdP to issue tokens with the internal URL as its issuer (Keycloak: `KC_HOSTNAME`
 
 - **All API endpoints** (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the **gRPC external-task service** require a valid `Authorization: Bearer <token>` header. Unauthenticated requests receive `401 Unauthorized`. A worker sends its token from `Fleans__ExternalTaskWorker__AccessToken` (or `AccessTokenProvider`); it needs the `operator` role.
 - **Each endpoint needs a role.** `user` reaches the tasklist, `operator` also runs and inspects instances, `deployer` deploys, `admin` does all of that and manages the cluster. A caller without the endpoint's role receives `403 Forbidden`. The full table is in [Authorization (roles)](/fleans/reference/authorization/).
-- **The MCP server** (`Fleans.Mcp`) reads the same `Authentication` keys and enforces bearer tokens on its MCP endpoint with audience `fleans-mcp`. The Aspire AppHost and the Helm chart pass one `Authority` to the API, the MCP server and the admin UI.
+- **The MCP server** (`Fleans.Mcp`) reads the same `Authentication` keys and enforces bearer tokens on its MCP endpoint with audience `fleans-mcp`. Its tools need roles too: `deployer` (or `admin`) for `DeployWorkflow`, `operator` (or `admin`) for the others. The Aspire AppHost and the Helm chart pass one `Authority` to the API, the MCP server and the admin UI.
 - **Health endpoints** (`/health`, `/alive`) remain anonymous — they are exempt so that load balancers and orchestrators can probe without credentials. See [`Fleans.ServiceDefaults/Extensions.cs`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.ServiceDefaults/Extensions.cs) for the implementation.
 - **Swagger UI** (`/swagger`) is served only when `ASPNETCORE_ENVIRONMENT=Development`; the released images don't set it, so they have no Swagger UI.
 - **User-task identity comes from the token.** `POST /UserTasks/{id}/claim` and `/complete` act as the user in the `UserIdClaim` claim (default `preferred_username`). The body `UserId` field is optional. If you send it and it differs from the token, the request fails with `403 Forbidden`, so a caller can't act as another user. Body-supplied `UserGroups` are ignored; groups come from the `GroupsClaim` claim. A token without the user-id claim also gets `403`. This applies to releases after v0.5.0 ([#793](https://github.com/nightBaker/fleans/issues/793)). v0.5.0 and earlier trust the body `UserId` even under JWT.

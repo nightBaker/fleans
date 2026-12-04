@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using Fleans.Application;
 using Fleans.Application.QueryModels;
+using Fleans.ServiceDefaults.Authorization;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
@@ -14,9 +15,11 @@ public static class InstanceTools
 
     [McpServerTool, Description("Get the full state snapshot of a workflow instance including active/completed activities, variables, condition sequences, and timestamps.")]
     public static async Task<string> GetInstanceState(
+        McpAccess access,
         IWorkflowQueryService queryService,
         [Description("The workflow instance ID (GUID format)")] string instanceId)
     {
+        await access.RequireAsync(FleansPolicies.RequireOperator);
         if (!Guid.TryParse(instanceId, out var id))
             throw new McpException($"Invalid GUID format: {instanceId}");
 
@@ -40,6 +43,7 @@ public static class InstanceTools
 
     [McpServerTool, Description("List workflow instances for a given process definition key with optional pagination. Returns paginated results with instance IDs, status, and timestamps.")]
     public static async Task<string> ListInstances(
+        McpAccess access,
         IWorkflowQueryService queryService,
         [Description("The process definition key (human-readable identifier, e.g. 'my-process')")] string processDefinitionKey,
         [Description("Page number (1-based, default: 1)")] int page = 1,
@@ -48,6 +52,7 @@ public static class InstanceTools
         [Description("Sieve filter expression (e.g. 'IsCompleted==true')")] string? filters = null,
         [Description("Exact business id to match (e.g. 'order-123'); unlike a Sieve filter it may contain ',' and '|'")] string? businessId = null)
     {
+        await access.RequireAsync(FleansPolicies.RequireOperator);
         try
         {
             var request = new PageRequest(page, pageSize, sorts, filters);

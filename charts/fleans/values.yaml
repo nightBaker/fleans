@@ -317,6 +317,12 @@ redis:
   image:
     repository: redis
     tag: "7-alpine"
+  # The bundled Redis requires a password. Empty = the chart generates a random one into a
+  # Secret on first install and keeps it on upgrade. No commas, quotes or whitespace.
+  password: ""
+  # Set to reference an existing Secret with key `redis-password`. If set, `password` above
+  # is ignored.
+  existingSecret: ""
   service:
     port: 6379
   persistentVolume:
@@ -331,13 +337,27 @@ redis:
       memory: 256Mi
 
 # -----------------------------------------------------------------------------
+# NetworkPolicy — keeps Redis, Postgres and the Orleans silo/gateway ports reachable
+# only from this release's pods; the HTTP ports stay open. Needs a CNI that enforces
+# NetworkPolicy (it is ignored otherwise). Disable if something outside the release
+# must reach the bundled Redis or Postgres.
+# -----------------------------------------------------------------------------
+networkPolicy:
+  enabled: true
+
+# -----------------------------------------------------------------------------
 # Authentication (OIDC for the Web admin UI, JWT bearer for the REST API + MCP)
 # -----------------------------------------------------------------------------
-# Leave authority empty to disable auth everywhere. `authority` alone turns on
-# JWT enforcement on core, api and mcp (audiences `fleans-api` / `fleans-mcp`);
-# the Web admin UI additionally needs clientId + a client secret.
+# `authority` turns on JWT enforcement on core, worker, api and mcp (audiences
+# `fleans-api` / `fleans-mcp`); the Web admin UI additionally needs clientId + a
+# client secret. Without an authority the hosts refuse to start, and the chart
+# refuses to render, unless allowAnonymous is true.
 auth:
   authority: ""
+  # true = run WITHOUT authentication when authority is empty: anyone who reaches the
+  # API, the admin UI or the MCP endpoint can deploy and run workflows. For evaluation
+  # on a private network only. Ignored when authority is set.
+  allowAnonymous: false
   clientId: ""
   # Reference an existing Secret with key `client-secret` instead of inlining.
   clientSecretExistingSecret: ""

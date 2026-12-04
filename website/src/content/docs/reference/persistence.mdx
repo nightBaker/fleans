@@ -30,7 +30,7 @@ The chart defaults to `persistence.provider=Postgres` with a bundled PostgreSQL 
 
 ```bash
 gh release download v1.0.0-beta --repo nightBaker/fleans -p 'fleans-1.0.0-beta.tgz'
-helm install fleans ./fleans-1.0.0-beta.tgz
+helm install fleans ./fleans-1.0.0-beta.tgz --set auth.allowAnonymous=true   # or auth.authority=… (see Authentication)
 ```
 
 `persistence.provider=Sqlite` is accepted but not supported by the chart out of the box: you would have to add a writable volume and set `FLEANS_SQLITE_CONNECTION` through `extraEnv`, single replica only.

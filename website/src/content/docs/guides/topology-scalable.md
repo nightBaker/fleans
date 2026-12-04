@@ -90,6 +90,10 @@ plugins:
       valueFrom: { secretKeyRef: { name: fleans-camunda-db, key: connection-string } }
 persistence:
   provider: Postgres
+auth:
+  authority: https://idp.example.com/realms/fleans   # or allowAnonymous: true for a trial
+  clientId: fleans-web
+  clientSecretExistingSecret: fleans-oidc
 postgres:
   enabled: false
 clustering:

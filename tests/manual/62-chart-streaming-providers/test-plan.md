@@ -12,7 +12,7 @@ Verifies #599: the Helm chart's `_helpers.tpl` switch emits `Fleans__Streaming__
 ### 1. Redis explicit
 
 ```bash
-helm template fleans charts/fleans --set streaming.provider=Redis 2>&1 \
+helm template fleans charts/fleans --set auth.allowAnonymous=true --set streaming.provider=Redis 2>&1 \
   | grep -E "Fleans__Streaming__Provider|Fleans__Streaming__Kafka|Fleans__Streaming__AzureQueue" | head
 ```
 
@@ -23,7 +23,7 @@ helm template fleans charts/fleans --set streaming.provider=Redis 2>&1 \
 ### 2. Kafka regression check
 
 ```bash
-helm template fleans charts/fleans \
+helm template fleans charts/fleans --set auth.allowAnonymous=true \
   --set streaming.provider=Kafka \
   --set streaming.kafka.brokers=kafka.kafka.svc:9092 2>&1 \
   | grep -E "Fleans__Streaming__Provider|Fleans__Streaming__Kafka" | head
@@ -35,7 +35,7 @@ helm template fleans charts/fleans \
 ### 3. AzureQueue
 
 ```bash
-helm template fleans charts/fleans \
+helm template fleans charts/fleans --set auth.allowAnonymous=true \
   --set streaming.provider=AzureQueue \
   --set streaming.azureQueue.connectionString="DefaultEndpointsProtocol=https;AccountName=test" 2>&1 \
   | grep -E "Fleans__Streaming__Provider|Fleans__Streaming__AzureQueue" | head
@@ -47,7 +47,7 @@ helm template fleans charts/fleans \
 ### 4. Chart default (no `--set`)
 
 ```bash
-helm template fleans charts/fleans 2>&1 \
+helm template fleans charts/fleans --set auth.allowAnonymous=true 2>&1 \
   | grep -E "Fleans__Streaming__Provider" | head
 ```
 
@@ -56,7 +56,7 @@ helm template fleans charts/fleans 2>&1 \
 ### 5. Case-insensitive match
 
 ```bash
-helm template fleans charts/fleans --set streaming.provider=redis 2>&1 \
+helm template fleans charts/fleans --set auth.allowAnonymous=true --set streaming.provider=redis 2>&1 \
   | grep -E "Fleans__Streaming__Provider" | head
 ```
 
@@ -65,7 +65,7 @@ helm template fleans charts/fleans --set streaming.provider=redis 2>&1 \
 ### 6. Memory explicit (regression target for round-1 🔴 finding)
 
 ```bash
-helm template fleans charts/fleans --set streaming.provider=Memory 2>&1 \
+helm template fleans charts/fleans --set auth.allowAnonymous=true --set streaming.provider=Memory 2>&1 \
   | grep -E "Fleans__Streaming__Provider" | head
 ```
 
@@ -74,7 +74,7 @@ helm template fleans charts/fleans --set streaming.provider=Memory 2>&1 \
 ### 7. Typo path
 
 ```bash
-helm template fleans charts/fleans --set streaming.provider=Reddis 2>&1; echo "exit=$?"
+helm template fleans charts/fleans --set auth.allowAnonymous=true --set streaming.provider=Reddis 2>&1; echo "exit=$?"
 ```
 
 - [ ] Exit code non-zero.

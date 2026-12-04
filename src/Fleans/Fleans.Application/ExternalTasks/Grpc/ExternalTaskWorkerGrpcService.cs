@@ -30,6 +30,7 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
 {
     private const int MaxWorkerNameLength = 256;
     private const int MaxTaskTypeLength = 128;
+    private const int MaxTaskTypesPerWorker = 256;
     private const int MaxDisplayIdentityLength = 64;
 
     private readonly IGrainFactory _grainFactory;
@@ -265,6 +266,8 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
             throw InvalidArgument($"worker_name must be 1–{MaxWorkerNameLength} characters.");
         if (request.TaskTypes.Count == 0)
             throw InvalidArgument("task_types must name at least one task type.");
+        if (request.TaskTypes.Count > MaxTaskTypesPerWorker)
+            throw InvalidArgument($"task_types holds more than {MaxTaskTypesPerWorker} task types.");
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var subscriptions = new List<Subscription>(request.TaskTypes.Count);

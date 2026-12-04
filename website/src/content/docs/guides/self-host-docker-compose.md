@@ -83,6 +83,12 @@ docker compose ps
 | `postgres` | 5432 | (internal) | Workflow event store + read model |
 | `compose-dashboard` | 18888 | (random) | Aspire dashboard: the logs, traces and metrics of every Fleans container |
 
+The two host ports are published on `127.0.0.1` only: the bundle starts without
+authentication, so the admin UI and the API are reachable from this machine and nowhere else.
+To serve other machines, turn on [authentication](/fleans/reference/authentication/) (the
+`AUTH_*` variables below) and set `FLEANS_BIND_ADDRESS=0.0.0.0` in `.env`, or keep the loopback
+binding and put a reverse proxy in front.
+
 Open [http://localhost:8080](http://localhost:8080) for the admin UI.
 Programmatic clients call the REST API at <http://localhost:8081>, for example
 `curl http://localhost:8081/Definitions`. See the [REST API reference](/fleans/reference/api/).
@@ -128,10 +134,12 @@ container only where the YAML references it. These are the variables in the file
 | `FLEANS_CORE_PORT` | `8080` | Container port of `fleans-core` (`HTTP_PORTS`). The host port `8081` is fixed in the YAML. |
 | `FLEANS_MANAGEMENT_PORT` | `8080` | Container port of `fleans-management`. The host port `8080` is fixed in the YAML. |
 | `FLEANS_MCP_PORT` | `8080` | Container port of `fleans-mcp` (not published on the host). |
-| `ORLEANS_REDIS_PASSWORD` | random per release | Password of `orleans-redis`, and in every service's Redis connection string. **Replace it for production.** |
-| `POSTGRES_PASSWORD` | random per release | Password of the `postgres` superuser, and in every service's connection string. **Replace it for production, before the first `up`:** Postgres sets the password only when it creates its volume. |
+| `FLEANS_BIND_ADDRESS` | `127.0.0.1` | Host interface the two published ports bind to. `0.0.0.0` publishes them on every interface: do that only with authentication on. |
+| `ORLEANS_REDIS_PASSWORD` | random per release | Password of `orleans-redis`, and in every service's Redis connection string. It is generated once per release, so everyone who downloads this release has the same one; Redis is not published on the host. **Replace it for production.** |
+| `POSTGRES_PASSWORD` | random per release | Password of the `postgres` superuser, and in every service's connection string. The same for everyone who downloads this release, like the Redis one; Postgres is not published on the host. **Replace it for production, before the first `up`:** Postgres sets the password only when it creates its volume. |
 | `CLUSTER_CLUSTER_ID` / `CLUSTER_SERVICE_ID` | `fleans` / `fleans` | `Orleans__ClusterId` / `Orleans__ServiceId` on every service. Change them if two Fleans clusters share one Redis. |
-| `AUTH_AUTHORITY` | *(empty — auth off)* | `Authentication__Authority` on `fleans-core`, `fleans-management` and `fleans-mcp`. Alone it makes REST (audience `fleans-api`) and MCP (`fleans-mcp`) require JWT bearer tokens; the admin UI also needs the next two. |
+| `AUTH_ALLOW_ANONYMOUS` | `true` | `Authentication__AllowAnonymous` on `fleans-core`, `fleans-management` and `fleans-mcp`: lets them start without an authority. Ignored once `AUTH_AUTHORITY` is set; set it to `false` then, so a lost authority stops the services instead of opening them. |
+| `AUTH_AUTHORITY` | *(empty — auth off)* | `Authentication__Authority` on `fleans-core`, `fleans-management` and `fleans-mcp`. It makes REST (audience `fleans-api`) and MCP (`fleans-mcp`) require JWT bearer tokens. The admin UI also needs the next two and does not start with an authority but no client. |
 | `AUTH_CLIENT_ID` | *(empty)* | `Authentication__ClientId` on `fleans-management`: the admin UI's OIDC client. |
 | `AUTH_CLIENT_SECRET` | *(empty)* | `Authentication__ClientSecret` on `fleans-management`. Keep `.env` out of version control. |
 

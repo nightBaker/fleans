@@ -173,15 +173,32 @@ so there is no PubSubStore grain storage (#911).
 {{- end -}}
 
 {{/*
-JWT issuer for the HTTP hosts that validate bearer tokens (core, api, mcp). Fleans.Api and
-Fleans.Mcp enable auth iff Authentication__Authority is non-empty; each defaults its own
-audience (fleans-api / fleans-mcp). Web stamps Authority itself alongside its OIDC client.
+JWT issuer for the hosts that validate bearer tokens (core, worker, api, mcp; web calls it when
+it has no OIDC client). Each defaults its own audience (fleans-api / fleans-mcp). A host without
+Authentication__Authority refuses to start outside Development unless it is told to run
+anonymously, so the choice is explicit here too: auth.authority or auth.allowAnonymous.
 */}}
 {{- define "fleans.authEnv" -}}
 {{- if .Values.auth.authority }}
 - name: Authentication__Authority
   value: {{ .Values.auth.authority | quote }}
+{{- else if .Values.auth.allowAnonymous }}
+- name: Authentication__AllowAnonymous
+  value: "true"
+{{- else }}
+{{- fail "Authentication is not configured. Set auth.authority (and auth.clientId + a client secret for the admin UI), or set auth.allowAnonymous=true to run without authentication: anyone who reaches the API, the admin UI or the MCP endpoint can then deploy and run workflows." }}
 {{- end }}
+{{- end -}}
+
+{{/*
+Redis-password Secret name. Returns existingSecret when set, otherwise the chart-managed Secret.
+*/}}
+{{- define "fleans.redis.secretName" -}}
+{{- if .Values.redis.existingSecret -}}
+{{- .Values.redis.existingSecret -}}
+{{- else -}}
+{{- printf "%s-redis" (include "fleans.fullname" .) -}}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -243,8 +260,14 @@ persistence.postgres.maxPoolSize entry.
 {{- $workload := .workload }}
 {{- with .ctx }}
 {{- if .Values.redis.enabled }}
+{{- /* Kubernetes expands $(VAR) from env defined earlier in the list. */}}
+- name: FLEANS_REDIS_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "fleans.redis.secretName" . }}
+      key: redis-password
 - name: ConnectionStrings__orleans-redis
-  value: "{{ include "fleans.fullname" . }}-redis:{{ .Values.redis.service.port }}"
+  value: "{{ include "fleans.fullname" . }}-redis:{{ .Values.redis.service.port }},password=$(FLEANS_REDIS_PASSWORD)"
 {{- end }}
 - name: Orleans__ServiceId
   value: {{ .Values.clustering.serviceId | quote }}

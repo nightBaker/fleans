@@ -24,6 +24,9 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
 {
     private const int MaxSubscriberNameLength = 256;
 
+    // Open Subscribe streams of this process (a gRPC service instance lives for one call).
+    private static int _openStreams;
+
     private readonly IGrainFactory _grainFactory;
     private readonly LifecycleEventOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -46,6 +49,26 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
     {
         var filter = ToFilter(request);
         var subscriberName = request.SubscriberName;
+        if (Interlocked.Increment(ref _openStreams) > _options.MaxSubscribers)
+        {
+            Interlocked.Decrement(ref _openStreams);
+            throw new RpcException(new Status(StatusCode.ResourceExhausted,
+                $"This API process already serves {_options.MaxSubscribers} lifecycle subscribers (Fleans:LifecycleEvents:MaxSubscribers)."));
+        }
+        try
+        {
+            await ServeAsync(subscriberName, filter, responseStream, context);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _openStreams);
+        }
+    }
+
+    private async Task ServeAsync(
+        string subscriberName, LifecycleEventFilter filter,
+        IServerStreamWriter<LifecycleStreamMessage> responseStream, ServerCallContext context)
+    {
         var connection = new LifecycleSubscriberConnection(_options.MaxQueuedEvents);
         // Orleans holds observers weakly: `connection` stays referenced until the stream closes.
         var subscriber = _grainFactory.CreateObjectReference<ILifecycleEventSubscriber>(connection);

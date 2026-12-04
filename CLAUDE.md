@@ -59,7 +59,8 @@ One line each; **before touching the area, read the full rule in [`docs/conventi
 - **At-most-once activity execution** — each activity instance completes OR fails exactly once; loops create new instances.
 - **Compensation handlers run in isolated child scopes** and merge variables back into the enclosing scope before the next handler spawns.
 - **Registration failures → `FailActivity`; cleanup failures → log-only** (effect handlers in `Fleans.Application/Effects/`).
-- **User-task claim = three-rule OR** (assignee / candidate user / candidate group); rejections stay identifier-free.
+- **User-task claim = three-rule OR** (assignee / candidate user / candidate group); rejections stay identifier-free. Unclaim/fail/cancel and task visibility are gated in `UserTasksController`.
+- **Expressions are sandboxed** — scripts, conditions and mappings are parsed through `ExpressionSandbox` (no reflection, plain-data variables); a new evaluator goes through it too.
 - **Journal tables are accessed by `InstanceId` only** (shard key) and `InstanceId` stays a random Guid v4.
 - **Finished entries are pruned at snapshots** — a new read of one for an engine decision extends `PruneFinishedHistory`'s keep rules.
 - **Start-event caches are hints** — starts re-check `GetStartableDefinition`; registration changes call `NotifyChanged`.

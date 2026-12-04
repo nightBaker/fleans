@@ -368,6 +368,30 @@ public class UserTaskLifecycleTests
             () => execution.CompleteUserTask(taskEntry.ActivityInstanceId, "alice", incompleteVars));
     }
 
+    [TestMethod]
+    public void CompleteUserTask_VariableNotDeclaredAsOutput_ShouldThrowAndLeaveTaskActive()
+    {
+        // Arrange
+        var (execution, state, taskEntry) = CreateWithExecutingUserTask(
+            assignee: "alice",
+            expectedOutputs: ["approvalDecision"]);
+        execution.ClaimUserTask(taskEntry.ActivityInstanceId, "alice", []);
+        execution.ClearUncommittedEvents();
+
+        var variables = new ExpandoObject();
+        ((IDictionary<string, object?>)variables)["approvalDecision"] = "approved";
+        ((IDictionary<string, object?>)variables)["amount"] = 1;
+
+        // Act
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(
+            () => execution.CompleteUserTask(taskEntry.ActivityInstanceId, "alice", variables));
+
+        // Assert
+        Assert.AreEqual("Variables not declared as task outputs: amount", ex.Message);
+        Assert.IsTrue(state.UserTasks.ContainsKey(taskEntry.ActivityInstanceId));
+        Assert.IsEmpty(execution.GetUncommittedEvents());
+    }
+
     // --- CompleteActivity guard ---
 
     [TestMethod]

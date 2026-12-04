@@ -64,7 +64,7 @@ public class RoleAuthorizationTests
         ("POST", $"/UserTasks/{Id}/unclaim", UserUp),
         ("POST", $"/UserTasks/{Id}/complete", UserUp),
         ("POST", $"/UserTasks/{Id}/fail", UserUp),
-        ("POST", $"/UserTasks/{Id}/cancel", UserUp),
+        ("POST", $"/UserTasks/{Id}/cancel", OperatorUp),
 
         // Instance lifecycle and read access — operator and above.
         ("POST", "/Execution/start", OperatorUp),

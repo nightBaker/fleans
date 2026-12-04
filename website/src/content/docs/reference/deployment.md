@@ -217,14 +217,17 @@ Persistence__Provider=Postgres
 ConnectionStrings__fleans=Host=10.0.0.10;Database=fleans;Username=fleans;Password=change-me;Maximum Pool Size=20
 # While clustering, reminders or streams use Redis (all three default to Redis):
 ConnectionStrings__orleans-redis=10.0.0.11:6379,password=change-me
+# The API, the admin UI and the MCP server refuse to start without an authority, unless
+# running without authentication is intended (Authentication__AllowAnonymous=true):
+Authentication__Authority=https://idp.example.com/realms/fleans
 ```
 
 Per process, add:
 
 - **Silos:** `Fleans__Role` (`Core`, `Worker` or `Combined`). Optionally the Orleans ports above.
 - **REST-only API:** `Fleans__Role=Api`.
-- **Admin UI, MCP:** nothing else to run; `Authentication__*` to turn sign-in on — see
-  [Authentication](/fleans/reference/authentication/).
+- **Admin UI:** `Authentication__ClientId` and `Authentication__ClientSecret` next to the authority — see
+  [Authentication](/fleans/reference/authentication/). **MCP:** nothing else.
 - **Custom-task worker:** `Fleans__ExternalTaskWorker__EngineUrl=http://<rest-host>:8080`
   instead of the settings above.
 

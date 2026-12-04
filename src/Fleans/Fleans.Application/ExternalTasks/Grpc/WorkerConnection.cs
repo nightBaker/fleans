@@ -14,8 +14,12 @@ namespace Fleans.Application.ExternalTasks.Grpc;
 /// </summary>
 internal sealed class WorkerConnection(string workerName, string? owner, TimeProvider timeProvider) : IExternalTaskWorker
 {
-    private readonly Channel<WorkerCommand> _commands = Channel.CreateUnbounded<WorkerCommand>(
-        new UnboundedChannelOptions { SingleReader = true });
+    // Bounded: a worker that stops reading its stream must not grow this process's memory.
+    // A full queue refuses the assignment (Assign returns false), like a closed one.
+    private const int MaxQueuedCommands = 1024;
+
+    private readonly Channel<WorkerCommand> _commands = Channel.CreateBounded<WorkerCommand>(
+        new BoundedChannelOptions(MaxQueuedCommands) { SingleReader = true });
     private readonly ConcurrentDictionary<string, DateTimeOffset> _inFlight = new(StringComparer.Ordinal);
 
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N");

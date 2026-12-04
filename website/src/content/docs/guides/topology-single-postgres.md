@@ -130,6 +130,10 @@ The same layout with the [Helm chart](/fleans/guides/self-host-helm/):
 # One engine silo, the admin UI and MCP, the custom-task worker — and one PostgreSQL. No Redis.
 persistence:
   provider: Postgres
+auth:
+  authority: https://idp.example.com/realms/fleans   # or allowAnonymous: true for a trial
+  clientId: fleans-web
+  clientSecretExistingSecret: fleans-oidc
 postgres:
   enabled: true          # or false + ConnectionStrings__fleans in extraEnv for your own server
 clustering:

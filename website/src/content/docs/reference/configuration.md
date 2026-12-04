@@ -64,7 +64,7 @@ The provider toggle. `Postgres` runs `MigrateAsync()` at startup; `Sqlite` runs 
 | --- | --- | --- | --- |
 | `Fleans__Variables__MaxSizeBytes` | `Fleans:Variables:MaxSizeBytes` | `Fleans.Application` | `1048576` (1 MiB) |
 
-The largest variables document, measured as JSON bytes, that one operation may pass to a workflow instance: start variables, activity completion variables (script tasks, custom tasks, REST), a user-task completion and a message delivery. The engine rejects a larger document before it applies anything. REST callers get `400 Bad Request`, and a script or custom task fails its activity. An activity failure that carries oversized variables still fails the activity, without those variables. Must be greater than `0`; the silo fails at startup otherwise. See [Variables and scope](/fleans/guides/variables-and-scope/#size-limit).
+The largest variables document, measured as JSON bytes, that one operation may pass to a workflow instance: start variables, activity completion variables (script tasks, custom tasks, REST), a user-task completion and a message delivery. The engine rejects a larger document before it applies anything. REST callers get `400 Bad Request`, and a script or custom task fails its activity. An activity failure that carries oversized variables still fails the activity, without those variables. The gRPC endpoints accept messages of up to twice this value (never less than 4 MB), and a script may not grow the variables past four times it. Must be greater than `0`; the silo fails at startup otherwise. See [Variables and scope](/fleans/guides/variables-and-scope/#size-limit).
 
 ### Workflow instances in memory
 
@@ -160,8 +160,9 @@ Workers built on `Fleans.ExternalTasks.Sdk` read `Fleans:ExternalTaskWorker` (`E
 | `Fleans__LifecycleEvents__HeartbeatInterval` | `Fleans:LifecycleEvents:HeartbeatInterval` | `Fleans.Application` | `00:00:15` |
 | `Fleans__LifecycleEvents__SubscriberTimeout` | `Fleans:LifecycleEvents:SubscriberTimeout` | `Fleans.Application` | `00:00:45` |
 | `Fleans__LifecycleEvents__MaxQueuedEvents` | `Fleans:LifecycleEvents:MaxQueuedEvents` | `Fleans.Application` | `10000` |
+| `Fleans__LifecycleEvents__MaxSubscribers` | `Fleans:LifecycleEvents:MaxSubscribers` | `Fleans.Application` | `100` |
 
-`RefreshInterval` is how often each silo reloads the list of open subscriptions; a new subscription is told `Subscribed` two of these after it opens. `HeartbeatInterval` is how often an open subscription is renewed and sent a heartbeat; one not renewed for `SubscriberTimeout` (must be longer) is dropped, which bounds how long silos keep sending to a subscriber behind a crashed API host. `MaxQueuedEvents` is how many events wait for one slow subscriber before further ones are dropped. Invalid values fail at startup.
+`RefreshInterval` is how often each silo reloads the list of open subscriptions; a new subscription is told `Subscribed` two of these after it opens. `HeartbeatInterval` is how often an open subscription is renewed and sent a heartbeat; one not renewed for `SubscriberTimeout` (must be longer) is dropped, which bounds how long silos keep sending to a subscriber behind a crashed API host. `MaxQueuedEvents` is how many events wait for one slow subscriber before further ones are dropped. `MaxSubscribers` is how many open subscriber streams one API process accepts; a further `Subscribe` is refused with `RESOURCE_EXHAUSTED`. Invalid values fail at startup.
 
 Subscribers built on `Fleans.ExternalTasks.Sdk` read `Fleans:LifecycleEventSubscriber` (`EngineUrl`, `SubscriberName`, `EventTypes`, `WorkflowId`, `UseGrpcWeb`, `AccessToken`, `ReconnectDelay`) — see the [guide](/fleans/guides/lifecycle-events/#2-subscribe-from-net).
 
@@ -256,6 +257,7 @@ Auth keys are **per-host** — the API and the Web admin UI use different OIDC f
 
 | Env var | Config key | Read at | Applies to |
 | --- | --- | --- | --- |
+| `Authentication__AllowAnonymous` | `Authentication:AllowAnonymous` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | `true` lets a host without `Authentication:Authority` start outside the `Development` environment. Default `false`: such a host fails at startup. See [Running without authentication](/fleans/reference/authentication/#running-without-authentication). |
 | `Authentication__Authority` | `Authentication:Authority` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | **All HTTP hosts.** OIDC issuer URL. Setting this enables JWT enforcement on every API and MCP endpoint and OIDC sign-in on the admin UI. Auth disabled when missing. |
 | `Authentication__Audience` | `Authentication:Audience` | `Fleans.Api`, `Fleans.Mcp` | JWT `aud` claim the host requires. Default: `"fleans-api"` (API), `"fleans-mcp"` (MCP). Setting it on the Web host has no effect. |
 | `Authentication__RequireHttpsMetadata` | `Authentication:RequireHttpsMetadata` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | Default `true`: the IdP's metadata must be served over HTTPS. Set `false` only for a local IdP on plain HTTP. |
@@ -264,7 +266,7 @@ Auth keys are **per-host** — the API and the Web admin UI use different OIDC f
 | `Authentication__ClientId` | `Authentication:ClientId` | `Fleans.Web` | **Web only.** OIDC client identifier for the Blazor Server admin UI. Setting on the API has no effect. |
 | `Authentication__ClientSecret` | `Authentication:ClientSecret` | `Fleans.Web` | **Web only.** OIDC client secret. Source from a Secret/Key Vault, not appsettings, in production. |
 | `Authentication__CookieExpireMinutes` | `Authentication:CookieExpireMinutes` | `Fleans.Web` | **Web only.** Lifetime of the sign-in cookie, sliding. Default `60`. |
-| `Authentication__UserIdClaim` | `Authentication:UserIdClaim` | `Fleans.Api` | Claim that identifies the caller for user-task claims and assignments. Default `"preferred_username"`. |
+| `Authentication__UserIdClaim` | `Authentication:UserIdClaim` | `Fleans.Api`, `Fleans.Web` | Claim that identifies the caller for user-task claims and assignments, and the reviewer name in the Admin UI. Default `"preferred_username"`; prefer a claim users cannot change (`sub`, `oid`). |
 | `Authentication__GroupsClaim` | `Authentication:GroupsClaim` | `Fleans.Api`, `Fleans.Web` | Claim holding the caller's groups, for user-task candidate groups and deploy reviewer groups. Default `"groups"`. Set the same value on both hosts. |
 | `Authentication__KnownProxies__N` | `Authentication:KnownProxies:N` | `Fleans.Web` | **Web only.** IP addresses of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are honoured, e.g. `Authentication__KnownProxies__0=10.0.0.5`. Default: none, so the headers are ignored. |
 | `Authentication__KnownNetworks__N` | `Authentication:KnownNetworks:N` | `Fleans.Web` | **Web only.** The same as CIDR ranges, e.g. `Authentication__KnownNetworks__0=10.0.0.0/8`. Behind a TLS-terminating proxy or Kubernetes Ingress set one of the two, or the admin UI builds an `http://` OIDC redirect URI. |

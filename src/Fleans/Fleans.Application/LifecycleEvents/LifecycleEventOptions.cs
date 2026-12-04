@@ -30,4 +30,11 @@ public sealed class LifecycleEventOptions
     /// reads too slowly). Default 10 000.
     /// </summary>
     public int MaxQueuedEvents { get; set; } = 10_000;
+
+    /// <summary>
+    /// Open subscriber streams one API process accepts; a further <c>Subscribe</c> is refused
+    /// with <c>RESOURCE_EXHAUSTED</c>. Each stream holds a queue of up to
+    /// <see cref="MaxQueuedEvents"/> events. Default 100.
+    /// </summary>
+    public int MaxSubscribers { get; set; } = 100;
 }

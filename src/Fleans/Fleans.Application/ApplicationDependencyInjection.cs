@@ -82,6 +82,7 @@ namespace Fleans.Application
 
             services.AddOptions<LifecycleEventOptions>()
                 .BindConfiguration(LifecycleEventOptions.SectionName)
+                .Validate(o => o.MaxSubscribers > 0, "Fleans:LifecycleEvents:MaxSubscribers must be greater than 0.")
                 .Validate(o => o.RefreshInterval > TimeSpan.Zero, "Fleans:LifecycleEvents:RefreshInterval must be positive.")
                 .Validate(o => o.HeartbeatInterval > TimeSpan.Zero, "Fleans:LifecycleEvents:HeartbeatInterval must be positive.")
                 .Validate(o => o.SubscriberTimeout > o.HeartbeatInterval,

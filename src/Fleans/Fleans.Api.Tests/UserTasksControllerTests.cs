@@ -3,7 +3,10 @@ using Fleans.Api.Authorization;
 using Fleans.Api.Controllers;
 using Fleans.Application;
 using Fleans.Application.DTOs;
+using Fleans.Application.QueryModels;
 using Fleans.ServiceDefaults.DTOs;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -122,17 +125,143 @@ public class UserTasksControllerTests
         Assert.DoesNotContain("bob", error.Error);
     }
 
-    private UserTasksController JwtController(string tokenUser) =>
+    [TestMethod]
+    public async Task Unclaim_Jwt_UserWhoDoesNotHoldTheClaim_Returns403()
+    {
+        TaskClaimedBy("alice");
+        var controller = JwtController(tokenUser: "bob");
+
+        var result = await controller.UnclaimTask(TaskId);
+
+        AssertForbidden(result);
+        await _commands.DidNotReceiveWithAnyArgs().UnclaimUserTask(default, default);
+    }
+
+    [TestMethod]
+    [DataRow("alice", false, DisplayName = "The user holding the claim")]
+    [DataRow("bob", true, DisplayName = "An operator")]
+    public async Task Unclaim_Jwt_ClaimHolderOrOperator_Unclaims(string tokenUser, bool isOperator)
+    {
+        TaskClaimedBy("alice");
+        var controller = JwtController(tokenUser, isOperator);
+
+        var result = await controller.UnclaimTask(TaskId);
+
+        Assert.IsInstanceOfType<OkResult>(result);
+        await _commands.Received(1).UnclaimUserTask(WorkflowInstanceId, TaskId);
+    }
+
+    [TestMethod]
+    public async Task Fail_Jwt_UserWhoDoesNotHoldTheClaim_Returns403()
+    {
+        TaskClaimedBy("alice");
+        var controller = JwtController(tokenUser: "bob");
+
+        var result = await controller.FailTask(TaskId, new FailTaskRequest("E1", "boom"));
+
+        AssertForbidden(result);
+        await _commands.DidNotReceiveWithAnyArgs().FailUserTask(default, default, default!, default!);
+    }
+
+    [TestMethod]
+    public async Task GetPendingTasks_Jwt_User_ListsOwnTasksOnly()
+    {
+        var controller = JwtController(tokenUser: "bob");
+
+        await controller.GetPendingTasks();
+
+        await _queries.Received(1).GetPendingUserTasks("bob", null, Arg.Any<PageRequest>());
+    }
+
+    [TestMethod]
+    public async Task GetPendingTasks_Jwt_User_AnotherAssignee_Returns403()
+    {
+        var controller = JwtController(tokenUser: "bob");
+
+        var result = await controller.GetPendingTasks(assignee: "alice");
+
+        AssertForbidden(result);
+        await _queries.DidNotReceiveWithAnyArgs().GetPendingUserTasks(default, default, default!);
+    }
+
+    [TestMethod]
+    public async Task GetPendingTasks_Jwt_User_GroupTheyAreNotIn_Returns403()
+    {
+        var controller = JwtController(tokenUser: "bob");
+
+        var result = await controller.GetPendingTasks(candidateGroup: "managers");
+
+        AssertForbidden(result);
+        await _queries.DidNotReceiveWithAnyArgs().GetPendingUserTasks(default, default, default!);
+    }
+
+    [TestMethod]
+    public async Task GetPendingTasks_Jwt_User_OwnGroup_ListsThatGroup()
+    {
+        var controller = JwtController("bob", groups: ["managers"]);
+
+        await controller.GetPendingTasks(candidateGroup: "managers");
+
+        await _queries.Received(1).GetPendingUserTasks(null, "managers", Arg.Any<PageRequest>());
+    }
+
+    [TestMethod]
+    public async Task GetPendingTasks_Jwt_Operator_ListsEverything()
+    {
+        var controller = JwtController("bob", isOperator: true);
+
+        await controller.GetPendingTasks();
+
+        await _queries.Received(1).GetPendingUserTasks(null, null, Arg.Any<PageRequest>());
+    }
+
+    [TestMethod]
+    public async Task GetTask_Jwt_TaskOfAnotherUser_Returns404()
+    {
+        var controller = JwtController(tokenUser: "bob");
+
+        var result = await controller.GetTask(TaskId);
+
+        Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+    }
+
+    [TestMethod]
+    [DataRow("alice", false, DisplayName = "The assignee")]
+    [DataRow("bob", true, DisplayName = "An operator")]
+    public async Task GetTask_Jwt_AssigneeOrOperator_ReturnsTheTask(string tokenUser, bool isOperator)
+    {
+        var controller = JwtController(tokenUser, isOperator);
+
+        var result = await controller.GetTask(TaskId);
+
+        Assert.IsInstanceOfType<OkObjectResult>(result);
+    }
+
+    private void TaskClaimedBy(string user) =>
+        _queries.GetUserTask(TaskId).Returns(new UserTaskResponse(
+            WorkflowInstanceId, TaskId, "ApproveTask", null, [], [], user, "Claimed",
+            DateTimeOffset.UtcNow, null));
+
+    private UserTasksController JwtController(string tokenUser, bool isOperator = false, string[]? groups = null) =>
         Controller(
             UserIdResolverTests.Jwt(),
-            UserIdResolverTests.Authenticated(("preferred_username", tokenUser)),
-            new JwtUserGroupResolver(new ConfigurationBuilder().Build()));
+            UserIdResolverTests.Authenticated(
+                [("preferred_username", tokenUser), .. (groups ?? []).Select(g => ("groups", g))]),
+            new JwtUserGroupResolver(new ConfigurationBuilder().Build()),
+            isOperator);
 
     private UserTasksController Controller(
-        IUserIdResolver userIdResolver, HttpContext httpContext, IUserGroupResolver? groupResolver = null) =>
-        new(NullLogger<UserTasksController>.Instance, _commands, _queries,
-            groupResolver ?? new BodyUserGroupResolver(), userIdResolver)
+        IUserIdResolver userIdResolver, HttpContext httpContext, IUserGroupResolver? groupResolver = null,
+        bool isOperator = true)
+    {
+        // Stands in for the RequireOperator policy; with authentication off it allows everyone.
+        var authorization = Substitute.For<IAuthorizationService>();
+        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<string>())
+            .Returns(isOperator ? AuthorizationResult.Success() : AuthorizationResult.Failed());
+        return new(NullLogger<UserTasksController>.Instance, _commands, _queries,
+            groupResolver ?? new BodyUserGroupResolver(), userIdResolver, authorization)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
+    }
 }

@@ -82,7 +82,7 @@ Content-Type: application/json
 }
 ```
 
-**Error response (400)** — returned when `BpmnXml` is empty, is not well-formed XML, or is not a deployable BPMN model (e.g. no `<process>` element). The message carries the parser diagnostic:
+**Error response (400)** — returned when `BpmnXml` is empty, is not well-formed XML, contains a DTD (`<!DOCTYPE …>`, which BPMN does not need), is longer than 10 MB of text, or is not a deployable BPMN model (e.g. no `<process>` element). The message carries the parser diagnostic:
 
 ```json
 {
@@ -452,6 +452,11 @@ Property casing in the controller-emitted `{"error":"..."}` shape is camelCase �
 
 Lists pending user tasks across all running workflow instances, with optional filters and standard pagination/sort/filter query parameters.
 
+With authentication on, what a caller sees depends on its role:
+
+- `operator` and `admin` see every task and may filter freely.
+- A caller with only the `user` role sees its own work. Without parameters the list holds the tasks whose `assignee` or `candidateUsers` name the caller. `assignee` may only be the caller's own id, and `candidateGroup` only one of the caller's groups (it then lists that group's tasks); anything else returns `403`. Tasks with no assignee and no candidates are not in a `user`'s list, although the caller may still claim one by id.
+
 **Request**
 
 ```
@@ -499,7 +504,7 @@ curl "http://localhost:8081/UserTasks?assignee=alice&page=1&pageSize=20"
 
 #### `GET /UserTasks/{activityInstanceId}`
 
-Returns a single user task by its activity-instance id, or `404` if the id is unknown / no longer pending.
+Returns a single user task by its activity-instance id, or `404` if the id is unknown / no longer pending. With authentication on, a caller with only the `user` role also gets `404` for a task that is neither claimable by it (assignee, candidate user, candidate group, or no constraint at all) nor claimed by it.
 
 **Request**
 
@@ -559,8 +564,8 @@ curl -X POST http://localhost:8081/UserTasks/8b2e1a7c-9d3f-4e5b-a1c2-d3e4f5a6b7c
 
 Releases an existing claim so another user can claim the task. The body is empty.
 
-:::caution[No authorization on unclaim]
-Unlike `/claim`, `/unclaim` does **not** verify that the caller is the current claimer — any caller with API access can unclaim a task that was claimed by another user. Treat the API as administrative and gate it via API-level auth — see [Authentication](/fleans/reference/authentication/#quick-start).
+:::note[Who may unclaim]
+With authentication on, only the user holding the claim, an `operator` or an `admin` may release it; anyone else gets `403` (`{"error": "Only the user holding the claim or an operator can release this task"}`). With authentication off there are no identities to check and any caller can unclaim.
 :::
 
 **Request**
@@ -604,7 +609,7 @@ Content-Type: application/json
 | Body field | Type | Required | Description |
 |---|---|---|---|
 | `UserId` | `string` | yes without auth; optional under JWT | Acting user — must match `claimedBy` on the task. Under JWT the token's user is used, and a differing value returns `403`. |
-| `Variables` | `object?` | optional unless the task declares `expectedOutputVariables` | Output variables merged into the workflow's enclosing scope. Every entry in `expectedOutputVariables` must have a value here. |
+| `Variables` | `object?` | optional unless the task declares `expectedOutputVariables` | Output variables merged into the workflow's enclosing scope. When the task declares `expectedOutputVariables`, every entry must have a value here and no other variable is accepted. |
 
 **Success response (200)** — empty body. The task is removed from the registry; subsequent `GET /UserTasks/{id}` returns `404`.
 
@@ -616,10 +621,10 @@ Content-Type: application/json
 - **409 — wrong claimer**:
 
   ```json
-  { "error": "Task is claimed by bob, not alice" }
+  { "error": "Task is claimed by another user" }
   ```
 
-  Distinguishable by the `Task is claimed by …, not …` prefix. A task nobody has claimed yet answers `{ "error": "Task must be claimed before completing" }`.
+  The message does not name the user holding the claim. A task nobody has claimed yet answers `{ "error": "Task must be claimed before completing" }`.
 
 - **409 — missing required outputs**:
 
@@ -628,6 +633,14 @@ Content-Type: application/json
   ```
 
   Distinguishable by the `Missing required output variables:` prefix. The list is the comma-joined set of declared `<fleans:expectedOutputs>` entries that are absent from the supplied `Variables`.
+
+- **409 — undeclared outputs**:
+
+  ```json
+  { "error": "Variables not declared as task outputs: amount" }
+  ```
+
+  The task declares `<fleans:expectedOutputs>` and `Variables` holds a name that is not among them. The declared outputs are the whole contract, so a form cannot overwrite other process variables. A task without declared outputs accepts any variables.
 
 **Curl example**
 
@@ -642,6 +655,8 @@ curl -X POST http://localhost:8081/UserTasks/8b2e1a7c-9d3f-4e5b-a1c2-d3e4f5a6b7c
 Fails a pending user task with an error code and message. The engine routes the failure through the standard `FailActivity` path — if an Error Boundary Event is attached to the task and its error code matches, the workflow continues via that boundary; otherwise the workflow instance enters a top-level error state.
 
 Both operations are **idempotent**: calling them on a task that is already in a terminal state (`Completed`, `Failed`, or `Cancelled`) returns `200 OK` without re-emitting events.
+
+With authentication on, `/fail` is for the user holding the claim, an `operator` or an `admin` (`403` otherwise), and `/cancel` needs `operator` or `admin`.
 
 **Request body**
 
@@ -794,7 +809,7 @@ Rate limiting: `admin` for the migrate endpoints, `read` for the preview.
 
 ### Rate limiting
 
-Every API endpoint except the two custom-task catalog reads (`GET /custom-tasks`, `GET /custom-tasks/{taskType}`) has a rate-limiting attribute (`workflow-mutation`, `task-operation`, `read`, `admin`, `polling`), but rate limiting is **opt-in**: it only activates when the `RateLimiting` configuration section is present. Default `appsettings.json` has no such section, so the middleware is off by default. When activating rate limiting, populate **all five** policies together — partially populating the section causes unregistered-policy endpoints to return HTTP 500.
+Every API endpoint except the two custom-task catalog reads (`GET /custom-tasks`, `GET /custom-tasks/{taskType}`) has a rate-limiting attribute (`workflow-mutation`, `task-operation`, `read`, `admin`, `polling`), but rate limiting is **opt-in**: it only activates when the `RateLimiting` configuration section is present. Each caller has its own budget per policy: with authentication on, the token's subject (`sub`), so users behind one proxy or NAT address do not share a budget; without a token, the remote address. Behind a reverse proxy an anonymous API sees only the proxy's address unless forwarded headers are enabled (`ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, see [Deployment](/fleans/reference/deployment/)). Default `appsettings.json` has no such section, so the middleware is off by default. When activating rate limiting, populate **all five** policies together — partially populating the section causes unregistered-policy endpoints to return HTTP 500.
 
 #### Configuration example
 

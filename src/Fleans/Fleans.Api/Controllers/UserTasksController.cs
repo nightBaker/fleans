@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using System.Diagnostics.CodeAnalysis;
 using Fleans.Api.Authorization;
 using Fleans.Application;
+using Fleans.Application.DTOs;
 using Fleans.Application.QueryModels;
 using Fleans.ServiceDefaults.DTOs;
 using Microsoft.AspNetCore.Mvc;
@@ -20,14 +21,17 @@ namespace Fleans.Api.Controllers
         private readonly IWorkflowQueryService _workflowQueryService;
         private readonly IUserGroupResolver _userGroupResolver;
         private readonly IUserIdResolver _userIdResolver;
+        private readonly IAuthorizationService _authorization;
 
         public UserTasksController(
             ILogger<UserTasksController> logger,
             IWorkflowCommandService commandService,
             IWorkflowQueryService workflowQueryService,
             IUserGroupResolver userGroupResolver,
-            IUserIdResolver userIdResolver)
+            IUserIdResolver userIdResolver,
+            IAuthorizationService authorization)
         {
+            _authorization = authorization;
             _logger = logger;
             _commandService = commandService;
             _workflowQueryService = workflowQueryService;
@@ -45,6 +49,19 @@ namespace Fleans.Api.Controllers
             [FromQuery] string? sorts = null,
             [FromQuery] string? filters = null)
         {
+            // A caller without the operator role sees only their own work: tasks assigned or
+            // offered to them, or offered to one of their groups.
+            if (!await IsOperator())
+            {
+                if (!TryResolveUserId(Guid.Empty, assignee, out var userId, out var rejection))
+                    return rejection;
+
+                if (candidateGroup is null)
+                    assignee = userId;
+                else if (!_userGroupResolver.Resolve(HttpContext, null).Contains(candidateGroup, StringComparer.Ordinal))
+                    return Forbidden("candidateGroup must be one of the caller's groups");
+            }
+
             var request = new PageRequest(page, pageSize, sorts, filters);
             var result = await _workflowQueryService.GetPendingUserTasks(assignee, candidateGroup, request);
             return Ok(result);
@@ -56,6 +73,9 @@ namespace Fleans.Api.Controllers
         {
             var task = await _workflowQueryService.GetUserTask(activityInstanceId);
             if (task == null)
+                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+
+            if (!await IsOperator() && !CanSee(task))
                 return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
 
             return Ok(task);
@@ -93,6 +113,9 @@ namespace Fleans.Api.Controllers
             var task = await _workflowQueryService.GetUserTask(activityInstanceId);
             if (task == null)
                 return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+
+            if (!await HoldsClaimOrIsOperator(task))
+                return Forbidden("Only the user holding the claim or an operator can release this task");
 
             LogUserTaskUnclaim(activityInstanceId);
             await _commandService.UnclaimUserTask(task.WorkflowInstanceId, activityInstanceId);
@@ -140,12 +163,16 @@ namespace Fleans.Api.Controllers
                 return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
             }
 
+            if (!await HoldsClaimOrIsOperator(task))
+                return Forbidden("Only the user holding the claim or an operator can fail this task");
+
             LogUserTaskFail(activityInstanceId, request.ErrorCode);
             await _commandService.FailUserTask(
                 task.WorkflowInstanceId, activityInstanceId, request.ErrorCode, request.ErrorMessage);
             return Ok();
         }
 
+        [Authorize(Policy = FleansPolicies.RequireOperator)]
         [EnableRateLimiting("task-operation")]
         [HttpPost("{activityInstanceId:guid}/cancel", Name = "CancelTask")]
         public async Task<IActionResult> CancelTask(Guid activityInstanceId, [FromBody] CancelTaskRequest? request)
@@ -162,6 +189,44 @@ namespace Fleans.Api.Controllers
             await _commandService.CancelUserTask(task.WorkflowInstanceId, activityInstanceId, request?.Reason);
             return Ok();
         }
+
+        // With authentication off every policy allows everyone, so nothing below restricts a caller.
+        private async Task<bool> IsOperator() =>
+            (await _authorization.AuthorizeAsync(User, FleansPolicies.RequireOperator)).Succeeded;
+
+        private async Task<bool> HoldsClaimOrIsOperator(UserTaskResponse task)
+        {
+            if (await IsOperator())
+                return true;
+
+            var caller = _userIdResolver.Resolve(HttpContext, null);
+            var allowed = caller.Status == UserIdResolutionStatus.Resolved
+                && string.Equals(task.ClaimedBy, caller.UserId, StringComparison.Ordinal);
+            if (!allowed)
+                LogUserTaskNotClaimHolder(task.ActivityInstanceId);
+            return allowed;
+        }
+
+        // The claim rule (assignee / candidate user / candidate group, or no constraint at all),
+        // plus the user who already holds the claim.
+        private bool CanSee(UserTaskResponse task)
+        {
+            var caller = _userIdResolver.Resolve(HttpContext, null);
+            if (caller.Status != UserIdResolutionStatus.Resolved)
+                return false;
+
+            var userId = caller.UserId;
+            if (task.Assignee is null && task.CandidateUsers.Count == 0 && task.CandidateGroups.Count == 0)
+                return true;
+            if (task.Assignee == userId || task.ClaimedBy == userId || task.CandidateUsers.Contains(userId))
+                return true;
+
+            var groups = _userGroupResolver.Resolve(HttpContext, null);
+            return groups.Any(g => task.CandidateGroups.Contains(g, StringComparer.Ordinal));
+        }
+
+        private ObjectResult Forbidden(string message) =>
+            StatusCode(StatusCodes.Status403Forbidden, new ErrorResponse(message));
 
         /// <summary>
         /// Resolves the acting user via <see cref="IUserIdResolver"/> (#793). Under JWT the
@@ -224,5 +289,9 @@ namespace Fleans.Api.Controllers
         [LoggerMessage(EventId = 8010, Level = LogLevel.Warning,
             Message = "Rejected user task operation on {ActivityInstanceId}: authenticated principal has no user id claim (check Authentication:UserIdClaim)")]
         private partial void LogUserTaskNoIdentityClaim(Guid activityInstanceId);
+
+        [LoggerMessage(EventId = 8014, Level = LogLevel.Warning,
+            Message = "Rejected user task operation on {ActivityInstanceId}: the caller does not hold the claim and is not an operator")]
+        private partial void LogUserTaskNotClaimHolder(Guid activityInstanceId);
     }
 }

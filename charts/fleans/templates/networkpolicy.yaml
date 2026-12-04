@@ -1,0 +1,59 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- /*
+Keeps the cluster-internal ports of the release to its own pods. Without it any pod in the
+cluster can reach Redis, Postgres and the Orleans silo/gateway ports, which carry no
+authentication of their own. The HTTP ports stay reachable (ingress controller, external-task
+workers, probes); authentication protects those. Enforced only by a CNI that implements
+NetworkPolicy.
+*/}}
+{{- $release := dict "app.kubernetes.io/name" (include "fleans.name" .) "app.kubernetes.io/instance" .Release.Name }}
+{{- range $component := list "redis" "postgres" }}
+{{- if (index $.Values $component).enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "fleans.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "fleans.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "fleans.selectorLabels" (dict "ctx" $ "component" $component) | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- toYaml $release | nindent 14 }}
+---
+{{- end }}
+{{- end }}
+{{- range $component := list "core" "worker" }}
+{{- if or (eq $component "core") (index $.Values $component).enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "fleans.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "fleans.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "fleans.selectorLabels" (dict "ctx" $ "component" $component) | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    # The release's own pods: Orleans silo-to-silo and gateway ports, and HTTP.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- toYaml $release | nindent 14 }}
+    # Everyone else: HTTP only.
+    - ports:
+        - port: http
+          protocol: TCP
+---
+{{- end }}
+{{- end }}
+{{- end }}

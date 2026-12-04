@@ -67,6 +67,11 @@ var redis = builder.AddRedis("orleans-redis").WithoutHttpsCertificate();
 var authAuthority = builder.AddParameter("auth-authority", () => "");
 var authClientId = builder.AddParameter("auth-client-id", () => "");
 var authClientSecret = builder.AddParameter("auth-client-secret", () => "", secret: true);
+// Published hosts run in Production, where a host without an authority refuses to start unless
+// it is told to run anonymously. The compose bundle ships AUTH_ALLOW_ANONYMOUS=true in its .env
+// (postprocess-compose-bundle.sh) so the choice is visible there; it is ignored once an
+// authority is set.
+var authAllowAnonymous = builder.AddParameter("auth-allow-anonymous", () => "");
 
 // E2E auth topology (#771) — opt-in via FLEANS_E2E_AUTH=true, dev/test runs only. Provisions a
 // Keycloak container with the test realm in e2e-auth/ (users alice ∈ managers, role admin; bob ∉ any
@@ -223,7 +228,9 @@ if (keycloak is not null)
 else
 {
     // Same issuer as the Web block below: Fleans.Api enforces JWT bearer auth iff Authority is set.
-    apiProject = apiProject.WithEnvironment("Authentication__Authority", authAuthority);
+    apiProject = apiProject
+        .WithEnvironment("Authentication__Authority", authAuthority)
+        .WithEnvironment("Authentication__AllowAnonymous", authAllowAnonymous);
 }
 // Mark the API endpoint as externally accessible so the docker-compose publisher emits a
 // host port mapping (`ports:`) rather than internal-only `expose:`. Without this, the
@@ -254,7 +261,8 @@ else
     webProject = webProject
         .WithEnvironment("Authentication__Authority", authAuthority)
         .WithEnvironment("Authentication__ClientId", authClientId)
-        .WithEnvironment("Authentication__ClientSecret", authClientSecret);
+        .WithEnvironment("Authentication__ClientSecret", authClientSecret)
+        .WithEnvironment("Authentication__AllowAnonymous", authAllowAnonymous);
 }
 // The editor's AI assistant panel (#1015): Fleans hosts no assistant backend, only points Web at
 // one. FLEANS_ASSISTANT_ENDPOINT unset → panel hidden. The E2E suite points it at a stub.
@@ -276,6 +284,7 @@ WithPersistence(
         .WaitFor(fleansSilo)
         .WithHttpEndpoint(port: 5200, name: "mcp")
         .WithEnvironment("Authentication__Authority", authAuthority)
+        .WithEnvironment("Authentication__AllowAnonymous", authAllowAnonymous)
         .WithReplicas(1),
     usePostgres, pg, sqliteConnectionString);
 
