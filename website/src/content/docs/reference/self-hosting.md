@@ -66,7 +66,7 @@ Run it with `Fleans__ExternalTaskWorker__EngineUrl` set to the API's URL, and `<
 
 ### Release cadence
 
-The package is published by [`.github/workflows/nuget-publish.yml`](https://github.com/nightBaker/fleans/blob/main/.github/workflows/nuget-publish.yml) on `release.published` (plugin packages such as `Fleans.Plugins.RestCaller` are published from fleans-plugins), on the engine's version track.
+The package is published by [`.github/workflows/nuget-publish.yml`](https://github.com/nightBaker/fleans/blob/main/.github/workflows/nuget-publish.yml) when a `v*` tag is pushed (plugin packages such as `Fleans.Plugins.RestCaller` are published from fleans-plugins), on the engine's version track.
 
 ### Package integrity & signatures
 

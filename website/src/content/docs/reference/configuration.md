@@ -22,10 +22,10 @@ Fleans configuration uses two notations that map onto each other via .NET's stan
 The mapping is mechanical: each `:` in a config key becomes `__` (double underscore) when the value is supplied as an environment variable. This is the behavior of [`EnvironmentVariablesConfigurationProvider`](https://learn.microsoft.com/en-us/dotnet/core/extensions/configuration-providers#environment-variable-configuration-provider) — the same convention every ASP.NET Core / .NET host uses, not a Fleans invention.
 
 ```bash
-# These three are equivalent:
-appsettings.json:    "Fleans": { "Role": "Worker" }
-CLI:                 dotnet run -- --Fleans:Role Worker
-env var:             Fleans__Role=Worker dotnet run
+# These are equivalent for the released images:
+docker run -e Fleans__Role=Worker ghcr.io/nightbaker/fleans-api:<version>
+# Helm / Kubernetes:   env: [{ name: Fleans__Role, value: Worker }]
+# appsettings.json:    "Fleans": { "Role": "Worker" }   (a .NET host you build yourself)
 ```
 
 For all keys below, the column "Env var" shows the double-underscore form; the column "Config key" shows the canonical colon form you'd put in `appsettings.json`.

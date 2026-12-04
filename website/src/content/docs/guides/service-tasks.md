@@ -77,7 +77,7 @@ With [external workers](/fleans/guides/external-workers/), the engine streams ea
 </bpmn:definitions>
 ```
 
-The commands below assume the [Quick Start](/fleans/guides/quick-start/) Compose bundle: admin UI on `http://localhost:8080`, REST API on `http://localhost:8081` (contributors running the Aspire dev stack use its own ports).
+The commands below assume the [Quick Start](/fleans/guides/quick-start/) Compose bundle: admin UI on `http://localhost:8080`, REST API on `http://localhost:8081`.
 
 Deploy via the admin UI — open `http://localhost:8080`, import the BPMN XML in the **Editor**, and deploy it — or with `POST /Definitions/deploy` (see the [REST reference](/fleans/reference/api/)).
 

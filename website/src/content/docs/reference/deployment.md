@@ -34,8 +34,9 @@ A production Fleans cluster has these components:
 | **Kafka** or **Azure Queue Storage** | your broker / storage account | optional | Stream provider in place of Redis. See [Streaming](/fleans/reference/streaming/). |
 
 The names differ per packaging: the Compose bundle calls the Core silo `fleans-core` and the admin
-UI `fleans-management`; the Helm chart names its Deployments `core-<release>`,
-`worker-<release>`, `<release>-api`, `<release>-web`, `<release>-mcp` and `<release>-plugins`.
+UI `fleans-management`; the Helm chart names its Deployments `core-<fullname>`,
+`worker-<fullname>`, `<fullname>-api`, `<fullname>-web`, `<fullname>-mcp` and `<fullname>-plugins`, where
+`<fullname>` is the release name, with `-fleans` appended unless it already contains `fleans` (`helm install prod` → `prod-fleans`; `helm install fleans` → `fleans`).
 
 :::note[Streaming: Kafka brokers with SASL or TLS]
 Managed and secured Kafka clusters (Confluent Cloud, Aiven, Redpanda Cloud, MSK's SASL/SCRAM or TLS listeners) need the security keys in [Streaming → Kafka security](/fleans/reference/streaming/#kafka-security-sasl--tls); check [Production-readiness gaps](/fleans/reference/streaming/#production-readiness-gaps) for the remaining trade-offs.

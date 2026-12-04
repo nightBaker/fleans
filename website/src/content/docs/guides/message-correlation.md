@@ -157,7 +157,7 @@ curl -X POST http://localhost:8081/Execution/message \
 
 If you change `req-456` to `req-999` in the third request, the response is `404 Not Found` — no subscriber is waiting on `approvalReceived/req-999`.
 
-If authentication is enabled, add an `Authorization: Bearer …` header to each call (see [Authentication](/fleans/reference/authentication/)). Contributors running the Aspire dev stack from source use its own ports instead of `8081`.
+If authentication is enabled, add an `Authorization: Bearer …` header to each call (see [Authentication](/fleans/reference/authentication/)).
 
 ## Cookbook
 

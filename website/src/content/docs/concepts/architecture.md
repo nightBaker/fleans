@@ -42,7 +42,7 @@ This means Fleans inherits Orleans' distributed systems guarantees without build
 
 **CQRS database split.** Writes go through `FleanCommandDbContext`; reads go through `FleanQueryDbContext` (with `NoTracking` by default). PostgreSQL deployments can route reads to a replica via `ConnectionStrings:fleans-query` — no code changes, just configuration. The workflow journal and snapshots have a context of their own (`FleanJournalDbContext`), so they can move to a separate or sharded database (`ConnectionStrings:fleans-journal`, `Persistence:Journal:Provider=Citus`); they are only ever accessed by instance id.
 
-**Fan-out via child grains.** Embedded sub-processes and call activities spawn their own `WorkflowInstance` grains. A parent workflow fans work across the cluster automatically.
+**Fan-out via child grains.** A call activity starts its child process as its own `WorkflowInstance` grain, which Orleans can place on any Core silo, so a parent workflow fans work across the cluster. An embedded sub-process runs inside its parent's instance, in a child variable scope.
 
 **Direct grain access from admin UI.** The Blazor Server admin panel (`Fleans.Web`) calls Orleans grains directly through the engine's command and query services — no HTTP API hop between the operator and workflow state.
 
@@ -66,7 +66,7 @@ This means Fleans inherits Orleans' distributed systems guarantees without build
 
 **In-memory grain state.** Mid-workflow steps read and write in-memory state on the hosting silo. Zero database round-trips until the next `ConfirmEvents()` flush.
 
-**Conditions in process, scripts one call away.** A gateway's conditions — like complex-gateway activation, multi-instance completion and conditional-event conditions — are evaluated inside the workflow instance, in the same call that reaches the gateway; each expression is compiled once per silo and reused, and every one is compiled at deploy, so a syntax error rejects the deploy instead of failing instances. A script task is sent straight to the script executor, a stateless worker that runs locally on a `Combined` silo and on a `Worker` silo otherwise; the executor reports the result back, and the instance does not wait for it in the meantime. Neither passes through a stream, so neither waits for a queue poll: a step takes a few milliseconds instead of about a hundred. If a script's result does not come back in time (`Fleans:Worker:ScriptResultTimeout`, 30 s), the instance sends the script again, and fails the task after three tries.
+**Conditions in process, scripts one call away.** A gateway's conditions — like complex-gateway activation, multi-instance completion and conditional-event conditions — are evaluated inside the workflow instance, in the same call that reaches the gateway; each expression is compiled once per silo and reused, and every one is compiled at deploy, so a syntax error rejects the deploy instead of failing instances. A C# script task is sent straight to the script executor (a script in another language goes to an external worker instead), a stateless worker that runs locally on a `Combined` silo and on a `Worker` silo otherwise; the executor reports the result back, and the instance does not wait for it in the meantime. Neither passes through a stream, so neither waits for a queue poll: a step takes a few milliseconds instead of about a hundred. If a script's result does not come back in time (`Fleans:Worker:ScriptResultTimeout`, 30 s), the instance sends the script again, and fails the task after three tries.
 
 <figure class="arch-diagram" style="--arch-ratio: 1100 / 578">
   <iframe data-arch-src="/fleans/diagrams/event-sourcing-cqrs.html" src="/fleans/diagrams/event-sourcing-cqrs.html?embed=1" title="Event sourcing and CQRS data flow in Fleans" loading="lazy"></iframe>
@@ -102,7 +102,7 @@ The engine host (`Fleans.Api`, image `fleans-api`) runs in one of four roles, se
 | Role | What the silo hosts |
 |------|--------------------|
 | `Combined` *(default)* | Everything — WorkflowInstance, ProcessDefinition, timers, correlations, user tasks, **and** the StatelessWorker script executor. Right choice for single-node deployments. |
-| `Core` | Workflow coordination grains and event-sourcing storage. Evaluates conditions itself, inside each workflow instance; sends script tasks to a Worker silo. |
+| `Core` | Workflow coordination grains and event-sourcing storage. Evaluates conditions itself, inside each workflow instance; sends C# script tasks to a Worker silo (scripts in other languages go to an [external worker](/fleans/concepts/activities/tasks/#other-script-languages)). |
 | `Worker` | The StatelessWorker evaluators (`ScriptExecutorGrain`, and `ConditionExpressionEvaluatorGrain` for conditional start events) and the read-model projector, which builds instance lists and finished-instance views from the event log. Isolates CPU-bound script execution and projection writes from workflow state. Each Worker silo runs many scripts in parallel, and dispatches are spread across all Worker silos, so adding Worker silos adds script capacity. |
 
 The table lists where each role's grains are *placed*; it is not exclusive. The external-task

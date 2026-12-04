@@ -32,8 +32,8 @@ already know you need this one.
 | `fleans-plugins` | `fleans-plugins` (not a silo) | custom tasks on a gRPC worker — REST Caller, Camunda external tasks, or your own image | CPU |
 | `fleans-web`, `fleans-mcp` | `fleans-web`, `fleans-mcp` | admin UI, MCP server; read the replica | manual |
 
-The Helm chart names these Deployments `<release>-api`, `core-<release>`, `worker-<release>`,
-`<release>-plugins`, `<release>-web` and `<release>-mcp`.
+The Helm chart names these Deployments `<fullname>-api`, `core-<fullname>`, `worker-<fullname>`,
+`<fullname>-plugins`, `<fullname>-web` and `<fullname>-mcp`, where `<fullname>` is the release name, with `-fleans` appended unless it already contains `fleans` (`helm install prod` → `prod-fleans`; `helm install fleans` → `fleans`).
 
 ## Data stores
 

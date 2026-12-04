@@ -36,9 +36,8 @@ curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.0-beta/dock
 
 :::note[Future-tag references]
 The literal `v1.0.0-beta` above is the release this guide was written for. Substitute the
-current release tag when you run these commands — see the
-[`docs/runbooks/release.md`](https://github.com/nightBaker/fleans/blob/main/docs/runbooks/release.md)
-runbook for the maintainer-side bump cadence.
+current release tag from the [releases page](https://github.com/nightBaker/fleans/releases) when
+you run these commands.
 :::
 
 ## Verify the images the bundle pulls
@@ -56,7 +55,7 @@ done
 
 Each `cosign verify` exits 0 and prints a JSON object containing a `Bundle` block with `tlogEntries` proving the signature was logged to the public Rekor transparency log.
 
-`docker compose pull` does NOT verify signatures by default; for enforcement, run an admission controller (Kyverno + Sigstore policy) or pre-pull via `docker pull --policy=verify` (Docker 25+ with content trust enabled).
+`docker compose pull` does NOT verify signatures, and Docker Content Trust does not check cosign keyless signatures. To enforce them, run `cosign verify` (above) before every `docker compose up`, pin the verified images by digest in `.env` (`FLEANS_CORE_IMAGE=ghcr.io/nightbaker/fleans-api@sha256:…`), or, on Kubernetes, use an admission controller (Kyverno or the Sigstore policy controller).
 
 ## 2. Run the stack
 
@@ -310,5 +309,5 @@ For the components and ports each service uses, see
   selection, external-Postgres connection-string contract, migration model.
 - [Authentication](/fleans/reference/authentication/) — OIDC setup for the
   admin UI, JWT validation for the API.
-- [Cutting a Release](https://github.com/nightBaker/fleans/blob/main/docs/runbooks/release.md) —
-  maintainer runbook for publishing a new compose bundle.
+- [Releases](https://github.com/nightBaker/fleans/releases) — every release's compose bundle and
+  notes.

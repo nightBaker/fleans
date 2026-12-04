@@ -94,8 +94,11 @@ builder.Build().Run();
 ```
 
 ```bash
-Fleans__ExternalTaskWorker__EngineUrl=http://fleans-api:8080 dotnet run
+# From your machine, against the Compose bundle's API port
+Fleans__ExternalTaskWorker__EngineUrl=http://localhost:8081 dotnet run
 ```
+
+Inside the bundle's network the API is `http://fleans-core:8080`.
 
 The handler is resolved from a fresh DI scope for every task. Pass a `parameterSchema` to
 `AddExternalTaskHandler` to give the editor typed inputs. `category`, `visibility` and
