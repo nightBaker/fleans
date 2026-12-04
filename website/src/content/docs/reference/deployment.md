@@ -260,8 +260,9 @@ What to open between hosts:
 - **HTTP 8080**: on the REST hosts (Core / Combined / Api) from your services, load balancer and
   custom-task workers; on the admin UI from operators.
 - **PostgreSQL, Redis, Kafka**: from every Fleans process except the custom-task workers, which need
-  only their own databases. Every process applies the schema at startup, so its database user must
-  be allowed to create tables.
+  only their own databases. Every process applies the schema at startup and the read model creates
+  and drops monthly partitions while it runs, so its database user needs DDL rights (ownership of
+  the schema), not only `INSERT/UPDATE/SELECT/DELETE`.
 
 Each silo writes its address and ports into the membership table, and the others dial exactly that
 address. A container on a Docker bridge network advertises its container IP, which other hosts
@@ -334,6 +335,36 @@ C from operators; `5432` and `6379` from A, B and C. Check with `curl -fsS http:
 `--stop-timeout 60` and `shutdownTimeoutSeconds=50` give a silo time to leave the cluster and hand
 over its instances when it is stopped — see [High availability](/fleans/reference/high-availability/).
 Add hosts by repeating the Core or Worker command; put a load balancer in front of the REST hosts.
+
+### Amazon ECS and Fargate
+
+The same processes and settings run as ECS services, one task definition per role. What differs
+from the Docker example:
+
+- **Networking.** Fargate has no host network mode; use `awsvpc`. Each task then has its own
+  ENI, and the silo detects and advertises the task's private IP by itself, so silos in different
+  tasks reach each other without `--network host` or `Orleans__Endpoints__AdvertisedIPAddress`.
+- **Security groups.** Allow `11111` between the silo tasks, `30000` from the Web, MCP and
+  REST-only API tasks to the silo tasks, `8080` from your load balancer to the REST and admin UI
+  tasks, and `5432` / `6379` (or your Kafka port) from every Fleans task to the stores.
+- **Health checks.** The images have no `curl`. Use the target group's HTTP check on `/health`,
+  or a container health check that speaks HTTP over bash's `/dev/tcp`:
+
+  ```json
+  "healthCheck": {
+    "command": ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080 && printf \"GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && read r <&3 && [[ \"$r\" == *200* ]]'"],
+    "interval": 10, "timeout": 5, "retries": 3, "startPeriod": 60
+  }
+  ```
+
+- **Stopping.** Set the silo containers' `stopTimeout` to `60` (Fargate allows up to 120) and
+  `shutdownTimeoutSeconds=50` in their environment, the same pair as `--stop-timeout 60` above, so a
+  stopping silo leaves the cluster before ECS kills it.
+- **Environment files.** ECS environment files from S3 take values literally, like `--env-file`
+  (see the caution above).
+- **Membership.** Leave `Fleans__Kubernetes__Enabled` unset (it needs the Kubernetes API); a task
+  that dies is declared dead by the other silos' probes, as described in
+  [High availability](/fleans/reference/high-availability/).
 
 ## Reverse proxy and TLS termination
 

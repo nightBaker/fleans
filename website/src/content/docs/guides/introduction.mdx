@@ -40,8 +40,8 @@ the REST API on `fleans-api`.
   own it defaults to `Combined`, which also does the Worker role's work.
 - **`fleans-web`** — Blazor admin UI for deploying BPMN diagrams and inspecting running workflows
   (service `fleans-management` in the Compose bundle).
-- **`fleans-worker`** — Orleans silo (Worker role) running script tasks and the conditions of
-  conditional start events. Gateway conditions are evaluated on the Core silo. Without a worker
+- **`fleans-worker`** — Orleans silo (Worker role) running script tasks, the conditions of
+  conditional start events and the read-model projector that keeps the instance lists up to date. Gateway conditions are evaluated on the Core silo. Without a worker
   silo, that work falls back to the other silos.
 - **`fleans-mcp`** — MCP server for AI-tool integrations.
 - *(optional)* **custom worker host** — a .NET process you build to add your own task types.

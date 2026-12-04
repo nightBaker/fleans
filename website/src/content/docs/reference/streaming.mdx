@@ -374,7 +374,8 @@ The third-party Redis stream provider resolves a non-keyed `IConnectionMultiplex
 Fleans subscribes to streams only through implicit subscriptions: each handler grain declares the
 stream namespaces it consumes, and Orleans routes events by that declaration. So there is no
 subscription state to store, and no `PubSubStore` grain storage to configure. Every silo in the
-cluster, custom-worker hosts included, uses this mode through `AddFleanStreaming`; a host that
+cluster uses this mode through `AddFleanStreaming` (custom-task workers are gRPC clients and use no
+streams); a host that
 registers its stream provider by hand must call
 `ConfigureStreamPubSub(StreamPubSubType.ImplicitOnly)` too.
 

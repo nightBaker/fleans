@@ -39,13 +39,26 @@ Authentication__RequireHttpsMetadata=false
 
 | Key | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `Authority` | Yes (to enable auth) | *(absent — auth disabled)* | OIDC issuer URL. When set, all API endpoints require a valid JWT. |
-| `Audience` | No | `fleans-api` (MCP server: `fleans-mcp`) | Expected `aud` claim in the JWT. |
+| `Authority` | Yes (to enable auth) | *(absent — auth disabled)* | OIDC issuer URL. When set, all API endpoints require a valid JWT. It must be **both** reachable from the API and MCP pods (they fetch `/.well-known/openid-configuration` from it) **and** equal to the `iss` claim of the tokens — see [Issuer and reachability](#issuer-and-reachability). |
+| `Audience` | No | `fleans-api` (MCP server: `fleans-mcp`) | Expected `aud` claim in the JWT. One key for both hosts: setting it in shared configuration (the Helm chart's `extraEnv`, a shared env file) changes the API's and the MCP server's audience together. |
 | `RequireHttpsMetadata` | No | `true` | Set to `false` only for local dev with an HTTP-only IdP (e.g., Keycloak dev mode). |
 | `UserIdClaim` | No | `preferred_username` | JWT claim holding the acting user id for user-task claim/complete. Its values must match what your BPMN `camunda:assignee` / `camunda:candidateUsers` contain. `sub` is also accepted. |
 | `RoleClaim` | No | `roles` | JWT claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker`; one claim entry per role). Read by the API and the Admin UI. See [Authorization (roles)](/fleans/reference/authorization/). |
 | `TaskTypesClaim` | No | `fleans_task_types` | JWT claim listing the task types a `worker`-only caller may run over gRPC. See [External-task workers](/fleans/reference/authorization/#external-task-workers). |
 | `GroupsClaim` | No | `groups` | JWT claim holding the caller's groups for `candidateGroups` checks and [deploy reviewer groups](/fleans/guides/deployments/#who-may-approve) (one claim entry per group). Also read by the Admin UI from the sign-in (ID token or UserInfo). Set it to `roles` to use roles instead. |
+
+### Issuer and reachability
+
+Fleans has no separate metadata address or valid-issuer setting: the API and the MCP server
+download the signing keys from `Authority` and accept only tokens whose `iss` equals the issuer
+that discovery document names. So the URL you set must work from inside the cluster **and** be the
+URL the IdP writes into tokens. This is the usual failure on Kubernetes: clients get tokens from the
+public IdP URL (`https://idp.example.com/realms/fleans`), while the pods can only reach an internal
+one (`http://keycloak.idp.svc:8080/realms/fleans`). Either way one side fails — the pods can't fetch
+the keys, or every token is rejected with `invalid_token` (issuer). Make the public URL resolvable
+and reachable from the pods (split-horizon DNS, or hairpin through the Ingress), or configure the
+IdP to issue tokens with the internal URL as its issuer (Keycloak: `KC_HOSTNAME`), and set
+`Authority` to that one URL everywhere.
 
 ## Behavior when enabled
 
@@ -241,7 +254,7 @@ The manual regression test plans for authentication live at:
 | Symptom | Likely cause |
 |---------|-------------|
 | `401` with no `WWW-Authenticate` response header | `Authority` URL is unreachable or the OIDC discovery endpoint returned an error at startup |
-| `401` with `invalid_token` in `WWW-Authenticate` | `Audience` mismatch — the token's `aud` claim doesn't match the configured value |
+| `401` with `invalid_token` in `WWW-Authenticate` | `Audience` mismatch — the token's `aud` claim doesn't match the configured value — or issuer mismatch: the token's `iss` is not the `Authority` URL (see [Issuer and reachability](#issuer-and-reachability)) |
 | `401` on `/health` or `/alive` | Not expected — these endpoints are always anonymous; check for a reverse proxy stripping the path |
 | `403` `UserId does not match the authenticated user` on claim/complete | The body `UserId` differs from the token's `UserIdClaim` value. Omit `UserId` or send the token's value |
 | `403` on every endpoint with a valid token | The token has no Fleans role in `Authentication:RoleClaim`. See [Authorization (roles)](/fleans/reference/authorization/#troubleshooting) |

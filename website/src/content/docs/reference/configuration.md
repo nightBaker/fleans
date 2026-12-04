@@ -163,7 +163,7 @@ Subscribers built on `Fleans.ExternalTasks.Sdk` read `Fleans:LifecycleEventSubsc
 
 ### Reminders (timers)
 
-Every pending BPMN timer is one Orleans reminder. Every silo — engine and custom worker hosts — must use the same provider.
+Every pending BPMN timer is one Orleans reminder. Every silo must use the same provider. Custom-task workers are not silos and need no reminder settings.
 
 | Env var | Config key | Read at | Default |
 | --- | --- | --- | --- |
@@ -183,7 +183,7 @@ Every pending BPMN timer is one Orleans reminder. Every silo — engine and cust
 
 ### Clustering (Orleans membership)
 
-The membership table decides which silo is alive. Every silo **and** every Orleans client (Web, MCP, custom worker hosts) of one cluster must use the same provider — the table is also the clients' gateway list.
+The membership table decides which silo is alive. Every silo **and** every Orleans client (Web, MCP, `Fleans.Api` with `Fleans:Role=Api`) of one cluster must use the same provider — the table is also the clients' gateway list.
 
 | Env var | Config key | Read at | Default |
 | --- | --- | --- | --- |

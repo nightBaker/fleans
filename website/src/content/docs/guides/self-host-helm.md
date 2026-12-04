@@ -229,8 +229,11 @@ kubectl create secret generic fleans-pg \
 
 Keep `Maximum Pool Size` in the string. Without it, each pod's pool can grow to 100 connections, and a few replicas exhaust the server's `max_connections`. Size it with the [connection budget](/fleans/reference/persistence/#connection-budget). The chart does not check an external server's limit.
 
-The Postgres user needs `CREATE TABLE` on first boot (for migrations), then
-only `INSERT/UPDATE/SELECT/DELETE` thereafter.
+The Postgres user needs DDL rights on the schema at every start, not only on first boot: each
+process applies the migrations at startup, the read model creates its monthly partitions
+(`CREATE TABLE … PARTITION OF`) on start and ahead of time, and purges drop old ones. Give the
+Fleans user ownership of its schema; a role limited to `INSERT/UPDATE/SELECT/DELETE` fails at
+startup.
 
 ### Redis durability
 
@@ -297,7 +300,8 @@ clustering:
 
 Create the database first; Fleans creates its tables on first boot. While the membership
 database is unreachable no silo can join and none can be declared dead, so give it the same
-availability as the workflow database. Custom worker hosts must use the same provider.
+availability as the workflow database. Custom-task workers don't join the cluster, so they need
+none of this.
 
 `clustering.kubernetes.enabled` (on by default) turns on Orleans Kubernetes hosting: when a silo
 pod is deleted — scale-down, eviction, node loss — the silo is removed from membership at once,
@@ -400,7 +404,11 @@ extraEnv:
 
 The chart wires the Web pods' env from this `Secret`. The core, `api` and `mcp` pods get
 `auth.authority` too and then require JWT bearer tokens — audience `fleans-api` for REST,
-`fleans-mcp` for MCP, so have your IdP issue both. With auth on, the `plugins` worker needs a
+`fleans-mcp` for MCP, so have your IdP issue both. The chart has no audience value; an
+`Authentication__Audience` in `extraEnv` changes the REST and the MCP audience together.
+`auth.authority` must be reachable from the pods **and** equal to the tokens' `iss` claim — an IdP
+known by a public URL outside the cluster and an internal one inside is the most common reason for
+`401 invalid_token`; see [Issuer and reachability](/fleans/reference/authentication/#issuer-and-reachability). With auth on, the `plugins` worker needs a
 token as well: set `Fleans__ExternalTaskWorker__AccessToken` in `plugins.env`.
 
 The admin UI honours forwarded headers only from the addresses in
