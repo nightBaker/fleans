@@ -16,6 +16,8 @@ sample workflow through the admin UI, and starts an instance via the REST API.
 ## Prerequisites
 
 - **Docker Engine 24+** with the Compose v2 plugin (`docker compose version`).
+- **`unzip`**, and either the **`gh` CLI** signed in to GitHub (`gh auth status`) or `curl` — see
+  the two tabs below.
 - **~2 GB free disk** for images and the Postgres data volume.
 
 No .NET SDK, no source checkout — the bundle pulls signed container images from
@@ -117,6 +119,7 @@ immediately. Verify the result in the admin UI: on the **Workflows** page, click
 
 ## Where to next
 
+- [User Tasks](/fleans/guides/user-tasks/) and [Service Tasks](/fleans/guides/service-tasks/) — add a person or your own code to the workflow.
 - [Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) — `.env` reference, secrets, upgrades, troubleshooting.
 - [Self-host with Helm](/fleans/guides/self-host-helm/) — Kubernetes install.
 - [REST API reference](/fleans/reference/api/) — wire shapes for every endpoint.

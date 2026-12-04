@@ -55,7 +55,7 @@ Redis streaming (the default provider) uses a third-party Orleans stream-provide
 
 ### AzureQueue
 
-`QueueNames` list length (default `8` entries). Tune by populating `Fleans__Streaming__AzureQueue__QueueNames__0..N` environment variables.
+`QueueNames` list length (default `8` entries). Tune by populating `Fleans__Streaming__AzureQueue__QueueNames__0..N` environment variables. **Next release:** the list replaces the defaults; on v1.0.0-beta and earlier it is appended to the eight default names (see [Streaming](/fleans/reference/streaming/#orleans-parallelism-all-queue-backed-providers)).
 
 ## Persistence query pagination
 

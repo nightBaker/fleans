@@ -113,6 +113,6 @@ flows, plus message/signal/timer/error boundary events and compensation handlers
 />
 
 :::note
-Pools and Lanes (cross-organisation collaboration) are not implemented. The core
-execution semantics cover the vast majority of orchestration use cases.
+Pools and lanes are accepted: a collaboration deploys its executable pool's process, and lanes are
+kept in the BPMN. Message flows between pools are not executed, and lanes don't assign work.
 :::

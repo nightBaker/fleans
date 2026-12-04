@@ -7,6 +7,10 @@ The Admin UI ships with an embedded BPMN editor (powered by [bpmn-js](https://bp
 that lets you open several diagrams at once, switch between them without losing work,
 and deploy any open diagram as a new process version.
 
+Open it at `/editor` on the admin UI — <http://localhost:8080/editor> with the
+[Compose bundle](/fleans/guides/self-host-docker-compose/). `/editor/{processKey}` opens the latest
+version of a deployed process.
+
 ## Layout
 
 | Area | What it does |

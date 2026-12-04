@@ -48,6 +48,7 @@ timers or messages, and sub-processes for encapsulating reusable logic.
 
 :::note
 BPMN also defines **Pools** and **Lanes** for modelling cross-organisation collaboration.
-Fleans does not currently support these constructs, but the core execution semantics
-(events, activities, gateways, flows) cover the vast majority of orchestration use cases.
+Fleans accepts them: a collaboration deploys the process of its executable pool, and lanes stay in
+the BPMN. Message flows between pools are not executed, and lanes don't assign work — see
+[BPMN Support](/fleans/concepts/bpmn-support/).
 :::

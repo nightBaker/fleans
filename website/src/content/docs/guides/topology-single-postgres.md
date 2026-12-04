@@ -80,7 +80,7 @@ services:
       Fleans__Role: Combined
       shutdownTimeoutSeconds: "50"
     stop_grace_period: 60s   # leave the membership table before SIGKILL
-    ports: ["8080:8080"]
+    ports: ["8081:8080"]
     healthcheck: *http-health
     depends_on:
       postgres: { condition: service_healthy }
@@ -89,7 +89,7 @@ services:
   fleans-web:
     image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.0-beta}
     environment: *fleans-env
-    ports: ["8081:8080"]
+    ports: ["8080:8080"]
     depends_on:
       fleans: { condition: service_healthy }
     restart: unless-stopped
@@ -114,8 +114,8 @@ echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" > .env
 docker compose up -d --wait
 ```
 
-The REST API is on <http://localhost:8080>, the admin UI on
-<http://localhost:8081>, and the plugin worker serves the Camunda `/engine-rest` API on
+The admin UI is on <http://localhost:8080>, the REST API on
+<http://localhost:8081> (the same ports as the Compose bundle), and the plugin worker serves the Camunda `/engine-rest` API on
 <http://localhost:8082>. Drop the `fleans-plugins` service if you don't use the plugins.
 
 To use a PostgreSQL server you already have, delete the `postgres` service and point

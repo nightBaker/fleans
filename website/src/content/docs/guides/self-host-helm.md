@@ -237,6 +237,13 @@ startup.
 
 ### Redis durability
 
+:::note[Next release]
+The chart mounts an `emptyDir` at `/data` when `redis.persistentVolume.enabled=false`. The v1.0.0-beta
+chart mounts nothing there; the Redis image's `/data` belongs to UID 999 while the pod runs as UID
+1000, so Redis may fail to create its AOF directory and restart in a loop. On v1.0.0-beta set
+`redis.persistentVolume.enabled=true`, or move reminders and streams off Redis.
+:::
+
 On a default install the bundled Redis holds the Orleans membership table, every pending
 BPMN timer and the stream queues, in an `emptyDir` (`redis.persistentVolume.enabled=false`).
 A Redis container restart (an OOM kill) keeps it, but a pod that is deleted or moved — eviction,

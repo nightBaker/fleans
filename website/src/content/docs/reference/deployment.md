@@ -203,7 +203,8 @@ as in [Running without Redis](/fleans/guides/self-host-helm/#running-without-red
 
 ### Probes and resources
 
-The chart sets these probes on every Fleans pod (the plugins pod uses `/health` for both):
+The chart sets these probes on every Fleans pod (the plugins pod uses `/health` for both; the MCP pod
+uses its named port `mcp`, 5200, instead of `http`):
 
 ```yaml
 livenessProbe:

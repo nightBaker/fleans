@@ -408,7 +408,7 @@ Throughput across the queue-backed providers is governed by two independent clas
 |---|---|---|---|
 | Redis | `Fleans__Streaming__Redis__TotalQueueCount` | `8` | |
 | Kafka | `Fleans__Streaming__Kafka__QueueCount` | `8` | |
-| AzureQueue | `Fleans__Streaming__AzureQueue__QueueNames__0..N` | 8 entries (`fleans-stream-0..7`) | No scalar count — tuning above OR below 8 requires populating the explicit list by hand. Mid-deployment length changes rehash Stream IDs across queues. |
+| AzureQueue | `Fleans__Streaming__AzureQueue__QueueNames__0..N` | 8 entries (`fleans-stream-0..7`) | No scalar count — tuning above OR below 8 requires populating the explicit list by hand. **Next release:** a configured list replaces the eight defaults. On v1.0.0-beta and earlier it is appended to them, so `QueueNames__0..3` gives 12 queues and the count cannot go below 8. Mid-deployment length changes rehash Stream IDs across queues. |
 
 **Use the same value on every silo.** Every silo must run with the same queue count (and, for AzureQueue, the same `QueueNames` list). Orleans does not check this: silos with different values route the same stream to different queues, and workflows stall with no error in the logs. Set the value explicitly in shared configuration rather than per host.
 

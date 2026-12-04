@@ -118,6 +118,10 @@ How many buckets the subscriptions of one signal name are spread over. Each buck
 | `Fleans__Streaming__Kafka__Brokers` | `Fleans:Streaming:Kafka:Brokers` | `Fleans.ServiceDefaults` (binding) | — |
 | `Fleans__Streaming__Kafka__ConsumerGroup` | `Fleans:Streaming:Kafka:ConsumerGroup` | (binding) | `"fleans"` |
 | `Fleans__Streaming__Kafka__TopicPrefix` | `Fleans:Streaming:Kafka:TopicPrefix` | (binding) | `"fleans-"` |
+| `Fleans__Streaming__Kafka__EnableIdempotence` | `Fleans:Streaming:Kafka:EnableIdempotence` | (binding) | `true` — idempotent producer; requires `Acks=All`, checked at startup |
+| `Fleans__Streaming__Kafka__Acks` | `Fleans:Streaming:Kafka:Acks` | (binding) | `All` (`Leader` or `None` only with `EnableIdempotence=false`; a mismatch fails at startup, a value other than `All` logs Warning 11101) |
+| `Fleans__Streaming__Kafka__PollTimeout` | `Fleans:Streaming:Kafka:PollTimeout` | (binding) | `00:00:00.050` — how long one receiver poll waits for records |
+| `Fleans__Streaming__Kafka__AdminTimeout` | `Fleans:Streaming:Kafka:AdminTimeout` | (binding) | `00:00:10` — timeout of the Kafka metadata calls (topic check at startup, partition sync of the receivers) |
 | `Fleans__Streaming__Kafka__EnableDeadLetterQueue` | `Fleans:Streaming:Kafka:EnableDeadLetterQueue` | (binding) | `false` (see [Streaming](/fleans/reference/streaming/#poison-records-and-the-dead-letter-topic)) |
 | `Fleans__Streaming__Kafka__DeadLetterTopicSuffix` | `Fleans:Streaming:Kafka:DeadLetterTopicSuffix` | (binding) | `"-dlq"` |
 | `Fleans__Streaming__Kafka__DeliveryRetryWindow` | `Fleans:Streaming:Kafka:DeliveryRetryWindow` | (binding) | unset — `MaxEventDeliveryTime` applies |

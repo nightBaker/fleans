@@ -54,6 +54,9 @@ If the engine cannot register a user task because of a transient cluster or stor
 A minimal user task with required-output declarations:
 
 ```xml
+<!-- Requires on <bpmn:definitions>:
+     xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+     xmlns:fleans="https://fleans.io/schema/bpmn/1.0" -->
 <bpmn:userTask id="Approval" name="Approve request"
                camunda:assignee="alice">
   <bpmn:extensionElements>

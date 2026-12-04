@@ -311,7 +311,7 @@ services:
   fleans-api:
     image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:1.0.0-beta}
     environment: { <<: *fleans-env, Fleans__Role: Api }
-    ports: ["8080:8080"]
+    ports: ["8081:8080"]
     restart: on-failure
     depends_on:
       fleans-core: { condition: service_healthy }
@@ -319,7 +319,7 @@ services:
   fleans-web:
     image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.0-beta}
     environment: *fleans-env
-    ports: ["8081:8080"]
+    ports: ["8080:8080"]
     restart: on-failure
     depends_on:
       fleans-core: { condition: service_healthy }
@@ -332,7 +332,8 @@ docker compose up -d --wait
 ```
 
 `citusdata/citus` is published for `amd64` only; on an ARM machine it runs under emulation and is
-slow. The REST API is on <http://localhost:8080>, the admin UI on <http://localhost:8081>. Scale a
+slow. The admin UI is on <http://localhost:8080>, the REST API on <http://localhost:8081> (the same ports
+as the Compose bundle). Scale a
 silo role with `docker compose up -d --scale fleans-core=3` (the silos publish no host ports).
 
 ## Sizing and scaling
