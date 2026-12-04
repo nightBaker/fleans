@@ -64,11 +64,16 @@ spec:
             periodSeconds: 5
           resources:
             {{- toYaml .Values.redis.resources | nindent 12 }}
-          {{- if .Values.redis.persistentVolume.enabled }}
+          # Always mounted: the image's /data belongs to UID 999, so a pod running as
+          # podSecurityContext.runAsUser could not write its AOF there (#1149).
           volumeMounts:
             - name: data
               mountPath: /data
-          {{- end }}
+      {{- if not .Values.redis.persistentVolume.enabled }}
+      volumes:
+        - name: data
+          emptyDir: {}
+      {{- end }}
   {{- if .Values.redis.persistentVolume.enabled }}
   volumeClaimTemplates:
     - metadata:

@@ -164,7 +164,7 @@ on the install command line via `--set` or pass a `-f my-values.yaml` overlay.
 | `postgres.persistentVolume.size` | `8Gi` | Size the PVC. |
 | `redis.enabled` | `true` | Needed while `clustering.provider`, `reminders.provider` or `streaming.provider` is `Redis` (the defaults). Set `false` once none is — see [Running without Redis](#running-without-redis). |
 | `redis.image.tag` | `"7-alpine"` | Pinned. |
-| `redis.persistentVolume.enabled` | `false` | Off by default. Redis writes its AOF file, but without this volume the file lives in the container, so a Redis pod restart loses the membership table, every pending BPMN timer and undelivered stream events. Turn it on, or move reminders and streams off Redis, in production — see [Redis durability](#redis-durability). |
+| `redis.persistentVolume.enabled` | `false` | Off by default. Redis writes its AOF file, but without this volume the file lives in an `emptyDir`, which survives a Redis container restart but not a deleted or rescheduled pod, which loses the membership table, every pending BPMN timer and undelivered stream events. Turn it on, or move reminders and streams off Redis, in production — see [Redis durability](#redis-durability). |
 | `auth.authority` | `""` | OIDC issuer URL, stamped on the Web, core, `api` and `mcp` pods. Leaving empty disables auth everywhere. |
 | `auth.clientId` | `""` | Web admin UI OIDC client ID. |
 | `auth.clientSecretExistingSecret` | `""` | Reference a `Secret` with key `client-secret`. **Use this in production.** |
@@ -235,8 +235,9 @@ only `INSERT/UPDATE/SELECT/DELETE` thereafter.
 ### Redis durability
 
 On a default install the bundled Redis holds the Orleans membership table, every pending
-BPMN timer and the stream queues, with no volume (`redis.persistentVolume.enabled=false`).
-A Redis pod restart — eviction, node drain, OOM kill — then loses the pending timers and
+BPMN timer and the stream queues, in an `emptyDir` (`redis.persistentVolume.enabled=false`).
+A Redis container restart (an OOM kill) keeps it, but a pod that is deleted or moved — eviction,
+node drain, an upgrade that replaces the pod — loses the pending timers and
 undelivered stream events: the instances waiting on them stall, and nothing registers the
 timers again. Before production, do one of:
 

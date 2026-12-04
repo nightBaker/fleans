@@ -79,9 +79,9 @@ Each entry gives the symptom, what to check, and what to do. For element-level c
 
 **Symptom:** after the chart's Redis pod restarts, timers that were waiting never fire, and stream entries that were not yet delivered are gone.
 
-**Check:** `redis.persistentVolume.enabled` (default `false`) and `reminders.provider` (default `Redis`). The bundled Redis has AOF on, but without the persistent volume its data directory is not kept across a pod restart.
+**Check:** `redis.persistentVolume.enabled` (default `false`) and `reminders.provider` (default `Redis`). The bundled Redis has AOF on, but without the persistent volume its data directory is an `emptyDir`, which is not kept when the pod is deleted or rescheduled.
 
-**Action:** for production, set `reminders.provider=Postgres` (requires `persistence.provider=Postgres`) and use Kafka or another durable stream provider, or at least enable `redis.persistentVolume.enabled`. Instances whose timers were lost must be moved on through the API. The Compose bundle behaves the same way when its Redis container is recreated.
+**Action:** for production, set `reminders.provider=Postgres` (requires `persistence.provider=Postgres`) and use Kafka or another durable stream provider, or at least enable `redis.persistentVolume.enabled`. Instances whose timers were lost must be moved on through the API. The Compose bundle behaves the same way after `docker compose down` and `up`, which give its Redis a new, empty volume.
 
 ## Orleans Dashboard returns 404
 

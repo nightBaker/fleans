@@ -183,14 +183,24 @@ To back up and restore the database (the bundle's Postgres requires its password
 local connections), follow [Backup and restore](/fleans/guides/backup-restore/).
 
 Redis holds Orleans cluster membership, reminders (pending BPMN timers) and the
-stream queues. The bundle gives the Redis container no volume: Redis saves its
-data with its default settings to the container's own disk, so a plain restart
-(`docker compose restart orleans-redis`, a host reboot) keeps it. Removing or
-recreating the container — `docker compose down`, an image or settings change —
-**loses pending timers and undelivered stream events**, so in-flight instances
-can stall. Recreate Redis only with no instances in flight, or move reminders
-and streams off Redis for production
-(see [Configuration → Redis](/fleans/reference/configuration/#redis)). There is no stream
+stream queues. The bundle declares no volume for Redis, so its data lands in the
+anonymous volume the Redis image declares for `/data`, saved with Redis's default
+snapshot settings. A restart (`docker compose restart orleans-redis`, a host
+reboot) and a recreation by `docker compose up -d` (an image or settings change)
+keep that volume. `docker compose down` followed by `up`, or `down -v`, starts
+Redis on a new, empty volume and **loses pending timers and undelivered stream
+events**, so in-flight instances can stall. For production, give Redis a named
+volume in your override file, or move reminders and streams off Redis
+(see [Configuration → Redis](/fleans/reference/configuration/#redis)).
+
+Membership is a different case: the bundle wires it to Redis with
+`Orleans__Clustering__ProviderType` and `Orleans__Clustering__ServiceKey` on every
+service, and an override file cannot remove keys. Setting
+`Fleans__Clustering__Provider=Postgres` on top of them fails at startup with
+`… conflicts with the Orleans:Clustering section`. To move membership to
+Postgres, delete those two lines from `docker-compose.yaml` on every service and
+then set `Fleans__Clustering__Provider=Postgres`. Reminders and streams can be
+moved with an override alone. There is no stream
 pub-sub state to lose: subscriptions are implicit only.
 **Never** wipe Postgres without a backup.
 

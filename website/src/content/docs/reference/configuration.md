@@ -216,6 +216,8 @@ Fleans__Streaming__Provider=Kafka
 Persistence__Provider=Postgres
 ```
 
+The [Compose bundle](/fleans/guides/self-host-docker-compose/) sets `Orleans__Clustering__ProviderType=Redis` on every service, which conflicts with `Fleans__Clustering__Provider=Postgres` (the host fails at startup); remove those `Orleans__Clustering__*` lines from its `docker-compose.yaml` before switching membership. An override file can still move reminders and streams.
+
 Without Redis the Web admin UI keeps its ASP.NET Core Data Protection keys (sign-in cookies) inside the process, so with OIDC enabled run one Web instance.
 
 ### Load shedding
