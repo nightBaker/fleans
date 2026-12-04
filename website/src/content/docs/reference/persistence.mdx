@@ -21,24 +21,7 @@ Set `Persistence__Provider` (case-insensitive: `Sqlite` or `Postgres`) on every 
 <Tabs syncKey="deployment-tool">
 <TabItem label="Compose bundle">
 
-The Compose bundle runs on PostgreSQL: its `postgres` service and `Persistence__Provider: Postgres` on every Fleans service. To point it at an external Postgres, create a `docker-compose.override.yaml` next to the bundle's `docker-compose.yaml`:
-
-```yaml
-x-db: &db
-  ConnectionStrings__fleans: "Host=my-external-pg;Database=fleans;Username=fleans;Password=secret;Maximum Pool Size=20"
-
-services:
-  fleans-core:
-    environment: *db
-  fleans-worker:
-    environment: *db
-  fleans-management:
-    environment: *db
-  fleans-mcp:
-    environment: *db
-```
-
-`docker compose up -d` from the bundle directory merges the override automatically. See [Self-host with Docker Compose → External Postgres](/fleans/guides/self-host-docker-compose/#5-external-postgres).
+The Compose bundle runs on PostgreSQL: its `postgres` service and `Persistence__Provider: Postgres` on every Fleans service. To point it at an external Postgres, override `ConnectionStrings__fleans` on every Fleans service in a `docker-compose.override.yaml` — the example is in [Self-host with Docker Compose → External Postgres](/fleans/guides/self-host-docker-compose/#5-external-postgres).
 
 </TabItem>
 <TabItem label="Helm">

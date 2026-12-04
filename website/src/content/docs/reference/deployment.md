@@ -89,36 +89,8 @@ variables, the telemetry dashboard, backups and troubleshooting.
 
 Only image tags, ports, passwords, the cluster id and the OIDC settings come from `.env`. Every
 other setting is a literal in `docker-compose.yaml`; change it in a `docker-compose.override.yaml`
-you create next to it, which `docker compose` merges automatically:
-
-```yaml
-# docker-compose.override.yaml
-x-managed: &managed
-  ConnectionStrings__fleans: "Host=db.example.internal;Database=fleans;Username=fleans;Password=${PG_PASSWORD};Maximum Pool Size=20"
-  ConnectionStrings__fleans-query: "Host=db-replica.example.internal;Database=fleans;Username=fleans_ro;Password=${PG_RO_PASSWORD}"
-  # The bundle sets the Redis connection under both names; override both.
-  ConnectionStrings__orleans-redis: "redis.example.internal:6379,password=${REDIS_PASSWORD}"
-  ConnectionStrings__orleans_redis: "redis.example.internal:6379,password=${REDIS_PASSWORD}"
-
-services:
-  fleans-core:
-    environment: *managed
-  fleans-worker:
-    environment: *managed
-  fleans-management:
-    environment: *managed
-  fleans-mcp:
-    environment: *managed
-```
-
-Add `PG_PASSWORD`, `PG_RO_PASSWORD` and `REDIS_PASSWORD` to `.env`. The bundled `postgres` and
-`orleans-redis` containers then run unused; to drop them, delete those services and the
-`depends_on` entries that name them from `docker-compose.yaml`.
-
-The connection-string keys are the names the processes expect: `fleans` (write), `fleans-query`
-(optional read replica — falls back to `fleans`), `fleans-journal` (optional database for the
-workflow journal — falls back to `fleans`; see [Separate journal database](/fleans/reference/persistence/#separate-journal-database)),
-and `orleans-redis` (clustering, reminders and streams while they use Redis).
+next to it. The override example for a managed PostgreSQL, read replica and Redis is in
+[Self-host with Docker Compose → External Postgres](/fleans/guides/self-host-docker-compose/#5-external-postgres).
 
 ### Scale Worker silos
 

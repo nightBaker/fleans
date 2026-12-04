@@ -223,13 +223,19 @@ host port `8081` and cannot be scaled this way; for more Core silos, see
 
 ## 5. External Postgres
 
-To use a managed Postgres (RDS, Cloud SQL, Aiven), point every service's
-connection string at it in your [override file](#overriding-what-env-cannot-reach):
+To use a managed Postgres (RDS, Cloud SQL, Aiven), and optionally a managed Redis, point every
+service's connection strings at them in your [override file](#overriding-what-env-cannot-reach).
+This is the one example the other pages link to:
 
 ```yaml
 # docker-compose.override.yaml
 x-db: &db
-  ConnectionStrings__fleans: "Host=my-pg.example.com;Port=5432;Database=fleans;Username=fleans;Password=<secret>;Ssl Mode=Require;Maximum Pool Size=20"
+  ConnectionStrings__fleans: "Host=my-pg.example.com;Port=5432;Database=fleans;Username=fleans;Password=${PG_PASSWORD};Ssl Mode=Require;Maximum Pool Size=20"
+  # Optional: a read replica for the lists (falls back to fleans)
+  ConnectionStrings__fleans-query: "Host=my-pg-replica.example.com;Database=fleans;Username=fleans_ro;Password=${PG_RO_PASSWORD}"
+  # Optional: a managed Redis. The bundle sets the Redis connection under both names; override both.
+  ConnectionStrings__orleans-redis: "redis.example.com:6379,password=${REDIS_PASSWORD}"
+  ConnectionStrings__orleans_redis: "redis.example.com:6379,password=${REDIS_PASSWORD}"
 
 services:
   fleans-core:
@@ -242,8 +248,14 @@ services:
     environment: *db
 ```
 
-The bundled `postgres` container then runs unused. To drop it, delete the `postgres`
-service, its volume and the `depends_on: postgres` entries from `docker-compose.yaml`.
+Add `PG_PASSWORD` (and `PG_RO_PASSWORD`, `REDIS_PASSWORD` if you use them) to `.env`. The
+connection-string keys are the names the processes expect: `fleans` (write), `fleans-query`
+(read replica), `fleans-journal` (optional database for the workflow journal — see
+[Separate journal database](/fleans/reference/persistence/#separate-journal-database)) and
+`orleans-redis` (clustering, reminders and streams while they use Redis).
+
+The bundled `postgres` (and `orleans-redis`) containers then run unused. To drop one, delete the
+service, its volume and the `depends_on` entries that name it from `docker-compose.yaml`.
 Size `Maximum Pool Size` with the [connection budget](/fleans/reference/persistence/#connection-budget).
 
 Every Fleans service applies the schema migrations at startup (serialized by an advisory
