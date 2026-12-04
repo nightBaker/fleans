@@ -324,6 +324,8 @@ These are standard ASP.NET Core / .NET runtime keys, not Fleans-specific — lis
 | `Orleans__Endpoints__GatewayPort` | Port Orleans clients (Web, MCP, `Fleans:Role=Api`) connect to on every silo. Default `30000`. Silos only. |
 | `Orleans__Endpoints__AdvertisedIPAddress` | Address a silo writes into the membership table for the others to dial. Default: detected from the host's network interfaces. See [Running the containers yourself](/fleans/reference/deployment/#running-the-containers-yourself). |
 | `HTTP_PORTS` | Plain-port Kestrel binding, the same as `ASPNETCORE_HTTP_PORTS`; the images listen on `8080` by default. |
+| `Logging__LogLevel__Default` | Minimum log level, also for the OTLP log exporter. The `fleans-api`, `fleans-web` and `fleans-worker` images default to `Warning`; set `Information` to see the Information EventIds. Per category: `Logging__LogLevel__<category>` — see [Filtering by log level](/fleans/reference/troubleshooting-logs-debugging/#filtering-by-log-level). |
+| `Orleans__EnableDistributedTracing` | `true` makes Orleans emit a span per grain call (the `Microsoft.Orleans.*` activity sources). Off unless set; the Compose bundle sets it, the Helm chart does not (add it with `extraEnv`). |
 
 ## Deployment-specific cross-references
 

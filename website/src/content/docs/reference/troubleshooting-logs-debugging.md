@@ -95,7 +95,7 @@ The OTLP log exporter always includes scopes, so in a structured-log backend (Se
 
 ## Filtering by log level
 
-Per-category log levels use the standard `Microsoft.Extensions.Logging` configuration. With the released containers, set them as environment variables (`Logging__LogLevel__<category>`, with `.` kept in the category name). For example, to keep workflow-instance lines at Warning and above:
+The `fleans-api`, `fleans-web` and `fleans-worker` images log at **Warning** by default, and neither the Compose bundle nor the Helm chart changes it, so the Information and Debug lines in the table above are dropped before they reach the console or the OTLP exporter. Per-category log levels use the standard `Microsoft.Extensions.Logging` configuration. With the released containers, set them as environment variables (`Logging__LogLevel__<category>`, with `.` kept in the category name). For example, to keep workflow-instance lines at Warning and above:
 
 ```bash
 Logging__LogLevel__Default=Information
