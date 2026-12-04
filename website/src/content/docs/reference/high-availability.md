@@ -60,12 +60,18 @@ What drives the numbers:
 - **A timer that falls due during failover fires late, in one-minute steps.** When a timer is due, its
   callback calls the workflow instance. If that instance was on the lost silo and the silo is not
   yet declared dead, the call fails and the timer tries again one minute later (the timer
-  reminder's retry period). The timer is never lost and never fires twice, but it is late. A
+  reminder's retry period). The timer never fires twice, but it is late. A
   timer due while the Core silos' timer delivery slots are full is also deferred by a minute, and
   under a sustained overload it can be deferred again and again (`fleans.timer.deferred`, EventId
   10007; see [`Fleans:Timers:DeliveryConcurrency`](/fleans/reference/configuration/#reminders-timers)). In the
   drill this affected 83 of 150 timers that were due 2 seconds after the kill. Timers due after the
   cluster has recovered fire on time.
+- **A timer whose delivery keeps failing is dropped after 24 hours** (since v1.0.0-beta). The first
+  failed delivery logs Warning 10009, and the timer is retried once a minute. If the instance still
+  cannot take the timer a day later (its journal store is down, or it can no longer activate), the
+  reminder is removed with Error 10008 and the instance waits at the timer until you move it on
+  through the API. Alert on 10008. Time spent deferred by full delivery slots does not count
+  towards the 24 hours.
 - **A call that was already on its way to the lost silo can wait for the response timeout**
   (30 seconds, Orleans' default) before it fails. A REST call to the API then returns an error
   after about 30 seconds; retry it.
