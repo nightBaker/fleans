@@ -2,8 +2,8 @@ apiVersion: v2
 name: fleans
 description: Fleans BPMN workflow engine — Orleans silo cluster + Blazor admin UI + MCP server.
 type: application
-version: 0.15.0
-appVersion: "0.15.0"
+version: 1.0.0-beta
+appVersion: "1.0.0-beta"
 home: https://nightbaker.github.io/fleans/
 sources:
   - https://github.com/nightBaker/fleans

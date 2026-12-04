@@ -279,6 +279,6 @@ The full error-handling pattern is covered in the [Error Handling guide](/fleans
 - **Pair `assignee` with `candidateUsers` for fall-through.** A primary owner plus a backup pool keeps the task moveable when the primary is unavailable.
 - **Idempotent UI.** A user clicking "Submit" twice should be safe; the second call returns 404 because the completed task is no longer in the registry, but your UI should not double-post side effects.
 - **Surface `activityInstanceId` to consumers.** It is the only key the lifecycle endpoints accept — your task-list UI and any worker that wants to programmatically nudge a task must persist it.
-- **Subscribe instead of polling.** *Next release:* your backend can receive `UserTaskCreated`, `UserTaskAssigned`, `UserTaskCompleted` and the instance's outcome as they happen over a gRPC stream — see [Lifecycle events](/fleans/guides/lifecycle-events/).
+- **Subscribe instead of polling.** *Since v1.0.0-beta:* your backend can receive `UserTaskCreated`, `UserTaskAssigned`, `UserTaskCompleted` and the instance's outcome as they happen over a gRPC stream — see [Lifecycle events](/fleans/guides/lifecycle-events/).
 - **Batch polling at the `Read` rate-limit budget.** `GET /UserTasks` is on the `Read` policy; bulk-polling clients should respect that budget rather than hammering per-user endpoints.
 - **Validate on the server.** `expectedOutputs` is the engine's contract; do not skip it just because your UI also validates — a stray API client should not be able to complete a task without the required variables.
