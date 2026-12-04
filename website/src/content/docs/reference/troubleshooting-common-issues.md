@@ -19,6 +19,22 @@ Each entry gives the symptom, what to check, and what to do. For element-level c
 
 - [`tests/manual/71-unhandled-failure-fails-instance`](https://github.com/nightBaker/fleans/tree/main/tests/manual/71-unhandled-failure-fails-instance)
 
+## Instance stays Running, the token doesn't move
+
+**Symptom:** the instance is neither completed nor failed, and `GET /Instances/{id}/state` shows the same `activeActivities` for longer than expected.
+
+**Check** what the active activity is waiting for:
+
+- **A plain task, a manual task, or a service task without a type** waits for `POST /Execution/complete-activity` — nothing in the engine completes it. See [Service Tasks](/fleans/guides/service-tasks/).
+- **A service (custom) task with a type** waits for a worker of that task type: is one connected (`GET /custom-tasks`, EventId 14502 "no worker took the task")? With auth on, may the worker's token run that type?
+- **A user task** waits for a person: `GET /UserTasks`.
+- **A message catch** waits for `POST /Execution/message` with the exact name (case-sensitive) and correlation key.
+- **A timer** waits until it is due; after an outage see [A timer never fired after an outage](#a-timer-never-fired-after-an-outage).
+- **A gateway took a different branch** than you expected: read the variables in the state response and the conditions. A flow out of a conditional gateway that has neither a condition nor the `default` attribute is never taken.
+- **A parallel join** waits for every incoming branch, including one that ended elsewhere or was cancelled.
+
+**Action:** complete, fail or message the waiting activity through the API, or fix the model and [migrate](/fleans/guides/instance-migration/) the instance.
+
 ## PostgreSQL: `53300: sorry, too many clients already`
 
 **Symptom:** requests fail or time out under load, throughput *drops* as load rises, and the logs show Npgsql errors with SQL state `53300`.

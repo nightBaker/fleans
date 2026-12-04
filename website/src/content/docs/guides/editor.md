@@ -38,6 +38,20 @@ dialog shows the hint counts so you can double-check first. That validation comp
 script: if one does not compile, the deploy is rejected and the error banner names the flow or activity and
 the parser message.
 
+:::caution[Deploys, but the token waits]
+The palette offers every BPMN element, and the engine rejects the ones it can't run (send, receive and
+business-rule tasks, message end events, a task with two outgoing flows) at deploy. A few shapes
+deploy cleanly and then simply wait, because they expect someone outside the engine:
+
+- a plain task, a manual task, or a service task with no type waits for `POST /Execution/complete-activity`;
+- a service task with a type waits for a [worker](/fleans/guides/external-workers/) of that type to connect;
+- an extension element in the wrong namespace (for example a `fleans:` prefix bound to another URI) is ignored.
+
+See [BPMN Support](/fleans/concepts/bpmn-support/) for every element and
+[Instance stays Running](/fleans/reference/troubleshooting-common-issues/#instance-stays-running-the-token-doesnt-move)
+for a checklist.
+:::
+
 ## Input/Output mapping
 
 Select a task, sub-process, transaction, call activity or event and the inspector shows an

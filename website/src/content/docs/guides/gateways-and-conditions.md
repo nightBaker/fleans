@@ -40,8 +40,9 @@ Rules:
 - If no condition is `true` and there is no default flow, the gateway fails like any failed
   activity — an [error boundary or error event sub-process](/fleans/guides/error-handling/) can
   catch it; otherwise the instance fails.
-- Make the conditions mutually exclusive. When more than one is `true`, only one flow is taken and
-  you should not rely on which.
+- Make the conditions mutually exclusive. When more than one is `true`, only one flow is taken: the
+  conditions are evaluated in the order the flows appear in the BPMN and the first `true` one wins.
+  Editors reorder flows freely, so don't build on that order.
 - An exclusive gateway with **no** conditional flows merges: it passes the token on along its
   unconditional outgoing flow. Use it to join alternative paths again.
 

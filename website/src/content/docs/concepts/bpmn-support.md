@@ -103,7 +103,7 @@ This page is the canonical coverage matrix for BPMN 2.0 elements in Fleans. Ever
 
 | Element | BPMN XML | Status | Parser | Tested by | Notes |
 |---|---|---|---|---|---|
-| Exclusive | `<bpmn:exclusiveGateway>` | ✅ | `ParseActivities` | [#03](https://github.com/nightBaker/fleans/tree/main/tests/manual/03-exclusive-gateway/) | XOR — first true condition wins; default flow as fallback. |
+| Exclusive | `<bpmn:exclusiveGateway>` | ✅ | `ParseActivities` | [#03](https://github.com/nightBaker/fleans/tree/main/tests/manual/03-exclusive-gateway/) | XOR — one flow: the first true condition in BPMN order wins (keep conditions mutually exclusive); default flow as fallback. |
 | Inclusive | `<bpmn:inclusiveGateway>` | ✅ | `ParseActivities` | [#14](https://github.com/nightBaker/fleans/tree/main/tests/manual/14-inclusive-gateway/) | OR — every true branch fires; join syncs all live tokens. |
 | Parallel | `<bpmn:parallelGateway>` | ✅ | `ParseActivities` | [#04](https://github.com/nightBaker/fleans/tree/main/tests/manual/04-parallel-gateway/) | AND — fork all branches; join waits for all. |
 | Complex | `<bpmn:complexGateway>` | ✅ | `ParseActivities` | [#20-cg](https://github.com/nightBaker/fleans/tree/main/tests/manual/20-complex-gateway/) | Conditional outgoing flows + optional `activationCondition` on join. |

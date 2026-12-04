@@ -18,8 +18,13 @@ Inside each scope, variables live in an `ExpandoObject` — a dynamic dictionary
 
 Types that round-trip cleanly:
 
-- Numbers (int, long, double, decimal)
-- Strings
+- Numbers: integers are `long` and numbers with a fraction are `double`. That is what the REST API
+  and the persisted state produce; a script can assign an `int` or a `decimal` (`1.5m`), but after
+  the instance is reloaded the value is a `long` or `double` again. Don't mix `double` and
+  `decimal` in an expression — it fails at run time.
+- Strings. A string in ISO 8601 date-time form sent through the API becomes a `DateTime`, also
+  inside nested objects — see [Date-time values](/fleans/reference/api/#date-time-values-in-variables).
+  A date without a time stays a string.
 - Booleans
 - Nested objects (you can build a tree by assigning one ExpandoObject's field to another)
 - Arrays / lists of the above
@@ -105,7 +110,7 @@ This is the section everyone gets wrong. The rule is: **a child scope's variable
 Otherwise (a) later handlers in the walk see stale variables, and (b) compensation side-effects vanish after the walk finishes.
 :::
 
-`WorkflowExecution.AdvanceCompensationWalkIfHandlerCompleted` emits a `VariablesMerged` event with the handler's full variable map targeting the parent scope's variables ID (root scope's if the walk is at root).
+`WorkflowExecution.AdvanceCompensationWalkIfHandlerCompleted` emits a `VariablesMerged` event with the variables the handler changed (not its whole scope, so a snapshot value it only read never overwrites a newer one), targeting the parent scope's variables ID (root scope's if the walk is at root).
 
 ### Parallel fork-join — merge AT JOIN, not as-you-go
 
@@ -126,6 +131,25 @@ Both flavours run in fresh child scopes seeded from the enclosing scope (and tri
 ### Multi-instance loops
 
 Each iteration runs in a **child scope** of the host's scope: reads resolve through the host, writes stay on the iteration's scope, so per-iteration writes stay isolated. After all iterations complete, the multi-instance activity completes; to aggregate results across iterations, use `outputCollection` / `outputElement` (see [Multi-Instance Activities](/fleans/guides/multi-instance-activities/)). Per-iteration scopes are removed at completion; their variables do not auto-merge en masse into the host.
+
+## Expressions at a glance
+
+Four places take expressions, and they don't share one syntax. Copying an expression from one to
+another is the usual cause of a deploy error or of a mapping that silently maps nothing.
+
+| | Script task | Gateway / conditional-event condition | `<fleans:input>` / `<fleans:output>` source | Multi-instance `completionCondition` | Call-activity `<inputMapping>` / `<outputMapping>` source |
+|---|---|---|---|---|---|
+| Language | C# (DynamicExpresso), statements split on `;` | C# boolean expression | C# expression when it starts with `=`; otherwise a string literal | C# boolean expression | Not an expression: a variable name |
+| Prefix | none | none — a leading `=` breaks it | `=` required for an expression | none | none — `=` makes it match nothing |
+| Variables | `_context.amount` | `amount` (or `${amount}`), rewritten to `_context.amount` | `amount`, or `_context.amount` | `_context.nrOfCompletedInstances` and the other `nrOf*` counters only | `amount` |
+| Dotted paths | yes (`_context.order.total`) | no — copy into a top-level variable first | yes (`=order.total`) | — | no |
+| Checked at deploy | compiled at deploy (C#) | compiled at deploy | shape only | compiled at deploy | no |
+
+Details: [scripts](/fleans/concepts/activities/tasks/#what-a-script-can-contain),
+[conditions](/fleans/guides/gateways-and-conditions/#writing-conditions),
+[input/output mapping](/fleans/concepts/activities/io-mapping/#sources-and-targets),
+[completion condition](/fleans/guides/multi-instance-activities/#completion-condition),
+[call-activity mappings](/fleans/guides/call-activities-and-subprocesses/#variable-mapping-syntax--bare-inputmapping--outputmapping-only).
 
 ## Common pitfalls
 

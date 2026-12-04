@@ -319,13 +319,56 @@ This guarantees:
 - Side-effects from compensation handlers are not lost after the walk finishes.
 
 Implementation: `WorkflowExecution.AdvanceCompensationWalkIfHandlerCompleted`
-emits a `VariablesMerged` event with the handler's full variable map targeting
-the parent scope's variables.
+emits a `VariablesMerged` event with the variables the handler changed,
+targeting the parent scope's variables.
 :::
 
 Full fixture: [`compensation-broadcast.bpmn`](https://github.com/nightBaker/fleans/blob/main/tests/manual/24-compensation-event/compensation-broadcast.bpmn) —
 verifies reverse-order execution (`cancel_flight` runs before `cancel_hotel`)
 and that compensation handlers can mutate variables.
+
+## Retries
+
+Fleans has **no automatic activity retry** and no incident queue. An activity that fails is
+failed once: an error boundary or error event sub-process catches it, or the error fails the
+instance, and a failed instance is terminal — no REST call retries it. (Coming from Camunda, there
+is no `retries` count; from Temporal, no retry policy.) What does repeat is delivery, not
+failure handling: a custom task is delivered at least once, and a script whose result doesn't come
+back in time is dispatched again — handlers must be idempotent for that reason, but a handler that
+*fails* is not called again.
+
+To retry, model it. Catch the error, wait, count, and loop back:
+
+```xml
+<!-- Requires xmlns:bpmn on <definitions>; <bpmn:error id="PaymentError" errorCode="PAYMENT_DOWN"/> sits on <definitions> -->
+<bpmn:scriptTask id="init" scriptFormat="csharp">
+  <bpmn:script>_context.attempts = 0</bpmn:script>
+</bpmn:scriptTask>
+<bpmn:serviceTask id="charge" name="Charge" />
+<bpmn:boundaryEvent id="chargeFailed" attachedToRef="charge">
+  <bpmn:errorEventDefinition errorRef="PaymentError" />
+</bpmn:boundaryEvent>
+<bpmn:scriptTask id="count" scriptFormat="csharp">
+  <bpmn:script>_context.attempts = _context.attempts + 1</bpmn:script>
+</bpmn:scriptTask>
+<bpmn:exclusiveGateway id="again" default="giveUp" />
+<bpmn:intermediateCatchEvent id="backoff">
+  <bpmn:timerEventDefinition><bpmn:timeDuration>PT1M</bpmn:timeDuration></bpmn:timerEventDefinition>
+</bpmn:intermediateCatchEvent>
+
+<bpmn:sequenceFlow id="f1" sourceRef="init" targetRef="charge" />
+<bpmn:sequenceFlow id="f2" sourceRef="chargeFailed" targetRef="count" />
+<bpmn:sequenceFlow id="f3" sourceRef="count" targetRef="again" />
+<bpmn:sequenceFlow id="retry" sourceRef="again" targetRef="backoff">
+  <bpmn:conditionExpression>attempts &lt; 3</bpmn:conditionExpression>
+</bpmn:sequenceFlow>
+<bpmn:sequenceFlow id="f4" sourceRef="backoff" targetRef="charge" />
+<!-- giveUp: route to a user task for an operator, or an error end event -->
+```
+
+Each pass creates a new activity instance of `charge`, so the at-most-once rule still holds. Timer
+durations are literal values, so for a growing back-off add one timer per step behind the gateway,
+or hand the last failure to a person with a user task.
 
 ## Best-practice patterns
 
