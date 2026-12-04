@@ -81,6 +81,7 @@ export default defineConfig({
         {
           label: 'Building Workflows',
           items: [
+            { label: 'Choosing a Task Type and Gateway', slug: 'guides/choosing-elements' },
             { label: 'Service Tasks', slug: 'guides/service-tasks' },
             { label: 'External Workers (gRPC)', slug: 'guides/external-workers' },
             { label: 'User Tasks', slug: 'guides/user-tasks' },

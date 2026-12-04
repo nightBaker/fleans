@@ -19,6 +19,22 @@ Fleans runs from released container images. Pick the guide for where you run it:
   [Recommended for scale](/fleans/guides/topology-scalable/) — the two reference layouts.
 - [Upgrading](/fleans/guides/upgrading/) — moving to a new release before 1.0.
 
+## Requirements
+
+What each way of running Fleans needs, and the versions its own files ship with. Images are
+`linux/amd64` and `linux/arm64`.
+
+| You need | Docker Compose bundle | Helm chart | Your own containers |
+|---|---|---|---|
+| Runtime | Docker with Compose v2 | Kubernetes 1.27+, Helm 3.12+ | Any OCI runtime |
+| PostgreSQL | `postgres:18.3`, in the bundle | `postgres:16` (`postgres.enabled`) or your own | Your own, or SQLite on a volume for one silo |
+| Redis | `redis:8.6`, in the bundle | `redis:7-alpine` (`redis.enabled`) or your own | Optional: only when a clustering, reminders or streaming provider is Redis — see [Configuration](/fleans/reference/configuration/) |
+| Citus | — | — | Optional, for the [scalable layout](/fleans/guides/topology-scalable/) (`citusdata/citus:12.1` in its example) |
+
+A custom-task worker built on [`Fleans.ExternalTasks.Sdk`](#worker-packages-on-nuget) targets
+**.NET 11** (`net11.0`); a worker in another language needs only gRPC over HTTP/2 — see
+[External workers](/fleans/guides/external-workers/). The engine images carry their own runtime.
+
 ## Worker packages on NuGet
 
 Fleans publishes [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans.ExternalTasks.Sdk/) to nuget.org on every tagged GitHub Release. It is the supported way to write a custom-task worker in .NET: a plain generic host that connects to the API over gRPC, with no Orleans dependency and no engine source dependency. It is not needed to run the engine itself.
