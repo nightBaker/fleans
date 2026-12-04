@@ -31,7 +31,7 @@ Four scenario scripts live in parallel under `tests/load/scripts/` (k6) and `tes
 fall due within one minute and reports timer lag (fire − due) p50 / p99 from the read model, with
 reminders on their own PostgreSQL. Pass: lag p99 under 2 s and no timer lost. It decides whether
 Orleans reminders carry production timer counts or the [roadmap's sharded timer scheduler](/fleans/roadmap/v1/#timers)
-is needed. On one laptop (2026-11-12, [report](https://github.com/nightBaker/fleans-load-results/blob/main/timers-1m-2026-11-12/report.md)),
+is needed. On one laptop (2026-11-12, `main` @ `9789859`, before v0.15.0, [report](https://github.com/nightBaker/fleans-load-results/blob/main/timers-1m-2026-11-12/report.md)),
 10 000 timers due within one minute passed (lag p99 0.15 s). 60 000 failed: that is ~1 000 fires/s, above what the
 laptop stack can process (~170–340 fires/s), and the burst got a Core silo declared dead instead of turning into lag. A full million (829 486 armed over 56 minutes, held
 without trouble while pending) fired none: when they fell due, the Core silos sat at their memory limit in back-to-back GC pauses.
@@ -39,7 +39,7 @@ The reminder store was not the limit: reminders-Postgres stayed under one core a
 silo memory. Since v0.15.0 ([#1066](https://github.com/nightBaker/fleans/issues/1066)) each Core silo delivers at most
 `Fleans:Timers:DeliveryConcurrency` due timers at a time (default 64, see [Configuration](/fleans/reference/configuration/#reminders-timers));
 a timer due while every slot is busy fires on its reminder's next tick a minute later. On a 4-vCPU VM
-(2026-11-19, [report](https://github.com/nightBaker/fleans-load-results/blob/main/timers-1m-bounded-2026-11-19/report.md)), 60 000 timers due within one minute now all fire within ~6.5 minutes
+(2026-11-19, the #1066 branch @ `ca72020` as shipped in v0.15.0, [report](https://github.com/nightBaker/fleans-load-results/blob/main/timers-1m-bounded-2026-11-19/report.md)), 60 000 timers due within one minute now all fire within ~6.5 minutes
 with no Core silo lost (lag p50 120 s, max 360 s); the unbounded build lost a Core silo 8 times to
 out-of-memory and needed ~15 minutes. 10 000 due within one minute fire with lag p99 0.47 s.
 
@@ -63,7 +63,7 @@ A laptop cannot resolve the 10 % gate; the roadmap's target of 10 million needs 
 
 `throughput` (k6, `tests/load/scripts/throughput.js` + `throughput-ceiling.sh`) is the roadmap's headline metric: a constant start rate of a no-wait process — `load-linear-10` (10 script tasks) or `load-one-task` (Zeebe's benchmark process: one external task) — with completed instances per second and p50 / p99 process duration taken from the read model, plus CPU per service and database transactions per instance. A pre-release laptop run is summarised on the [roadmap](/fleans/roadmap/v1/#first-run-on-one-laptop-october-2026-pre-release).
 
-**.NET 11 vs .NET 10** (2026-11-13, [report](https://github.com/nightBaker/fleans-load-results/blob/main/dotnet11-vs-dotnet10-2026-11-13/report.md)): the same code and stack on a 4-vCPU VM, `throughput` ladders for `load-linear-10` and `load-one-task` plus `long-diverse`, two rounds per runtime. At the same start rate the engine processes used 4–17 % less CPU on .NET 11 (the most at moderate load; near saturation, where the databases and Kafka bound the stack, 4–7 %), and `linear-10` process duration was 12–46 % lower at p50 and 11–36 % lower at p99; `one-task` latency was on par. A 30-minute soak at 45 starts/s (81 000 instances each, none failed) gave p99 0.260 s against 0.293 s with 11 % less engine CPU. The rest of the suite — `timers-1m`, `signal-fanout`, `long-lived`, `mi-fanout` (scaled to 10 000 instances), the classic `linear` / `parallel` / `events` / `mixed` scripts — lost no instance on either runtime; under the classic scripts' overload .NET 11 completed 11–17 % more instances (`events` −5 %). `long-diverse` (bound by its timers and client round trips) and memory were on par, startup unchanged.
+**.NET 11 vs .NET 10** (2026-11-13, `main` @ `a50fcfe`, v0.13.0, [report](https://github.com/nightBaker/fleans-load-results/blob/main/dotnet11-vs-dotnet10-2026-11-13/report.md)): the same code and stack on a 4-vCPU VM, `throughput` ladders for `load-linear-10` and `load-one-task` plus `long-diverse`, two rounds per runtime. At the same start rate the engine processes used 4–17 % less CPU on .NET 11 (the most at moderate load; near saturation, where the databases and Kafka bound the stack, 4–7 %), and `linear-10` process duration was 12–46 % lower at p50 and 11–36 % lower at p99; `one-task` latency was on par. A 30-minute soak at 45 starts/s (81 000 instances each, none failed) gave p99 0.260 s against 0.293 s with 11 % less engine CPU. The rest of the suite — `timers-1m`, `signal-fanout`, `long-lived`, `mi-fanout` (scaled to 10 000 instances), the classic `linear` / `parallel` / `events` / `mixed` scripts — lost no instance on either runtime; under the classic scripts' overload .NET 11 completed 11–17 % more instances (`events` −5 %). `long-diverse` (bound by its timers and client round trips) and memory were on par, startup unchanged.
 
 The suite is documented in detail in [`tests/load/README.md`](https://github.com/nightBaker/fleans/blob/main/tests/load/README.md).
 

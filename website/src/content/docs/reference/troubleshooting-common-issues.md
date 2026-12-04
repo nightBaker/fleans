@@ -19,6 +19,22 @@ Each entry gives the symptom, what to check, and what to do. For element-level c
 
 - [`tests/manual/71-unhandled-failure-fails-instance`](https://github.com/nightBaker/fleans/tree/main/tests/manual/71-unhandled-failure-fails-instance)
 
+## Instance stays Running, the token doesn't move
+
+**Symptom:** the instance is neither completed nor failed, and `GET /Instances/{id}/state` shows the same `activeActivities` for longer than expected.
+
+**Check** what the active activity is waiting for:
+
+- **A plain task, a manual task, or a service task without a type** waits for `POST /Execution/complete-activity` — nothing in the engine completes it. See [Service Tasks](/fleans/guides/service-tasks/).
+- **A service (custom) task with a type** waits for a worker of that task type: is one connected (`GET /custom-tasks`, EventId 14502 "no worker took the task")? With auth on, may the worker's token run that type?
+- **A user task** waits for a person: `GET /UserTasks`.
+- **A message catch** waits for `POST /Execution/message` with the exact name (case-sensitive) and correlation key.
+- **A timer** waits until it is due; after an outage see [A timer never fired after an outage](#a-timer-never-fired-after-an-outage).
+- **A gateway took a different branch** than you expected: read the variables in the state response and the conditions. A flow out of a conditional gateway that has neither a condition nor the `default` attribute is never taken.
+- **A parallel join** waits for every incoming branch, including one that ended elsewhere or was cancelled.
+
+**Action:** complete, fail or message the waiting activity through the API, or fix the model and [migrate](/fleans/guides/instance-migration/) the instance.
+
 ## PostgreSQL: `53300: sorry, too many clients already`
 
 **Symptom:** requests fail or time out under load, throughput *drops* as load rises, and the logs show Npgsql errors with SQL state `53300`.
@@ -67,13 +83,21 @@ Each entry gives the symptom, what to check, and what to do. For element-level c
 
 **Prevention:** give each silo container 60 s to stop and set `shutdownTimeoutSeconds=50` (`docker run --stop-timeout 60`, Compose `stop_grace_period: 60s`). Docker's default 10 s can kill the silo before it leaves the table. See [Configuration — Clustering](/fleans/reference/configuration/#clustering-orleans-membership).
 
+## A timer never fired after an outage
+
+**Symptom:** an instance still waits at a timer long after it was due, after an outage of the journal store or of the silos.
+
+**Check:** search the logs for Error 10008 (`Timer delivery abandoned …`) with the instance id. Since v1.0.0-beta a timer whose delivery keeps failing is retried every minute (Warning 10009 on the first failure) and dropped after 24 hours.
+
+**Action:** fix what made the delivery fail, then move the instance on through the API: `POST /Execution/complete-activity` or `/Execution/fail-activity` with the timer's `activityInstanceId` from `GET /Instances/{id}/state`. A timer start event is registered again by disabling and enabling its process (`POST /Definitions/disable`, then `/enable`). See [High availability — Known limitations](/fleans/reference/high-availability/#known-limitations).
+
 ## Pending timers lost after a Redis restart (default Helm install)
 
 **Symptom:** after the chart's Redis pod restarts, timers that were waiting never fire, and stream entries that were not yet delivered are gone.
 
-**Check:** `redis.persistentVolume.enabled` (default `false`) and `reminders.provider` (default `Redis`). The bundled Redis has AOF on, but without the persistent volume its data directory is not kept across a pod restart.
+**Check:** `redis.persistentVolume.enabled` (default `false`) and `reminders.provider` (default `Redis`). The bundled Redis has AOF on, but without the persistent volume its data directory is an `emptyDir`, which is not kept when the pod is deleted or rescheduled.
 
-**Action:** for production, set `reminders.provider=Postgres` (requires `persistence.provider=Postgres`) and use Kafka or another durable stream provider, or at least enable `redis.persistentVolume.enabled`. Instances whose timers were lost must be moved on through the API. The Compose bundle behaves the same way when its Redis container is recreated.
+**Action:** for production, set `reminders.provider=Postgres` (requires `persistence.provider=Postgres`) and use Kafka or another durable stream provider, or at least enable `redis.persistentVolume.enabled`. Instances whose timers were lost must be moved on through the API. The Compose bundle behaves the same way after `docker compose down` and `up`, which give its Redis a new, empty volume.
 
 ## Orleans Dashboard returns 404
 
@@ -85,7 +109,7 @@ Each entry gives the symptom, what to check, and what to do. For element-level c
 
 Known gaps are documented next to the feature they affect:
 
-- [High availability — Known limitations](/fleans/reference/high-availability/#known-limitations): timers up to one minute late during failover, calls waiting out the 30 s response timeout, the single-PostgreSQL layout is not highly available.
+- [High availability — Known limitations](/fleans/reference/high-availability/#known-limitations): timers late in one-minute steps during failover or overload, timers dropped after 24 hours of failed delivery, calls waiting out the 30 s response timeout, the single-PostgreSQL layout is not highly available.
 - [Streaming — Production-readiness gaps](/fleans/reference/streaming/#production-readiness-gaps): what the Kafka and Azure Queue adapters leave to you.
 - [Load testing — known engine issues](/fleans/reference/load-testing/#known-engine-issues): issues the load tests surfaced, such as the literal-only message correlation key.
 - [BPMN Support](/fleans/concepts/bpmn-support/): elements that are not, or only partly, implemented.

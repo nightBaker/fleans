@@ -70,6 +70,6 @@ The terms below are used throughout this site. Each links to the page that expla
 
 **Plugin** — a packaged, ready-made worker with its handlers, such as those in [fleans-plugins](https://github.com/nightBaker/fleans-plugins) (REST Caller, Camunda external tasks).
 
-**Script task** — a task whose C#-like script runs inside the cluster — on a Worker or Combined silo when there is one, otherwise on any silo — not on an external worker.
+**Script task** — a task that runs a script. A C# script runs inside the cluster — on a Worker or Combined silo when there is one, otherwise on any silo; a script in another language (`scriptFormat="javascript"`, …) runs on an external worker that handles `fleans.script.<format>` ([Other script languages](/fleans/concepts/activities/tasks/#other-script-languages)).
 
 **User task** — a task a person claims and completes, through the admin UI or the API ([User tasks](/fleans/guides/user-tasks/)).

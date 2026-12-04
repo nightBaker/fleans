@@ -60,12 +60,18 @@ What drives the numbers:
 - **A timer that falls due during failover fires late, in one-minute steps.** When a timer is due, its
   callback calls the workflow instance. If that instance was on the lost silo and the silo is not
   yet declared dead, the call fails and the timer tries again one minute later (the timer
-  reminder's retry period). The timer is never lost and never fires twice, but it is late. A
+  reminder's retry period). The timer never fires twice, but it is late. A
   timer due while the Core silos' timer delivery slots are full is also deferred by a minute, and
   under a sustained overload it can be deferred again and again (`fleans.timer.deferred`, EventId
   10007; see [`Fleans:Timers:DeliveryConcurrency`](/fleans/reference/configuration/#reminders-timers)). In the
   drill this affected 83 of 150 timers that were due 2 seconds after the kill. Timers due after the
   cluster has recovered fire on time.
+- **A timer whose delivery keeps failing is dropped after 24 hours** (since v1.0.0-beta). The first
+  failed delivery logs Warning 10009, and the timer is retried once a minute. If the instance still
+  cannot take the timer a day later (its journal store is down, or it can no longer activate), the
+  reminder is removed with Error 10008 and the instance waits at the timer until you move it on
+  through the API. Alert on 10008. Time spent deferred by full delivery slots does not count
+  towards the 24 hours.
 - **A call that was already on its way to the lost silo can wait for the response timeout**
   (30 seconds, Orleans' default) before it fails. A REST call to the API then returns an error
   after about 30 seconds; retry it.
@@ -108,9 +114,9 @@ things:
 | Stream provider (Kafka, Redis, Azure Queue) | Custom tasks, read-model updates, signal deliveries | **A custom task that starts fails**: its activity fails, so an instance without an error boundary fails. A signal broadcast reaches none of the waiting instances; they stay subscribed for the next broadcast. Read-model updates are retried and catch up. Events already in the queue are delivered once it is back. | Undelivered events are lost: a custom task handed over but not yet delivered stays active until [settled over REST](/fleans/guides/external-workers/#delivery-contract); pending signal deliveries are lost; the read model repairs itself at the instance's next activation. |
 
 The default Redis-backed setup puts membership, timers and streams in one Redis. Neither bundled
-Redis has a volume by default: the Helm chart's (`redis.persistentVolume.enabled=false`) comes back
-empty after any Redis pod restart, the Compose bundle's after its container is removed or recreated
-(`docker compose down`). Either is the "comes back empty" column for all three — see
+Redis keeps its data durably by default: the Helm chart's (`redis.persistentVolume.enabled=false`)
+comes back empty when its pod is deleted or rescheduled, the Compose bundle's after
+`docker compose down` and `up`. Either is the "comes back empty" column for all three — see
 [Redis durability](/fleans/guides/self-host-helm/#redis-durability). Back up the stores that matter
 as described in [Backup and restore](/fleans/guides/backup-restore/).
 
@@ -122,6 +128,24 @@ for membership and timers in production, prefer Postgres. Details per layout are
 
 Run **at least two Core silos** (three is better: a silo is declared dead by votes of the others),
 and spread them over nodes or availability zones.
+
+## Detect and respond
+
+One row per failure an operator has to handle. The EventIds are in
+[Logs and debugging](/fleans/reference/troubleshooting-logs-debugging/#eventid-ranges) and the
+metrics in [Observability](/fleans/reference/observability/#fleans-defined-metrics); remember that
+the images log at Warning by default, which keeps every signal below.
+
+| Failure | Detect | Lost vs kept | Respond |
+|---|---|---|---|
+| A silo crashes | The pod or container restarts; `/health` of that host fails; the other silos vote it dead (a few seconds). Warning 11300 if no Core silo is left | Nothing: state is in the journal, timers in the reminder store | Nothing for a single silo; keep at least two Core silos. Retry client calls that failed meanwhile ([Clients must retry](#clients-must-retry)). A whole-cluster restart after a crash: [Engine not healthy after a restart](/fleans/reference/troubleshooting-common-issues/#engine-not-healthy-after-a-restart-failed-to-get-ping-responses-from--active-silos) |
+| Journal / workflow database unreachable | `/health` fails on every silo; `fleans.journal.append.duration` with `result=failed`; Errors 1137, Warnings 1138 / 1139 | Kept: everything already appended. Steps attempted during the outage fail and are not stored; clients get errors | Restore the database (fail over to the standby). Retry the failed client calls. Timers that came due keep retrying for 24 hours (Warning 10009); after that they are dropped (Error 10008) — see [Known limitations](#known-limitations) |
+| Read-model database or replica unreachable | Lists and finished-instance reads fail in the admin UI and REST; Warnings 4072 / 4076; `fleans.projection.lag` grows; replica lag on your database metrics | Kept: projections are retried from the stream | Restore it; the lists catch up. A list still behind afterwards catches up at the instance's next activation (Information 1133) |
+| Membership store unreachable | No silo can join; Warnings 11411 repeat; new pods stay unready | Running silos keep serving | Restore it before restarting or scaling silos — nothing can join or be declared dead until it is back |
+| Reminder store unreachable or empty | Timers fire late (`fleans.timer.lag`); arming a timer fails its activity; after an empty restart timers never fire, with no error | Unreachable: timers fire once it is back. Empty: **every pending timer is lost** | Unreachable: restore it. Empty: restore the reminders from a backup taken with the database ([Backup and restore](/fleans/guides/backup-restore/)); otherwise move each waiting instance on through the API |
+| Redis failover (replica promoted) | Redis client reconnect errors; `/health` fails briefly on hosts that use Redis | Writes acknowledged by the old primary but not yet replicated are lost: possibly a timer armed or a stream entry published in the last moments | Running silos carry on against the new primary; a silo that finds itself declared dead in the promoted copy shuts down and, with a restart policy, joins again. Check instances that armed a timer or started a custom task around the failover. Prefer Postgres for membership and reminders in production |
+| Kafka unreachable | `fleans.kafka.consumer.lag` stops moving or grows; Warnings 11108 / 11109, Error 11114; Error 1169 — custom tasks that start fail | Records already in Kafka are kept and delivered when it is back; custom tasks started during the outage failed | Restore the brokers. Instances whose custom task failed with 1169 are failed (or caught by an error boundary); start them again. Watch the dead-letter topic (Warning 12000) if enabled |
+| A stream event keeps failing | Skipped after `Fleans:Streaming:MaxEventDeliveryTime` without a log line; a custom task stays executing, a list stays behind | The event | [A stream event was skipped](/fleans/reference/troubleshooting-common-issues/#a-stream-event-was-skipped-a-custom-task-never-runs-or-a-list-never-updates) |
 
 ## Health endpoints
 

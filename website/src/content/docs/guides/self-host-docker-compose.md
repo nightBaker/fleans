@@ -36,9 +36,8 @@ curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.0-beta/dock
 
 :::note[Future-tag references]
 The literal `v1.0.0-beta` above is the release this guide was written for. Substitute the
-current release tag when you run these commands — see the
-[`docs/runbooks/release.md`](https://github.com/nightBaker/fleans/blob/main/docs/runbooks/release.md)
-runbook for the maintainer-side bump cadence.
+current release tag from the [releases page](https://github.com/nightBaker/fleans/releases) when
+you run these commands.
 :::
 
 ## Verify the images the bundle pulls
@@ -56,7 +55,7 @@ done
 
 Each `cosign verify` exits 0 and prints a JSON object containing a `Bundle` block with `tlogEntries` proving the signature was logged to the public Rekor transparency log.
 
-`docker compose pull` does NOT verify signatures by default; for enforcement, run an admission controller (Kyverno + Sigstore policy) or pre-pull via `docker pull --policy=verify` (Docker 25+ with content trust enabled).
+`docker compose pull` does NOT verify signatures, and Docker Content Trust does not check cosign keyless signatures. To enforce them, run `cosign verify` (above) before every `docker compose up`, pin the verified images by digest in `.env` (`FLEANS_CORE_IMAGE=ghcr.io/nightbaker/fleans-api@sha256:…`), or, on Kubernetes, use an admission controller (Kyverno or the Sigstore policy controller).
 
 ## 2. Run the stack
 
@@ -183,14 +182,24 @@ To back up and restore the database (the bundle's Postgres requires its password
 local connections), follow [Backup and restore](/fleans/guides/backup-restore/).
 
 Redis holds Orleans cluster membership, reminders (pending BPMN timers) and the
-stream queues. The bundle gives the Redis container no volume: Redis saves its
-data with its default settings to the container's own disk, so a plain restart
-(`docker compose restart orleans-redis`, a host reboot) keeps it. Removing or
-recreating the container — `docker compose down`, an image or settings change —
-**loses pending timers and undelivered stream events**, so in-flight instances
-can stall. Recreate Redis only with no instances in flight, or move reminders
-and streams off Redis for production
-(see [Configuration → Redis](/fleans/reference/configuration/#redis)). There is no stream
+stream queues. The bundle declares no volume for Redis, so its data lands in the
+anonymous volume the Redis image declares for `/data`, saved with Redis's default
+snapshot settings. A restart (`docker compose restart orleans-redis`, a host
+reboot) and a recreation by `docker compose up -d` (an image or settings change)
+keep that volume. `docker compose down` followed by `up`, or `down -v`, starts
+Redis on a new, empty volume and **loses pending timers and undelivered stream
+events**, so in-flight instances can stall. For production, give Redis a named
+volume in your override file, or move reminders and streams off Redis
+(see [Configuration → Redis](/fleans/reference/configuration/#redis)).
+
+Membership is a different case: the bundle wires it to Redis with
+`Orleans__Clustering__ProviderType` and `Orleans__Clustering__ServiceKey` on every
+service, and an override file cannot remove keys. Setting
+`Fleans__Clustering__Provider=Postgres` on top of them fails at startup with
+`… conflicts with the Orleans:Clustering section`. To move membership to
+Postgres, delete those two lines from `docker-compose.yaml` on every service and
+then set `Fleans__Clustering__Provider=Postgres`. Reminders and streams can be
+moved with an override alone. There is no stream
 pub-sub state to lose: subscriptions are implicit only.
 **Never** wipe Postgres without a backup.
 
@@ -213,13 +222,19 @@ host port `8081` and cannot be scaled this way; for more Core silos, see
 
 ## 5. External Postgres
 
-To use a managed Postgres (RDS, Cloud SQL, Aiven), point every service's
-connection string at it in your [override file](#overriding-what-env-cannot-reach):
+To use a managed Postgres (RDS, Cloud SQL, Aiven), and optionally a managed Redis, point every
+service's connection strings at them in your [override file](#overriding-what-env-cannot-reach).
+This is the one example the other pages link to:
 
 ```yaml
 # docker-compose.override.yaml
 x-db: &db
-  ConnectionStrings__fleans: "Host=my-pg.example.com;Port=5432;Database=fleans;Username=fleans;Password=<secret>;Ssl Mode=Require;Maximum Pool Size=20"
+  ConnectionStrings__fleans: "Host=my-pg.example.com;Port=5432;Database=fleans;Username=fleans;Password=${PG_PASSWORD};Ssl Mode=Require;Maximum Pool Size=20"
+  # Optional: a read replica for the lists (falls back to fleans)
+  ConnectionStrings__fleans-query: "Host=my-pg-replica.example.com;Database=fleans;Username=fleans_ro;Password=${PG_RO_PASSWORD}"
+  # Optional: a managed Redis. The bundle sets the Redis connection under both names; override both.
+  ConnectionStrings__orleans-redis: "redis.example.com:6379,password=${REDIS_PASSWORD}"
+  ConnectionStrings__orleans_redis: "redis.example.com:6379,password=${REDIS_PASSWORD}"
 
 services:
   fleans-core:
@@ -232,8 +247,14 @@ services:
     environment: *db
 ```
 
-The bundled `postgres` container then runs unused. To drop it, delete the `postgres`
-service, its volume and the `depends_on: postgres` entries from `docker-compose.yaml`.
+Add `PG_PASSWORD` (and `PG_RO_PASSWORD`, `REDIS_PASSWORD` if you use them) to `.env`. The
+connection-string keys are the names the processes expect: `fleans` (write), `fleans-query`
+(read replica), `fleans-journal` (optional database for the workflow journal — see
+[Separate journal database](/fleans/reference/persistence/#separate-journal-database)) and
+`orleans-redis` (clustering, reminders and streams while they use Redis).
+
+The bundled `postgres` (and `orleans-redis`) containers then run unused. To drop one, delete the
+service, its volume and the `depends_on` entries that name it from `docker-compose.yaml`.
 Size `Maximum Pool Size` with the [connection budget](/fleans/reference/persistence/#connection-budget).
 
 Every Fleans service applies the schema migrations at startup (serialized by an advisory
@@ -288,5 +309,5 @@ For the components and ports each service uses, see
   selection, external-Postgres connection-string contract, migration model.
 - [Authentication](/fleans/reference/authentication/) — OIDC setup for the
   admin UI, JWT validation for the API.
-- [Cutting a Release](https://github.com/nightBaker/fleans/blob/main/docs/runbooks/release.md) —
-  maintainer runbook for publishing a new compose bundle.
+- [Releases](https://github.com/nightBaker/fleans/releases) — every release's compose bundle and
+  notes.

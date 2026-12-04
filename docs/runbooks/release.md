@@ -95,8 +95,15 @@ Every release that introduces user-visible changes MUST update the version-pinne
 - `website/src/content/docs/guides/self-host-docker-compose.md`
 - `website/src/content/docs/guides/self-host-helm.md`
 - `website/src/content/docs/guides/topology-single-postgres.md`, `topology-scalable.md` (image tags, `fleans-<version>.tgz`)
+- `website/src/content/docs/guides/javascript-script-tasks.md`, `camunda-external-tasks.md` (plugin image tag)
+- `website/src/content/docs/guides/writing-custom-tasks.mdx` (`Fleans.ExternalTasks.Sdk --version`)
+- `website/src/content/docs/reference/assistant-backend-contract.md` (`fleans.engineVersion` example)
+- `website/src/content/docs/reference/self-hosting.md` (`PackageReference` versions)
 - `website/src/content/docs/roadmap/v1.md` ("The current release is …")
 
-`grep -rl 'v<previous-tag>' website/src/content/docs/guides` to catch any that drifted.
+`grep -rn '<previous-version>' website/src/content/docs` (with and without the leading `v`) to catch any
+that drifted. Leave the hits that name the old release on purpose — `Since v<previous-version>` notes
+and "on v<previous-version> and earlier" workarounds — and drop a workaround once no supported
+release needs it.
 
 Then turn the unreleased-behaviour notes into version notes: `grep -rn 'Next release' website/src/content/docs` and rewrite each hit to `Since v<new-version>` (`:::note[Next release]` → `:::note[Since v<new-version>]`). Rule: [`documentation.md`](../conventions/documentation.md#behaviour-that-is-not-released-yet).

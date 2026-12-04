@@ -77,7 +77,7 @@ With [external workers](/fleans/guides/external-workers/), the engine streams ea
 </bpmn:definitions>
 ```
 
-The commands below assume the [Quick Start](/fleans/guides/quick-start/) Compose bundle: admin UI on `http://localhost:8080`, REST API on `http://localhost:8081` (contributors running the Aspire dev stack use its own ports).
+The commands below assume the [Quick Start](/fleans/guides/quick-start/) Compose bundle: admin UI on `http://localhost:8080`, REST API on `http://localhost:8081`.
 
 Deploy via the admin UI — open `http://localhost:8080`, import the BPMN XML in the **Editor**, and deploy it — or with `POST /Definitions/deploy` (see the [REST reference](/fleans/reference/api/)).
 
@@ -105,9 +105,37 @@ curl -X POST http://localhost:8081/Execution/complete-activity \
 
 The engine merges `paymentRef` into the workflow variables and moves to the end event.
 
+### Failing the task
+
+A failure goes to `POST /Execution/fail-activity`, which needs the **activity instance id** as well
+(`ActivityInstanceId`; the call answers `400 ActivityInstanceId is required` without it). Read it
+from the instance's state: `GET /Instances/{id}/state` lists the waiting tasks in
+`activeActivities`, each with its `activityId` and `activityInstanceId`.
+
+```bash
+# Find the activity instance of charge-payment
+curl -s http://localhost:8081/Instances/<instance-guid>/state \
+  | jq -r '.activeActivities[] | select(.activityId == "charge-payment") | .activityInstanceId'
+
+# Fail it with a BPMN error code that an error boundary on the task can catch
+curl -X POST http://localhost:8081/Execution/fail-activity \
+  -H "Content-Type: application/json" \
+  -d '{
+    "WorkflowInstanceId": "<instance-guid>",
+    "ActivityId": "charge-payment",
+    "ActivityInstanceId": "<activity-instance-guid>",
+    "ErrorCode": "PAYMENT_DECLINED",
+    "ErrorMessage": "card declined"
+  }'
+```
+
+Passing the same `ActivityInstanceId` to `complete-activity` makes a repeated completion a no-op
+`200` instead of a `409`. A worker that gets its work item from whoever started the instance can
+carry the id along, as in the sample below.
+
 ## C# BackgroundService worker
 
-The example below shows a worker that receives work items via a message queue and completes service tasks. In a real system, the queue message would contain the `WorkflowInstanceId` and `ActivityId` — pushed by a webhook, message broker, or another service that started the workflow.
+The example below shows a worker that receives work items via a message queue and completes service tasks. In a real system, the queue message would contain the `WorkflowInstanceId`, `ActivityId` and `ActivityInstanceId` — pushed by a webhook, message broker, or another service that started the workflow and read the waiting task from `GET /Instances/{id}/state`.
 
 ```csharp
 public sealed class PaymentWorker : BackgroundService
@@ -131,7 +159,7 @@ public sealed class PaymentWorker : BackgroundService
         {
             // In production, receive work items from a message broker
             // (e.g., RabbitMQ, Azure Service Bus, Kafka).
-            // Each message contains the WorkflowInstanceId and ActivityId.
+            // Each message contains the WorkflowInstanceId, ActivityId and ActivityInstanceId.
             var workItem = await DequeueWorkItemAsync(stoppingToken);
             if (workItem is null)
             {
@@ -142,15 +170,30 @@ public sealed class PaymentWorker : BackgroundService
             _logger.LogInformation("Processing {ActivityId} for instance {Id}",
                 workItem.ActivityId, workItem.WorkflowInstanceId);
 
-            // --- your business logic here ---
-            var paymentRef = $"ch_{Guid.NewGuid():N}";
-
-            await client.PostAsJsonAsync("Execution/complete-activity", new
+            try
             {
-                workItem.WorkflowInstanceId,
-                workItem.ActivityId,
-                Variables = new { paymentRef }
-            }, stoppingToken);
+                // --- your business logic here ---
+                var paymentRef = $"ch_{Guid.NewGuid():N}";
+
+                await client.PostAsJsonAsync("Execution/complete-activity", new
+                {
+                    workItem.WorkflowInstanceId,
+                    workItem.ActivityId,
+                    workItem.ActivityInstanceId,
+                    Variables = new { paymentRef }
+                }, stoppingToken);
+            }
+            catch (PaymentDeclinedException ex)
+            {
+                await client.PostAsJsonAsync("Execution/fail-activity", new
+                {
+                    workItem.WorkflowInstanceId,
+                    workItem.ActivityId,
+                    workItem.ActivityInstanceId,
+                    ErrorCode = "PAYMENT_DECLINED",
+                    ErrorMessage = ex.Message
+                }, stoppingToken);
+            }
         }
     }
 
@@ -159,7 +202,9 @@ public sealed class PaymentWorker : BackgroundService
         Task.FromResult<WorkItem?>(null);
 }
 
-public record WorkItem(Guid WorkflowInstanceId, string ActivityId);
+public record WorkItem(Guid WorkflowInstanceId, string ActivityId, Guid ActivityInstanceId);
+
+public sealed class PaymentDeclinedException(string message) : Exception(message);
 ```
 
 Register it in `Program.cs`:
@@ -173,6 +218,6 @@ builder.Services.AddHostedService<PaymentWorker>();
 ## Best practices
 
 - **Idempotency** — design workers so that completing the same task twice is harmless. The engine rejects duplicate completions (409 Conflict), but your side effects should be safe to retry.
-- **Error handling** — to surface a failure, call `POST /Execution/fail-activity` with a BPMN error code, which an error boundary event on the service task can catch, or complete the activity with a status flag the next gateway routes on (e.g., `"Variables": {"status": "failed"}`). The 409 returned by `complete-activity` is for engine-state conflicts (e.g., already-completed activity), not a worker-failure signal. See the [Error Handling guide](/fleans/guides/error-handling/) for the full pattern.
+- **Error handling** — to surface a failure, call `POST /Execution/fail-activity` with a BPMN error code and the activity instance id ([Failing the task](#failing-the-task)), which an error boundary event on the service task can catch, or complete the activity with a status flag the next gateway routes on (e.g., `"Variables": {"status": "failed"}`). The 409 returned by `complete-activity` is for engine-state conflicts (e.g., already-completed activity), not a worker-failure signal. See the [Error Handling guide](/fleans/guides/error-handling/) for the full pattern.
 - **Scaling** — because workers are decoupled from the engine, you can run multiple replicas without any coordination.
 - **Discovery** — Fleans does not expose a "list pending service tasks" API. Design your integration so that the caller who starts the workflow instance passes the `WorkflowInstanceId` to the worker via a message queue or callback URL.

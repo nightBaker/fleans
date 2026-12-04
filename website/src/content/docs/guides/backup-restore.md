@@ -109,7 +109,8 @@ StatefulSets `fleans-postgres` and `fleans-redis`.
 mkdir -p backup
 
 # 1. Write down the replica counts, then stop every Fleans Deployment of the release.
-#    The Postgres and Redis StatefulSets keep running.
+#    The Postgres and Redis StatefulSets keep running. With autoscaling on, turn it off first
+#    (see below), or the autoscaler scales the silos straight back up.
 kubectl -n fleans get deploy -l app.kubernetes.io/instance=fleans
 kubectl -n fleans scale deploy -l app.kubernetes.io/instance=fleans --replicas=0
 
@@ -130,11 +131,36 @@ helm -n fleans get values fleans -o yaml > backup/values.yaml
 kubectl -n fleans scale deploy/core-fleans --replicas=1   # and so on for each Deployment
 ```
 
+**With autoscaling on** (`core.autoscaling.enabled` or `worker.autoscaling.enabled`, as in the
+scalable values), `kubectl scale --replicas=0` is undone by the autoscaler's minimum within
+seconds, and the backup is not cold. Pause it first: for a KEDA `ScaledObject`, annotate it with
+`autoscaling.keda.sh/paused-replicas: "0"` (remove the annotation afterwards); for a plain
+HorizontalPodAutoscaler, `helm upgrade` with `*.autoscaling.enabled=false` for the backup and back
+again afterwards.
+
 **Managed or external Postgres.** Run `pg_dump "<connection string>" -Fc` from a host that can
 reach the server, with a `pg_dump` at least as new as the server. Dump every Fleans database: the
 main one, plus `fleans-journal` and `fleans-reminders` when they are set. Or take a provider
 snapshot or point-in-time restore of all of them at the same moment. On a **Citus** journal, back
 up the whole Citus cluster with your provider's tooling.
+
+**The scalable layout** ([recommended for scale](/fleans/guides/topology-scalable/)) keeps state in
+up to three places: the main database (read model, definitions, user tasks), the journal (its own
+PostgreSQL or a Citus cluster) and the membership-and-reminders PostgreSQL. They share no
+transaction, so take one consistent point across all of them:
+
+- **Cold backup.** Stop every Fleans workload (pause autoscaling first, as above), then back up the
+  journal, the main database and the reminders database in any order, then start again. With
+  nothing running, the order doesn't matter.
+- **Hot, with point-in-time recovery.** Restore every database to the **same timestamp**. The
+  journal is the source of truth: a running instance's list row that is behind the journal catches
+  up when the instance is next activated, but a reminder store out of step with the journal does
+  not (see [Consistency](#consistency)).
+- **Membership** needs no backup: restore into an empty membership table, or let the silos clear
+  stale rows on start.
+- **Kafka** (or Azure Queue) is not backed up by this procedure. Hand-offs queued there at backup
+  time — custom tasks not yet given to a worker, signal deliveries, projections — are not
+  restored; see [What is not recoverable](#what-is-not-recoverable).
 
 ### SQLite (single host)
 
@@ -151,7 +177,7 @@ Redis keys are back.
 
 ### Docker Compose
 
-This procedure was tested end to end with the Compose bundle of release 0.14.0: a backup,
+This procedure was last tested end to end with the Compose bundle of release 0.14.0 (November 2026): a backup,
 `docker compose down -v`, then a restore. It brought back instances waiting on a user task, a message and a timer. The user task
 and the message could be completed, and the timer fired on time. In the same test, restoring
 Postgres without the Redis keys left the timer instance waiting minutes past its due time, with

@@ -32,8 +32,8 @@ already know you need this one.
 | `fleans-plugins` | `fleans-plugins` (not a silo) | custom tasks on a gRPC worker — REST Caller, Camunda external tasks, or your own image | CPU |
 | `fleans-web`, `fleans-mcp` | `fleans-web`, `fleans-mcp` | admin UI, MCP server; read the replica | manual |
 
-The Helm chart names these Deployments `<release>-api`, `core-<release>`, `worker-<release>`,
-`<release>-plugins`, `<release>-web` and `<release>-mcp`.
+The Helm chart names these Deployments `<fullname>-api`, `core-<fullname>`, `worker-<fullname>`,
+`<fullname>-plugins`, `<fullname>-web` and `<fullname>-mcp`, where `<fullname>` is the release name, with `-fleans` appended unless it already contains `fleans` (`helm install prod` → `prod-fleans`; `helm install fleans` → `fleans`).
 
 ## Data stores
 
@@ -311,7 +311,7 @@ services:
   fleans-api:
     image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:1.0.0-beta}
     environment: { <<: *fleans-env, Fleans__Role: Api }
-    ports: ["8080:8080"]
+    ports: ["8081:8080"]
     restart: on-failure
     depends_on:
       fleans-core: { condition: service_healthy }
@@ -319,7 +319,7 @@ services:
   fleans-web:
     image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.0-beta}
     environment: *fleans-env
-    ports: ["8081:8080"]
+    ports: ["8080:8080"]
     restart: on-failure
     depends_on:
       fleans-core: { condition: service_healthy }
@@ -332,7 +332,8 @@ docker compose up -d --wait
 ```
 
 `citusdata/citus` is published for `amd64` only; on an ARM machine it runs under emulation and is
-slow. The REST API is on <http://localhost:8080>, the admin UI on <http://localhost:8081>. Scale a
+slow. The admin UI is on <http://localhost:8080>, the REST API on <http://localhost:8081> (the same ports
+as the Compose bundle). Scale a
 silo role with `docker compose up -d --scale fleans-core=3` (the silos publish no host ports).
 
 ## Sizing and scaling
@@ -361,6 +362,36 @@ silo at a time, so it shows up as timer lag in one-minute steps rather than lost
 within one minute all fired within ~6.5 minutes on a 4-vCPU VM); see
 [Load testing](/fleans/reference/load-testing/).
 
+The knobs that trade throughput, memory and latency are indexed in
+[Performance tuning — Scale knobs](/fleans/reference/troubleshooting-performance-tuning/#scale-knobs);
+database sizing is in [Persistence — Sizing PostgreSQL and Citus](/fleans/reference/persistence/#sizing-postgresql-and-citus).
+
+### Scale out in place (same release)
+
+A cluster that started as one silo with in-memory streams — the
+[single-PostgreSQL layout](/fleans/guides/topology-single-postgres/) or a Helm install with
+`streaming.provider=Memory` — can grow to several silos on the same release and the same
+databases. Nothing in the journal, the read model or the reminders depends on the stream provider:
+Fleans uses implicit stream subscriptions only, so there is no subscription state to move.
+
+1. **Stop every silo.** Memory streams live inside the silo, so stop it while it is idle if you can:
+   a hand-off still in memory at that moment (a custom task not yet given to its worker, a
+   read-model update not yet projected) is lost. A list that lags catches up the next time its
+   instance is activated; a custom task whose hand-off was lost has to be completed or failed
+   through the API.
+2. **Switch the stream provider** to a queue-backed one (`Redis`, `Kafka` or `AzureQueue`) on every
+   silo, with the same queue count everywhere.
+3. **Scale**: raise the Core replicas (Helm: `core.replicas`, or autoscaling), add Worker silos
+   (Helm: `worker.enabled=true`), and start.
+
+The Helm chart does not stop you from running `streaming.provider=Memory` with more than one Core
+replica, autoscaling or Worker silos; it only rejects an unknown provider. With Memory streams on
+several silos, events between silos are lost, so switch the provider first.
+
+Moves that do need fresh stores: relocating the journal (to its own database or to Citus), changing
+`Persistence:Journal:Citus:ShardCount`, `Fleans:Signals:BucketCount`, or the release itself (see the
+table below).
+
 ### What cannot change on a live cluster
 
 Silos, replicas and resources scale at any time. These settings cannot change while the cluster
@@ -371,7 +402,7 @@ runs: set them before the first start, or stop every silo and change them on all
 | Stream queue count — `Fleans:Streaming:Redis:TotalQueueCount`, `Fleans:Streaming:Kafka:QueueCount`, the `Fleans:Streaming:AzureQueue:QueueNames` list | Stream ids hash over the queues; silos that disagree route one stream to different queues and workflows stall without an error | stop every silo, change it on all, start again; instances in flight may stall ([rehash caveat](/fleans/reference/streaming/#orleans-parallelism-all-queue-backed-providers)) |
 | `Fleans:Signals:BucketCount` | A subscription stored under one bucket count is not found by a broadcast under another | only on an empty cluster |
 | `Persistence:Journal:Citus:ShardCount` | Applied only when the journal tables are first distributed; a later value does not reshard | only on a fresh journal database |
-| Stream provider (`Fleans:Streaming:Provider`) | Queued events stay in the old provider | stop every silo; before 1.0, on fresh stores |
+| Stream provider (`Fleans:Streaming:Provider`) | Queued events stay in the old provider | stop every silo, change it on all, start again; events still queued in the old provider are lost — see [Scale out in place](#scale-out-in-place-same-release) |
 | Reminder provider (`Fleans:Reminders:Provider`) | Pending timers do not move to the new store | only with no pending timers, or on fresh stores |
 | Membership — `Fleans:Clustering:Provider`, `Orleans:ClusterId`, `Orleans:ServiceId` | Silos on different values form separate clusters | stop every silo and client, change it on all |
 | `Fleans:Worker:EvaluatorKeyCount` | Set the same value on every silo | change it on all silos in one restart |

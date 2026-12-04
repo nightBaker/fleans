@@ -16,8 +16,8 @@ Both questions are answered without leaving the browser.
 
 ## How to use it
 
-1. Open the management UI — `http://localhost:8080` with the [Quick Start](/fleans/guides/quick-start/) Compose bundle (contributors running the Aspire dev stack use its own port).
-2. Click the **Events** entry in the left navigation app-bar (between **Custom Tasks** and the user-account section).
+1. Open the management UI — `http://localhost:8080` with the [Quick Start](/fleans/guides/quick-start/) Compose bundle.
+2. Click the **Events** entry in the left navigation, right after **Custom Tasks** (and before **Knowledge** when an AI assistant is configured). It needs the `operator` role when sign-in is on.
 3. The page renders five sections, each backed by a different persistence table:
 
 <figure class="arch-diagram" style="--arch-ratio: 700 / 748; max-width: 740px; margin-inline: auto">

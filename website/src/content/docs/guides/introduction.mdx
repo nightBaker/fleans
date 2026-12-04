@@ -12,6 +12,32 @@ in any language that speaks HTTP.
 The engine targets approvals, order flows, escalations, and other multi-step business
 logic that benefits from a visual workflow model rather than ad-hoc state machines.
 
+## What problem does a workflow engine solve?
+
+Take an expense claim. An employee submits it, a manager approves it within three days or it
+escalates, finance pays it through a payment API, and the employee is notified. Written as ordinary
+service code, that process is spread across a `status` column, a cron job that looks for stale
+approvals, a queue consumer that calls the payment API and retries it, and a few `if` statements
+deciding what comes next. Each one works on its own; nothing holds the whole process, so nobody can
+easily answer "where is claim 4711, and why is it stuck?", and changing the order of the steps
+means changing all four.
+
+A workflow engine moves that process into one model the engine runs:
+
+| Without an engine | With Fleans |
+|---|---|
+| A `status` column and `if` statements decide the next step | The BPMN diagram is the next step; the engine moves each instance along it |
+| A cron job looks for approvals older than three days | A [timer](/fleans/guides/gateways-and-conditions/#timers) on the approval escalates it |
+| A queue consumer calls the payment API and retries | A [service task](/fleans/guides/service-tasks/) hands the call to a worker; failures go to [error handling](/fleans/guides/error-handling/) you can see in the diagram |
+| A table of pending approvals and an API to update it | A [user task](/fleans/guides/user-tasks/) a manager claims and completes |
+| Undo steps written by hand when something fails half-way | [Compensation](/fleans/guides/error-handling/#compensation) runs the undo steps in order |
+| Logs from four services to find a stuck claim | The admin UI shows each instance's position, variables and history |
+
+Each instance survives restarts: its state is an event-sourced journal, timers are durable
+reminders, and an instance that waits for weeks is not held in memory while it waits. A state machine
+library gives you the transitions but not the persistence, timers or tooling; a queue gives you
+delivery but not the order of steps; cron gives you time but not the process. Fleans combines them.
+
 ## What is BPMN?
 
 BPMN (Business Process Model and Notation) is the industry-standard visual language for
@@ -40,8 +66,8 @@ the REST API on `fleans-api`.
   own it defaults to `Combined`, which also does the Worker role's work.
 - **`fleans-web`** — Blazor admin UI for deploying BPMN diagrams and inspecting running workflows
   (service `fleans-management` in the Compose bundle).
-- **`fleans-worker`** — Orleans silo (Worker role) running script tasks and the conditions of
-  conditional start events. Gateway conditions are evaluated on the Core silo. Without a worker
+- **`fleans-worker`** — Orleans silo (Worker role) running script tasks, the conditions of
+  conditional start events and the read-model projector that keeps the instance lists up to date. Gateway conditions are evaluated on the Core silo. Without a worker
   silo, that work falls back to the other silos.
 - **`fleans-mcp`** — MCP server for AI-tool integrations.
 - *(optional)* **custom worker host** — a .NET process you build to add your own task types.
@@ -113,6 +139,6 @@ flows, plus message/signal/timer/error boundary events and compensation handlers
 />
 
 :::note
-Pools and Lanes (cross-organisation collaboration) are not implemented. The core
-execution semantics cover the vast majority of orchestration use cases.
+Pools and lanes are accepted: a collaboration deploys its executable pool's process, and lanes are
+kept in the BPMN. Message flows between pools are not executed, and lanes don't assign work.
 :::

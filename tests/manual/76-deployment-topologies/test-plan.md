@@ -32,13 +32,13 @@ correlated on `orderId` → end) and `topology-rest-call.bpmn` (process `topolog
 5. Deploy `topology-rest-call.bpmn`, start with `{"WorkflowId":"topology-rest","Variables":{"url":"http://fleans:8080/health"}}`.
    **Expect:** completed, not failed, `status = "200"`, `copied = "200"` (REST Caller ran on the
    gRPC worker, with Memory streams in the engine).
-6. Admin UI on `http://localhost:8081` lists both instances; *Custom tasks* shows `rest-call`.
+6. Admin UI on `http://localhost:8080` lists both instances; *Custom tasks* shows `rest-call`.
 
 ## B. Scalable layout
 
 1. `docker compose up -d --wait` — 2 × `fleans-core` healthy, `citus-setup` exited 0, every other
    service up. No Redis container exists.
-2. Repeat A.2 and A.4 (skip the restart) through `http://localhost:8080` (`fleans-api`, Api role).
+2. Repeat A.2 and A.4 (skip the restart) through `http://localhost:8081` (`fleans-api`, Api role).
    **Expect:** completed.
 3. Repeat A.5 with `"url":"http://fleans-api:8080/health"`. **Expect:** completed, `status = "200"`
    (gRPC worker, with Kafka streams in the engine).

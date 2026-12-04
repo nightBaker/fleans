@@ -54,6 +54,9 @@ If the engine cannot register a user task because of a transient cluster or stor
 A minimal user task with required-output declarations:
 
 ```xml
+<!-- Requires on <bpmn:definitions>:
+     xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+     xmlns:fleans="https://fleans.io/schema/bpmn/1.0" -->
 <bpmn:userTask id="Approval" name="Approve request"
                camunda:assignee="alice">
   <bpmn:extensionElements>
@@ -243,7 +246,7 @@ Regression home: [`UserTaskLifecycleTests`](https://github.com/nightBaker/fleans
 
 ### Cancellation: `POST /UserTasks/{id}/cancel`
 
-Marks the user-task activity terminal with `ActivityCancelled` and cleans up the active-task registry entry. Unlike `/fail`, no error boundary fires — cancellation is the "stop without surfacing as a fault" path, suitable for "user is no longer needed" scenarios where workflow logic should continue regardless.
+Marks the user-task activity terminal with `ActivityCancelled` and cleans up the active-task registry entry. Unlike `/fail`, no error boundary fires — cancellation is the "stop without surfacing as a fault" path. The branch **ends at the cancelled task**: no outgoing flow is taken, and the rest of the process never sees that branch arrive (a parallel join after it waits forever). If the process should carry on without the person, don't cancel: complete the task with a status variable (for example `{"approved": null, "skipped": true}`) and route on it with a gateway, or model the timeout or withdrawal as an interrupting boundary event with its own outgoing path.
 
 ```bash
 curl -X POST http://localhost:8081/UserTasks/{activityInstanceId}/cancel \

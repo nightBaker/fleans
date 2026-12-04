@@ -94,8 +94,11 @@ builder.Build().Run();
 ```
 
 ```bash
-Fleans__ExternalTaskWorker__EngineUrl=http://fleans-api:8080 dotnet run
+# From your machine, against the Compose bundle's API port
+Fleans__ExternalTaskWorker__EngineUrl=http://localhost:8081 dotnet run
 ```
+
+Inside the bundle's network the API is `http://fleans-core:8080`.
 
 The handler is resolved from a fresh DI scope for every task. Pass a `parameterSchema` to
 `AddExternalTaskHandler` to give the editor typed inputs. `category`, `visibility` and
@@ -202,6 +205,33 @@ Run as many worker processes as you like: each task goes to one connected worker
 picked at random.
 
 ## Other languages
+
+:::caution[Plain gRPC needs HTTP/2]
+The released images serve cleartext HTTP/1.1 on port 8080 (the Compose bundle publishes it as
+`8081`). gRPC-Web works there, which is why the .NET SDK defaults to `UseGrpcWeb=true`, but a
+native gRPC client (grpcio, grpc-js, grpc-go, grpc-java) against `http://localhost:8081` fails,
+because cleartext native gRPC needs an HTTP/2 endpoint. Pick one:
+
+- **gRPC-Web** from the client, where your gRPC library offers it;
+- **TLS** on the API (Kestrel with a certificate negotiates HTTP/2), or a TLS-terminating proxy
+  that forwards to the HTTP/2 endpoint below;
+- **a second, HTTP/2-only Kestrel endpoint** on the API host. Kestrel endpoints from configuration
+  replace `HTTP_PORTS`, so name both:
+
+  ```yaml
+  # docker-compose.override.yaml next to the bundle
+  services:
+    fleans-core:
+      environment:
+        Kestrel__Endpoints__http__Url: "http://+:8080"
+        Kestrel__Endpoints__grpc__Url: "http://+:8082"
+        Kestrel__Endpoints__grpc__Protocols: "Http2"
+      ports:
+        - "8082:8082"
+  ```
+
+  Native clients then connect to `localhost:8082` without TLS (h2c).
+:::
 
 Generate a client from
 [`external_task_worker.proto`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.ExternalTasks.Sdk/Protos/external_task_worker.proto)

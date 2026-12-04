@@ -51,10 +51,27 @@ OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 
 # Service name shown in Tempo/Jaeger/Loki — one per kind of host
 OTEL_SERVICE_NAME=fleans-core
+
+# Grain-call spans: Orleans emits them only with this flag (the Compose bundle sets it)
+Orleans__EnableDistributedTracing=true
+
+# The images log at Warning by default; most workflow EventIds are Information
+Logging__LogLevel__Default=Information
 ```
 
 Give each kind of host its own `OTEL_SERVICE_NAME` (`fleans-core`, `fleans-worker`,
 `fleans-api`, `fleans-web`, `fleans-mcp`) so you can tell their signals apart.
+
+:::caution[Default log level is Warning]
+The `fleans-api`, `fleans-web` and `fleans-worker` images set `Logging:LogLevel:Default` to
+`Warning`, and neither the Compose bundle nor the Helm chart changes it. The OTLP exporter applies
+the same filter, so without `Logging__LogLevel__Default=Information` only Warning, Error and
+Critical lines leave the process: instance starts, completions, purges (EventIds 14100–14104,
+14106) and the other Information lines in the
+[EventId table](/fleans/reference/troubleshooting-logs-debugging/#eventid-ranges) never reach your
+backend. To keep the volume down, raise only the categories you need — see
+[Filtering by log level](/fleans/reference/troubleshooting-logs-debugging/#filtering-by-log-level).
+:::
 
 **Docker Compose bundle.** The OTEL variables are written into `docker-compose.yaml` itself
 (services `fleans-core`, `fleans-management`, `fleans-worker`, `fleans-mcp`), not read from
@@ -66,15 +83,19 @@ services:
   fleans-core:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otelcol:4317"
+      Logging__LogLevel__Default: "Information"
   fleans-management:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otelcol:4317"
+      Logging__LogLevel__Default: "Information"
   fleans-worker:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otelcol:4317"
+      Logging__LogLevel__Default: "Information"
   fleans-mcp:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otelcol:4317"
+      Logging__LogLevel__Default: "Information"
 ```
 
 The bundle already sets `OTEL_SERVICE_NAME` per service. The collector must be on the bundle's
@@ -89,11 +110,22 @@ extraEnv:
     value: "http://otelcol.observability:4317"
   - name: OTEL_EXPORTER_OTLP_PROTOCOL
     value: "grpc"
+  # One service name per workload, read from the pod's component label (core, worker, api, web, mcp)
+  - name: OTEL_SERVICE_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.labels['app.kubernetes.io/component']
+  # The chart doesn't set it: without it you get HTTP spans but no grain-call spans
+  - name: Orleans__EnableDistributedTracing
+    value: "true"
+  - name: Logging__LogLevel__Default
+    value: "Information"
 ```
 
-`extraEnv` is shared by all workloads, so it cannot set a different `OTEL_SERVICE_NAME` per
-workload; the `k8s.*` resource attributes your collector adds (for example with the
-`k8sattributes` processor) tell the pods apart.
+`extraEnv` is shared by all workloads, so a literal `OTEL_SERVICE_NAME` would name every pod the
+same. Reading it from the `app.kubernetes.io/component` label, as above, gives each workload its own
+name; the `k8s.*` resource attributes your collector adds (for example with the `k8sattributes`
+processor) work as well.
 
 If your metrics, traces, and logs backends have different endpoints, you can add the
 per-signal overrides (`OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `…_TRACES_ENDPOINT`,
@@ -124,8 +156,8 @@ exporters:
     endpoint: jaeger:4317     # or tempo:4317 for Grafana Tempo
     tls:
       insecure: true
-  loki:
-    endpoint: http://loki:3100/loki/api/v1/push
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp   # Loki 3.x takes OTLP natively
 
 service:
   pipelines:
@@ -140,8 +172,12 @@ service:
     logs:
       receivers: [otlp]
       processors: [batch]
-      exporters: [loki]
+      exporters: [otlphttp/loki]
 ```
+
+Run it with the `otel/opentelemetry-collector-contrib` image, pinned to a version you have
+tested. The old `loki` exporter was removed from the collector; current images refuse a config
+that still names it.
 
 Add a `prometheus.yml` scrape config pointing at the collector's `/metrics` endpoint:
 
@@ -165,11 +201,13 @@ You should see `fleans_workflow_started_total` (OTel SDK ≥ 1.7) or `fleans_wor
 (older SDK versions). Both indicate the counter is flowing correctly.
 
 **Traces** — in Jaeger or Tempo, search for service `fleans-core` (or whichever service name
-you set). You should see spans for grain calls and HTTP requests.
+you set). You should see spans for HTTP requests, and for grain calls when
+`Orleans__EnableDistributedTracing=true` is set.
 
-**Logs** — in Loki (or Grafana Explore), query `{service_name="fleans-core"}`. Workflow
-execution logs carry a structured `WorkflowInstanceId` field you can filter on:
-`{service_name="fleans-core"} | json | WorkflowInstanceId != ""`.
+**Logs** — in Loki (or Grafana Explore), query `{service_name="fleans-core"}`. Loki stores the OTLP
+log attributes, including the workflow scope fields, as structured metadata, so filter on them
+directly, without a parser: `{service_name="fleans-core"} | WorkflowInstanceId="5f9b…e7a3"`. If
+nothing below Warning shows up, check `Logging__LogLevel__Default` (see above).
 
 :::note
 **Kafka deployments**: each silo reports its stream receivers' backlog as the
@@ -182,7 +220,7 @@ execution logs carry a structured `WorkflowInstanceId` field you can filter on:
 A direct `/metrics` scrape endpoint on the silo container requires adding the
 `OpenTelemetry.Exporter.Prometheus.AspNetCore` NuGet package, which is not included in current
 Fleans releases. For metrics without a separate collector, use Path 1 with a single-node
-OpenTelemetry Collector (`otelcol/opentelemetry-collector-contrib`) pointing at a local
+OpenTelemetry Collector (`otel/opentelemetry-collector-contrib`) pointing at a local
 Prometheus instance.
 
 ## Path 2 — Grafana Cloud (managed OTLP)

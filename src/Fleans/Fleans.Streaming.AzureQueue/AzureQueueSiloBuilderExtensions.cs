@@ -39,7 +39,7 @@ public static class AzureQueueSiloBuilderExtensions
                         new DefaultAzureCredential())
                     : new QueueServiceClient(opts.ConnectionString);
 
-                queueOptions.QueueNames = opts.QueueNames.ToList();
+                queueOptions.QueueNames = opts.GetQueueNames().ToList();
 
                 if (opts.MessageVisibilityTimeout.HasValue)
                     queueOptions.MessageVisibilityTimeout = opts.MessageVisibilityTimeout.Value;

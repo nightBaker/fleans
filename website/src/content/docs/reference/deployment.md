@@ -34,8 +34,9 @@ A production Fleans cluster has these components:
 | **Kafka** or **Azure Queue Storage** | your broker / storage account | optional | Stream provider in place of Redis. See [Streaming](/fleans/reference/streaming/). |
 
 The names differ per packaging: the Compose bundle calls the Core silo `fleans-core` and the admin
-UI `fleans-management`; the Helm chart names its Deployments `core-<release>`,
-`worker-<release>`, `<release>-api`, `<release>-web`, `<release>-mcp` and `<release>-plugins`.
+UI `fleans-management`; the Helm chart names its Deployments `core-<fullname>`,
+`worker-<fullname>`, `<fullname>-api`, `<fullname>-web`, `<fullname>-mcp` and `<fullname>-plugins`, where
+`<fullname>` is the release name, with `-fleans` appended unless it already contains `fleans` (`helm install prod` → `prod-fleans`; `helm install fleans` → `fleans`).
 
 :::note[Streaming: Kafka brokers with SASL or TLS]
 Managed and secured Kafka clusters (Confluent Cloud, Aiven, Redpanda Cloud, MSK's SASL/SCRAM or TLS listeners) need the security keys in [Streaming → Kafka security](/fleans/reference/streaming/#kafka-security-sasl--tls); check [Production-readiness gaps](/fleans/reference/streaming/#production-readiness-gaps) for the remaining trade-offs.
@@ -64,78 +65,11 @@ Invalid values throw at startup. The simplest production topology is one `Combin
 
 ## Path 1 — Docker Compose
 
-The release pipeline attaches `docker-compose-v<version>.zip` to every GitHub Release. Download and unpack:
-
-```bash
-gh release download v1.0.0-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
-unzip docker-compose-v1.0.0-beta.zip -d fleans
-cd fleans
-docker compose up -d
-docker compose ps
-```
-
-The bundle holds two files: `docker-compose.yaml` and an `.env` with the image tags and generated
-passwords. The host ports are fixed in `docker-compose.yaml`:
-
-- Admin UI: <http://localhost:8080>
-- REST API: <http://localhost:8081>
-- MCP server: not published on the host
-- Health, from the host: `curl -fsS http://localhost:8081/health`
-
-[Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) walks through the `.env`
-variables, the telemetry dashboard, backups and troubleshooting.
-
-### Override managed Postgres / Redis
-
-Only image tags, ports, passwords, the cluster id and the OIDC settings come from `.env`. Every
-other setting is a literal in `docker-compose.yaml`; change it in a `docker-compose.override.yaml`
-you create next to it, which `docker compose` merges automatically:
-
-```yaml
-# docker-compose.override.yaml
-x-managed: &managed
-  ConnectionStrings__fleans: "Host=db.example.internal;Database=fleans;Username=fleans;Password=${PG_PASSWORD};Maximum Pool Size=20"
-  ConnectionStrings__fleans-query: "Host=db-replica.example.internal;Database=fleans;Username=fleans_ro;Password=${PG_RO_PASSWORD}"
-  # The bundle sets the Redis connection under both names; override both.
-  ConnectionStrings__orleans-redis: "redis.example.internal:6379,password=${REDIS_PASSWORD}"
-  ConnectionStrings__orleans_redis: "redis.example.internal:6379,password=${REDIS_PASSWORD}"
-
-services:
-  fleans-core:
-    environment: *managed
-  fleans-worker:
-    environment: *managed
-  fleans-management:
-    environment: *managed
-  fleans-mcp:
-    environment: *managed
-```
-
-Add `PG_PASSWORD`, `PG_RO_PASSWORD` and `REDIS_PASSWORD` to `.env`. The bundled `postgres` and
-`orleans-redis` containers then run unused; to drop them, delete those services and the
-`depends_on` entries that name them from `docker-compose.yaml`.
-
-The connection-string keys are the names the processes expect: `fleans` (write), `fleans-query`
-(optional read replica — falls back to `fleans`), `fleans-journal` (optional database for the
-workflow journal — falls back to `fleans`; see [Separate journal database](/fleans/reference/persistence/#separate-journal-database)),
-and `orleans-redis` (clustering, reminders and streams while they use Redis).
-
-### Scale Worker silos
-
-```bash
-docker compose up -d --scale fleans-worker=3
-```
-
-`fleans-worker` publishes no host port, so its replicas can run side by side. `fleans-core` binds
-host port `8081` and cannot be scaled this way.
-
-### Logs and teardown
-
-```bash
-docker compose logs -f fleans-core
-docker compose down               # keep volumes
-docker compose down -v            # also drop data
-```
+The release's Compose bundle (`docker-compose-v<version>.zip` on every GitHub Release) runs the whole
+stack on one host: admin UI on <http://localhost:8080>, REST API on <http://localhost:8081>.
+[Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) is the guide for it:
+download, `.env`, overrides for managed Postgres and Redis, scaling Worker silos, backups and
+troubleshooting.
 
 ## Path 2 — Kubernetes (raw manifests via `helm template`)
 
@@ -203,7 +137,8 @@ as in [Running without Redis](/fleans/guides/self-host-helm/#running-without-red
 
 ### Probes and resources
 
-The chart sets these probes on every Fleans pod (the plugins pod uses `/health` for both):
+The chart sets these probes on every Fleans pod (the plugins pod uses `/health` for both; the MCP pod
+uses its named port `mcp`, 5200, instead of `http`):
 
 ```yaml
 livenessProbe:
@@ -260,8 +195,9 @@ What to open between hosts:
 - **HTTP 8080**: on the REST hosts (Core / Combined / Api) from your services, load balancer and
   custom-task workers; on the admin UI from operators.
 - **PostgreSQL, Redis, Kafka**: from every Fleans process except the custom-task workers, which need
-  only their own databases. Every process applies the schema at startup, so its database user must
-  be allowed to create tables.
+  only their own databases. Every process applies the schema at startup and the read model creates
+  and drops monthly partitions while it runs, so its database user needs DDL rights (ownership of
+  the schema), not only `INSERT/UPDATE/SELECT/DELETE`.
 
 Each silo writes its address and ports into the membership table, and the others dial exactly that
 address. A container on a Docker bridge network advertises its container IP, which other hosts
@@ -276,7 +212,8 @@ Every Fleans process of one cluster gets the same values:
 ```bash
 Orleans__ClusterId=fleans-prod
 Orleans__ServiceId=fleans
-Persistence__Provider=Postgres     # unset = a SQLite file inside the container
+# Unset = a SQLite file inside the container
+Persistence__Provider=Postgres
 ConnectionStrings__fleans=Host=10.0.0.10;Database=fleans;Username=fleans;Password=change-me;Maximum Pool Size=20
 # While clustering, reminders or streams use Redis (all three default to Redis):
 ConnectionStrings__orleans-redis=10.0.0.11:6379,password=change-me
@@ -302,6 +239,13 @@ when the provider is `Postgres`. Everything else is optional —
 PostgreSQL at `10.0.0.10` and Redis at `10.0.0.11` already run. Put the settings above in
 `fleans.env` on each host, then:
 
+:::caution[Env files take values literally]
+`docker run --env-file`, systemd `EnvironmentFile`, ECS environment files and Nomad `env` blocks do
+not strip a `# comment` after a value: `Persistence__Provider=Postgres  # note` sets the provider to
+`Postgres  # note`, and every process fails at startup with `Unknown persistence provider`. Keep
+comments on their own lines, as above, and don't quote values.
+:::
+
 ```bash
 # Host A (10.0.0.21): Core silo — REST API on :8080, silo :11111, gateway :30000
 docker run -d --name fleans-core --restart on-failure --network host \
@@ -326,6 +270,36 @@ C from operators; `5432` and `6379` from A, B and C. Check with `curl -fsS http:
 `--stop-timeout 60` and `shutdownTimeoutSeconds=50` give a silo time to leave the cluster and hand
 over its instances when it is stopped — see [High availability](/fleans/reference/high-availability/).
 Add hosts by repeating the Core or Worker command; put a load balancer in front of the REST hosts.
+
+### Amazon ECS and Fargate
+
+The same processes and settings run as ECS services, one task definition per role. What differs
+from the Docker example:
+
+- **Networking.** Fargate has no host network mode; use `awsvpc`. Each task then has its own
+  ENI, and the silo detects and advertises the task's private IP by itself, so silos in different
+  tasks reach each other without `--network host` or `Orleans__Endpoints__AdvertisedIPAddress`.
+- **Security groups.** Allow `11111` between the silo tasks, `30000` from the Web, MCP and
+  REST-only API tasks to the silo tasks, `8080` from your load balancer to the REST and admin UI
+  tasks, and `5432` / `6379` (or your Kafka port) from every Fleans task to the stores.
+- **Health checks.** The images have no `curl`. Use the target group's HTTP check on `/health`,
+  or a container health check that speaks HTTP over bash's `/dev/tcp`:
+
+  ```json
+  "healthCheck": {
+    "command": ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080 && printf \"GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && read r <&3 && [[ \"$r\" == *200* ]]'"],
+    "interval": 10, "timeout": 5, "retries": 3, "startPeriod": 60
+  }
+  ```
+
+- **Stopping.** Set the silo containers' `stopTimeout` to `60` (Fargate allows up to 120) and
+  `shutdownTimeoutSeconds=50` in their environment, the same pair as `--stop-timeout 60` above, so a
+  stopping silo leaves the cluster before ECS kills it.
+- **Environment files.** ECS environment files from S3 take values literally, like `--env-file`
+  (see the caution above).
+- **Membership.** Leave `Fleans__Kubernetes__Enabled` unset (it needs the Kubernetes API); a task
+  that dies is declared dead by the other silos' probes, as described in
+  [High availability](/fleans/reference/high-availability/).
 
 ## Reverse proxy and TLS termination
 

@@ -22,10 +22,10 @@ Fleans configuration uses two notations that map onto each other via .NET's stan
 The mapping is mechanical: each `:` in a config key becomes `__` (double underscore) when the value is supplied as an environment variable. This is the behavior of [`EnvironmentVariablesConfigurationProvider`](https://learn.microsoft.com/en-us/dotnet/core/extensions/configuration-providers#environment-variable-configuration-provider) — the same convention every ASP.NET Core / .NET host uses, not a Fleans invention.
 
 ```bash
-# These three are equivalent:
-appsettings.json:    "Fleans": { "Role": "Worker" }
-CLI:                 dotnet run -- --Fleans:Role Worker
-env var:             Fleans__Role=Worker dotnet run
+# These are equivalent for the released images:
+docker run -e Fleans__Role=Worker ghcr.io/nightbaker/fleans-api:<version>
+# Helm / Kubernetes:   env: [{ name: Fleans__Role, value: Worker }]
+# appsettings.json:    "Fleans": { "Role": "Worker" }   (a .NET host you build yourself)
 ```
 
 For all keys below, the column "Env var" shows the double-underscore form; the column "Config key" shows the canonical colon form you'd put in `appsettings.json`.
@@ -118,6 +118,10 @@ How many buckets the subscriptions of one signal name are spread over. Each buck
 | `Fleans__Streaming__Kafka__Brokers` | `Fleans:Streaming:Kafka:Brokers` | `Fleans.ServiceDefaults` (binding) | — |
 | `Fleans__Streaming__Kafka__ConsumerGroup` | `Fleans:Streaming:Kafka:ConsumerGroup` | (binding) | `"fleans"` |
 | `Fleans__Streaming__Kafka__TopicPrefix` | `Fleans:Streaming:Kafka:TopicPrefix` | (binding) | `"fleans-"` |
+| `Fleans__Streaming__Kafka__EnableIdempotence` | `Fleans:Streaming:Kafka:EnableIdempotence` | (binding) | `true` — idempotent producer; requires `Acks=All`, checked at startup |
+| `Fleans__Streaming__Kafka__Acks` | `Fleans:Streaming:Kafka:Acks` | (binding) | `All` (`Leader` or `None` only with `EnableIdempotence=false`; a mismatch fails at startup, a value other than `All` logs Warning 11101) |
+| `Fleans__Streaming__Kafka__PollTimeout` | `Fleans:Streaming:Kafka:PollTimeout` | (binding) | `00:00:00.050` — how long one receiver poll waits for records |
+| `Fleans__Streaming__Kafka__AdminTimeout` | `Fleans:Streaming:Kafka:AdminTimeout` | (binding) | `00:00:10` — timeout of the Kafka metadata calls (topic check at startup, partition sync of the receivers) |
 | `Fleans__Streaming__Kafka__EnableDeadLetterQueue` | `Fleans:Streaming:Kafka:EnableDeadLetterQueue` | (binding) | `false` (see [Streaming](/fleans/reference/streaming/#poison-records-and-the-dead-letter-topic)) |
 | `Fleans__Streaming__Kafka__DeadLetterTopicSuffix` | `Fleans:Streaming:Kafka:DeadLetterTopicSuffix` | (binding) | `"-dlq"` |
 | `Fleans__Streaming__Kafka__DeliveryRetryWindow` | `Fleans:Streaming:Kafka:DeliveryRetryWindow` | (binding) | unset — `MaxEventDeliveryTime` applies |
@@ -163,7 +167,7 @@ Subscribers built on `Fleans.ExternalTasks.Sdk` read `Fleans:LifecycleEventSubsc
 
 ### Reminders (timers)
 
-Every pending BPMN timer is one Orleans reminder. Every silo — engine and custom worker hosts — must use the same provider.
+Every pending BPMN timer is one Orleans reminder. Every silo must use the same provider. Custom-task workers are not silos and need no reminder settings.
 
 | Env var | Config key | Read at | Default |
 | --- | --- | --- | --- |
@@ -183,7 +187,7 @@ Every pending BPMN timer is one Orleans reminder. Every silo — engine and cust
 
 ### Clustering (Orleans membership)
 
-The membership table decides which silo is alive. Every silo **and** every Orleans client (Web, MCP, custom worker hosts) of one cluster must use the same provider — the table is also the clients' gateway list.
+The membership table decides which silo is alive. Every silo **and** every Orleans client (Web, MCP, `Fleans.Api` with `Fleans:Role=Api`) of one cluster must use the same provider — the table is also the clients' gateway list.
 
 | Env var | Config key | Read at | Default |
 | --- | --- | --- | --- |
@@ -210,9 +214,13 @@ Redis is optional. A host connects to `ConnectionStrings:orleans-redis` — and 
 ```bash
 Fleans__Clustering__Provider=Postgres
 Fleans__Reminders__Provider=Postgres
-Fleans__Streaming__Provider=Kafka        # or AzureQueue; Memory for a single silo
-Persistence__Provider=Postgres           # required by the two Postgres providers
+# Or AzureQueue; Memory for a single silo
+Fleans__Streaming__Provider=Kafka
+# Required by the two Postgres providers
+Persistence__Provider=Postgres
 ```
+
+The [Compose bundle](/fleans/guides/self-host-docker-compose/) sets `Orleans__Clustering__ProviderType=Redis` on every service, which conflicts with `Fleans__Clustering__Provider=Postgres` (the host fails at startup); remove those `Orleans__Clustering__*` lines from its `docker-compose.yaml` before switching membership. An override file can still move reminders and streams.
 
 Without Redis the Web admin UI keeps its ASP.NET Core Data Protection keys (sign-in cookies) inside the process, so with OIDC enabled run one Web instance.
 
@@ -322,6 +330,8 @@ These are standard ASP.NET Core / .NET runtime keys, not Fleans-specific — lis
 | `Orleans__Endpoints__GatewayPort` | Port Orleans clients (Web, MCP, `Fleans:Role=Api`) connect to on every silo. Default `30000`. Silos only. |
 | `Orleans__Endpoints__AdvertisedIPAddress` | Address a silo writes into the membership table for the others to dial. Default: detected from the host's network interfaces. See [Running the containers yourself](/fleans/reference/deployment/#running-the-containers-yourself). |
 | `HTTP_PORTS` | Plain-port Kestrel binding, the same as `ASPNETCORE_HTTP_PORTS`; the images listen on `8080` by default. |
+| `Logging__LogLevel__Default` | Minimum log level, also for the OTLP log exporter. The `fleans-api`, `fleans-web` and `fleans-worker` images default to `Warning`; set `Information` to see the Information EventIds. Per category: `Logging__LogLevel__<category>` — see [Filtering by log level](/fleans/reference/troubleshooting-logs-debugging/#filtering-by-log-level). |
+| `Orleans__EnableDistributedTracing` | `true` makes Orleans emit a span per grain call (the `Microsoft.Orleans.*` activity sources). Off unless set; the Compose bundle sets it, the Helm chart does not (add it with `extraEnv`). |
 
 ## Deployment-specific cross-references
 

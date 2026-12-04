@@ -75,36 +75,23 @@ The plugin repository ships one ready-to-run worker image with every plugin in i
 [scalable](/fleans/guides/topology-scalable/) installs show it in their compose files. With the
 [Docker Compose bundle](/fleans/guides/self-host-docker-compose/):
 
-Start the engine first. The bundle creates the `fleans_default` network that the plugin
-joins, and the network only gets that name when the compose project is called `fleans`:
-
-```bash
-cd <unzipped-engine-compose-bundle>
-echo "COMPOSE_PROJECT_NAME=fleans" >> .env   # names the network fleans_default
-docker compose up -d                          # engine first: creates the network
-```
-
-Then add a `docker-compose.override.yaml` next to the bundle's `docker-compose.yaml`:
+Add a `docker-compose.override.yaml` next to the bundle's `docker-compose.yaml`. The plugin joins
+the bundle's own `aspire` network:
 
 ```yaml
 services:
   fleans-plugins:
     image: ghcr.io/nightbaker/fleans-plugins:1.0.0-beta
-    networks: [fleans_default]
+    networks: [aspire]
     ports: ["8090:8080"]
     environment:
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans-core:8080"
       ConnectionStrings__camunda-external-tasks: "Host=postgres;Database=camunda_external_tasks;Username=postgres;Password=${POSTGRES_PASSWORD}"
     depends_on: [fleans-core, postgres]
-networks:
-  fleans_default:
-    external: true
-    name: fleans_default
 ```
 
-Then run `docker compose up -d` again from the bundle directory. Compose merges the override and
-starts the plugin on the existing network. If you skip the engine-first step or the project
-name, it fails with `network fleans_default declared as external, but could not be found`.
+Then run `docker compose up -d` from the bundle directory. Compose merges the override and starts
+the plugin with the engine.
 
 The database and the `camunda_external_tasks` table are created at startup.
 
@@ -117,7 +104,7 @@ details and every configuration setting.
 ## 3. Point the workers at the plugin
 
 The override above publishes the plugin on host port `8090`. A worker running on the host uses
-`http://localhost:8090/engine-rest`; a worker running as a container on the `fleans_default`
+`http://localhost:8090/engine-rest`; a worker running as a container on the bundle's `aspire`
 network uses the service name and container port, `http://fleans-plugins:8080/engine-rest`.
 
 ```java
