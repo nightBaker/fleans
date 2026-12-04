@@ -4,7 +4,7 @@ description: The layout Fleans 1.0 is built around — REST, workflow and script
 ---
 
 This is the layout of the [Road to 1.0.0](/fleans/roadmap/v1/#target-architecture), and every
-piece of it is available in 0.15.0. Each kind of load gets its own deployment and scales on its own
+piece of it is available in 1.0.0-beta. Each kind of load gets its own deployment and scales on its own
 signal, and no single database takes every write:
 
 - the **journal** — the only source of truth — is sharded by `InstanceId` on Citus, so writes grow
@@ -130,8 +130,8 @@ kubectl create secret generic fleans-ops-db \
 kubectl create secret generic fleans-camunda-db \
   --from-literal=connection-string='Host=pg-primary;Database=camunda_external_tasks;Username=fleans;Password=...'
 
-gh release download v0.15.0 --repo nightBaker/fleans -p 'fleans-0.15.0.tgz'
-helm install fleans ./fleans-0.15.0.tgz -f values-scalable.yaml
+gh release download v1.0.0-beta --repo nightBaker/fleans -p 'fleans-1.0.0-beta.tgz'
+helm install fleans ./fleans-1.0.0-beta.tgz -f values-scalable.yaml
 ```
 
 The chart turns on Orleans Kubernetes hosting, so a deleted pod leaves the cluster at once. For
@@ -277,7 +277,7 @@ services:
 
   # ── Orleans cluster ─────────────────────────────────────────────────────
   fleans-core:
-    image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:0.15.0}
+    image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:1.0.0-beta}
     environment: { <<: *fleans-env, Fleans__Role: Core, shutdownTimeoutSeconds: "50" }
     deploy: { replicas: 2 }
     stop_grace_period: 60s   # leave the membership table before SIGKILL
@@ -290,7 +290,7 @@ services:
       kafka: { condition: service_healthy }
 
   fleans-worker:
-    image: ${FLEANS_WORKER_IMAGE:-ghcr.io/nightbaker/fleans-worker:0.15.0}
+    image: ${FLEANS_WORKER_IMAGE:-ghcr.io/nightbaker/fleans-worker:1.0.0-beta}
     environment: { <<: *fleans-env, Fleans__Role: Worker, shutdownTimeoutSeconds: "50" }
     deploy: { replicas: 1 }
     stop_grace_period: 60s
@@ -299,7 +299,7 @@ services:
       fleans-core: { condition: service_healthy }
 
   fleans-plugins:
-    image: ${FLEANS_PLUGINS_IMAGE:-ghcr.io/nightbaker/fleans-plugins:0.15.0}
+    image: ${FLEANS_PLUGINS_IMAGE:-ghcr.io/nightbaker/fleans-plugins:1.0.0-beta}
     environment:
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans-core:8080"
       ConnectionStrings__camunda-external-tasks: "Host=postgres;Database=camunda_external_tasks;Username=postgres;Password=${POSTGRES_PASSWORD:-fleans}"
@@ -309,7 +309,7 @@ services:
 
   # ── Clients: REST, admin UI ─────────────────────────────────────────────
   fleans-api:
-    image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:0.15.0}
+    image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:1.0.0-beta}
     environment: { <<: *fleans-env, Fleans__Role: Api }
     ports: ["8080:8080"]
     restart: on-failure
@@ -317,7 +317,7 @@ services:
       fleans-core: { condition: service_healthy }
 
   fleans-web:
-    image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:0.15.0}
+    image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.0-beta}
     environment: *fleans-env
     ports: ["8081:8080"]
     restart: on-failure

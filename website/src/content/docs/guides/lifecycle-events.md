@@ -3,8 +3,8 @@ title: Lifecycle Events (gRPC)
 description: Observe user-task and workflow transitions from your own backend over a gRPC server stream — no polling, no notification steps in your BPMN models.
 ---
 
-:::note[Next release]
-Lifecycle events are not in the latest release yet. Until they ship, poll `GET /UserTasks` and the
+:::note[Since v1.0.0-beta]
+Lifecycle events ship in v1.0.0-beta. On v0.15.0 and earlier, poll `GET /UserTasks` and the
 instance state through the [REST API](/fleans/reference/api/).
 :::
 

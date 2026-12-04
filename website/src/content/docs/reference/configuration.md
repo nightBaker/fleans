@@ -148,7 +148,7 @@ Workers built on `Fleans.ExternalTasks.Sdk` read `Fleans:ExternalTaskWorker` (`E
 
 ### Lifecycle events
 
-*Next release.* Set on the engine silos and the API hosts, the same value on each. See [Lifecycle events (gRPC)](/fleans/guides/lifecycle-events/).
+*Since v1.0.0-beta.* Set on the engine silos and the API hosts, the same value on each. See [Lifecycle events (gRPC)](/fleans/guides/lifecycle-events/).
 
 | Env var | Config key | Read at | Default |
 | --- | --- | --- | --- |
