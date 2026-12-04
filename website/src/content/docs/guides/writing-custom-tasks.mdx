@@ -194,19 +194,15 @@ Fleans__ExternalTaskWorker__EngineUrl="http://localhost:8081" dotnet run
 </TabItem>
 <TabItem label="Docker">
 
-The worker runs as a container on the same Docker network as the engine bundle:
+The worker runs as one more service of the engine bundle, on the bundle's own `aspire` network:
 
 ```bash
-# (a) Engine first — the bundle creates the fleans_default network on this first up.
-cd <unzipped-engine-compose-bundle>
-echo "COMPOSE_PROJECT_NAME=fleans" >> .env       # ensures the network is named fleans_default
-docker compose up -d
-
-# (b) Build the worker image, tagged "my-worker:latest" per the <ContainerRepository> in your csproj.
-cd ../my-worker
+# (a) Build the worker image, tagged "my-worker:latest" per the <ContainerRepository> in your csproj.
+cd my-worker
 dotnet publish /t:PublishContainer -c Release
 
-# (c) Apply the override file below. Compose merges docker-compose.yaml + docker-compose.override.yaml.
+# (b) Put the override file below next to the bundle's docker-compose.yaml, then start.
+#     Compose merges docker-compose.yaml + docker-compose.override.yaml.
 cd <unzipped-engine-compose-bundle>
 docker compose up -d
 ```
@@ -220,17 +216,15 @@ services:
   my-worker:
     image: my-worker:latest
     networks:
-      - fleans_default
+      - aspire
     environment:
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans-core:8080"
-
-networks:
-  fleans_default:
-    external: true
-    name: fleans_default
+    depends_on:
+      - fleans-core
 ```
 
-**Order matters.** Step (a) creates the `fleans_default` network. The override declares it as `external: true`, so running step (c) first fails with `network fleans_default declared as external, but could not be found`.
+The override joins the bundle's project, so `my-worker` reaches the API by its service name,
+`fleans-core`, and starts in any order with the engine.
 
 </TabItem>
 </Tabs>

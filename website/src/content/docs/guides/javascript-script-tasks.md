@@ -49,14 +49,14 @@ The plugin is in the `ghcr.io/nightbaker/fleans-plugins` image. Run it as **its 
 with `Plugins__Enabled=javascript`: it then loads only this plugin, needs no database, and only
 connects out to the Fleans API.
 
-With the [Docker Compose bundle](/fleans/guides/self-host-docker-compose/), start the engine first
-with `COMPOSE_PROJECT_NAME=fleans` in `.env`, then add a `docker-compose.override.yaml`:
+With the [Docker Compose bundle](/fleans/guides/self-host-docker-compose/), add a
+`docker-compose.override.yaml` next to the bundle's `docker-compose.yaml` and run `docker compose up -d`:
 
 ```yaml
 services:
   fleans-javascript:
-    image: ghcr.io/nightbaker/fleans-plugins:latest
-    networks: [fleans_default]
+    image: ghcr.io/nightbaker/fleans-plugins:1.0.0-beta
+    networks: [aspire]
     environment:
       Plugins__Enabled: "javascript"
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans-core:8080"
@@ -68,10 +68,6 @@ services:
     cpus: 1
     mem_limit: 512m
     depends_on: [fleans-core]
-networks:
-  fleans_default:
-    external: true
-    name: fleans_default
 ```
 
 On Kubernetes, run the image as a non-root Deployment with a read-only root filesystem, CPU and

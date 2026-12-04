@@ -210,8 +210,10 @@ Redis is optional. A host connects to `ConnectionStrings:orleans-redis` — and 
 ```bash
 Fleans__Clustering__Provider=Postgres
 Fleans__Reminders__Provider=Postgres
-Fleans__Streaming__Provider=Kafka        # or AzureQueue; Memory for a single silo
-Persistence__Provider=Postgres           # required by the two Postgres providers
+# Or AzureQueue; Memory for a single silo
+Fleans__Streaming__Provider=Kafka
+# Required by the two Postgres providers
+Persistence__Provider=Postgres
 ```
 
 Without Redis the Web admin UI keeps its ASP.NET Core Data Protection keys (sign-in cookies) inside the process, so with OIDC enabled run one Web instance.

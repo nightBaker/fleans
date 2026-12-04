@@ -324,7 +324,7 @@ services:
 
 For Kafka, add `Fleans__Streaming__Kafka__Brokers: "kafka:9092"` (replace with your broker host:port). For Azure Queue, add `Fleans__Streaming__AzureQueue__ConnectionString: "<your-connection-string>"`. Then `docker compose up -d` from the bundle directory — Compose merges the override automatically.
 
-This streaming override is a pure service-level env addition (unlike the worker override in [Writing custom tasks](/fleans/guides/writing-custom-tasks/), which depends on the `fleans_default` network being created by an engine `up` first). You can `docker compose down && docker compose up -d` from the bundle directory at any time to apply the change — engine-first ordering is not required.
+This streaming override is a pure service-level env addition. You can `docker compose down && docker compose up -d` from the bundle directory at any time to apply the change — engine-first ordering is not required.
 
 </TabItem>
 <TabItem label="Helm">

@@ -187,7 +187,8 @@ Auth on iff **both** `Authority` AND `ClientId` are non-empty (single source of 
 ```bash
 Authentication__Authority=https://your-idp.example.com/realms/fleans
 Authentication__ClientId=fleans-web
-Authentication__ClientSecret=...  # source from a Secret/Key Vault binding in prod, not literal
+# In production, source the secret from a Secret/Key Vault binding, not a literal
+Authentication__ClientSecret=...
 ```
 
 ### Behaviour when enabled

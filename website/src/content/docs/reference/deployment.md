@@ -276,7 +276,8 @@ Every Fleans process of one cluster gets the same values:
 ```bash
 Orleans__ClusterId=fleans-prod
 Orleans__ServiceId=fleans
-Persistence__Provider=Postgres     # unset = a SQLite file inside the container
+# Unset = a SQLite file inside the container
+Persistence__Provider=Postgres
 ConnectionStrings__fleans=Host=10.0.0.10;Database=fleans;Username=fleans;Password=change-me;Maximum Pool Size=20
 # While clustering, reminders or streams use Redis (all three default to Redis):
 ConnectionStrings__orleans-redis=10.0.0.11:6379,password=change-me
@@ -301,6 +302,13 @@ when the provider is `Postgres`. Everything else is optional —
 
 PostgreSQL at `10.0.0.10` and Redis at `10.0.0.11` already run. Put the settings above in
 `fleans.env` on each host, then:
+
+:::caution[Env files take values literally]
+`docker run --env-file`, systemd `EnvironmentFile`, ECS environment files and Nomad `env` blocks do
+not strip a `# comment` after a value: `Persistence__Provider=Postgres  # note` sets the provider to
+`Postgres  # note`, and every process fails at startup with `Unknown persistence provider`. Keep
+comments on their own lines, as above, and don't quote values.
+:::
 
 ```bash
 # Host A (10.0.0.21): Core silo — REST API on :8080, silo :11111, gateway :30000
