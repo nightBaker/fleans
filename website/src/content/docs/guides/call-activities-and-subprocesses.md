@@ -95,6 +95,14 @@ From the `parent-process.bpmn` fixture:
 </bpmn:callActivity>
 ```
 
+`source` is the **exact name of a top-level variable** — of the parent for an `<inputMapping>`, of the
+child for an `<outputMapping>`. It is not an expression: no `=` prefix and no dotted path. A
+`source` that names no variable (including `=amount` or `order.total`) is skipped without an error,
+at deploy or at run time. To pass a computed value or a nested field, compute it into a variable
+first, with a `<fleans:input>` on the call activity (see the caution below). The
+[expressions table](/fleans/guides/variables-and-scope/#expressions-at-a-glance) compares this with the
+other places that take expressions.
+
 :::caution[`<fleans:ioMapping>` is a different mechanism]
 `<fleans:ioMapping>` (`<fleans:input>` / `<fleans:output>`) on a call activity is the general
 [input/output mapping](/fleans/concepts/activities/io-mapping/), not a replacement for

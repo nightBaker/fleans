@@ -49,12 +49,12 @@ The canonical XML shape, from the sample [`message-catch.bpmn`](/fleans/samples/
 
 Three load-bearing details:
 
-1. **The `xmlns:fleans="https://fleans.io/schema/bpmn/1.0"` namespace declaration** must appear on `<definitions>`. Without it, `<fleans:subscription>` is parsed as an unknown element and silently ignored (no correlation key, no error). Files exported from Camunda's modeler may use `xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"` instead — that's also accepted via Fleans's back-compat probe order.
+1. **The `xmlns:fleans="https://fleans.io/schema/bpmn/1.0"` namespace declaration** must appear on `<definitions>`. Without any declaration of the `fleans:` prefix the BPMN is not valid XML and the deploy fails (`'fleans' is an undeclared prefix`). A prefix declared with a *different* namespace URI is what goes unnoticed: `<fleans:subscription>` is then an unknown element, the message has no correlation key, and the catch event fails when it is reached (see below). Files exported from Camunda's modeler may use `xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"` instead — that's also accepted via Fleans's back-compat probe order.
 2. **The `=` prefix** is the Zeebe expression marker. Fleans strips leading `=` and space characters at parse time and treats the remainder as a single variable name. The engine does **not** evaluate arbitrary expressions — see [Variable resolution semantics](#variable-resolution-semantics) below.
 3. **Placement of `<extensionElements>` is project-specific** — read the caution that follows.
 
 :::caution[Place `<extensionElements>` inside `<bpmn:message>`, not inside the message-event element]
-Fleans only reads a `<fleans:subscription>` (or `<zeebe:subscription>`) that sits in the `<extensionElements>` **directly under `<bpmn:message>`** (`BpmnConverter.ParseMessages`). Putting the `<fleans:subscription>` block under the `<intermediateCatchEvent>` or the `<startEvent>` is **silently ignored** — the engine treats the message as "no correlation key" and your `POST /Execution/message` will never match.
+Fleans only reads a `<fleans:subscription>` (or `<zeebe:subscription>`) that sits in the `<extensionElements>` **directly under `<bpmn:message>`** (`BpmnConverter.ParseMessages`). Putting the `<fleans:subscription>` block under the `<intermediateCatchEvent>` or the `<startEvent>` is **ignored at deploy** — the engine treats the message as having no correlation key. The deploy succeeds, and the intermediate catch or boundary event then **fails at run time** with `Message '…' has no correlation key` as soon as execution reaches it.
 
 The one alternative the parser accepts is a `fleans:correlationKey="requestId"` **attribute** on the `<intermediateCatchEvent>` or `<boundaryEvent>` that references the message; it is used only when the `<bpmn:message>` has no subscription.
 
@@ -257,8 +257,8 @@ If the correlation variable is null (or absent) when the message-catch is reache
 The grain layer keys subscriptions on `{messageName}/{Uri.EscapeDataString(correlationKey)}`, and Orleans grain keys are case-sensitive. `approvalReceived` and `ApprovalReceived` are different messages. Mismatched casing returns 404 with no further hint.
 :::
 
-:::caution[Wrong `<extensionElements>` placement is silently ignored]
-This bears repeating because it is the most expensive failure mode. `<extensionElements>` MUST be a direct child of `<bpmn:message>`. If you put it under `<intermediateCatchEvent>`, `<startEvent>`, or anywhere else, the parser doesn't see it — there is no parse error, no warning, the workflow deploys cleanly, and the `POST /Execution/message` simply never matches. Always compare with the [`message-catch.bpmn`](/fleans/samples/message-catch.bpmn) sample if a message subscription mysteriously fails to fire.
+:::caution[Wrong `<extensionElements>` placement is not caught at deploy]
+This bears repeating because it is the most expensive failure mode. `<extensionElements>` MUST be a direct child of `<bpmn:message>`. If you put it under `<intermediateCatchEvent>`, `<startEvent>`, or anywhere else, the parser doesn't see it — there is no parse error and the workflow deploys cleanly. The catch or boundary event then fails at run time with `Message '…' has no correlation key`, which fails the instance unless an error boundary catches it. Always compare with the [`message-catch.bpmn`](/fleans/samples/message-catch.bpmn) sample if a message subscription mysteriously fails to fire.
 :::
 
 ## Limitations

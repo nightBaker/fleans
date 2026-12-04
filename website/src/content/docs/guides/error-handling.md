@@ -51,14 +51,22 @@ the instance (or the parent's call activity).
 ### Error boundary on a service task
 
 ```xml
-<bpmn:serviceTask id="charge-payment" name="Charge Payment" />
-<bpmn:boundaryEvent id="payment-failed" attachedToRef="charge-payment">
-  <bpmn:errorEventDefinition errorRef="PaymentError" />
-</bpmn:boundaryEvent>
-<bpmn:error id="PaymentError" errorCode="400" />
+<bpmn:definitions ...>
+  <!-- Declared on <definitions>, next to <process>, not inside it -->
+  <bpmn:error id="PaymentError" errorCode="400" />
+  <bpmn:process id="checkout" isExecutable="true">
+    <bpmn:serviceTask id="charge-payment" name="Charge Payment" />
+    <bpmn:boundaryEvent id="payment-failed" attachedToRef="charge-payment">
+      <bpmn:errorEventDefinition errorRef="PaymentError" />
+    </bpmn:boundaryEvent>
+  </bpmn:process>
+</bpmn:definitions>
 ```
 
-The `errorRef` resolves to a `<bpmn:error errorCode="…">` declaration. If the
+The `errorRef` resolves to a `<bpmn:error errorCode="…">` declaration, which must be a direct child of
+`<bpmn:definitions>`. Fleans looks for it nowhere else: a `<bpmn:error>` placed inside `<process>`
+is not found, and the boundary then matches the `errorRef` text itself (`PaymentError`), not `400`.
+The deploy does not warn about it. If the
 boundary omits `errorRef` entirely, it acts as a **catch-all** — any error from
 the host activity routes through it. Specific-code matches always take priority
 over catch-all in the order of declaration.
