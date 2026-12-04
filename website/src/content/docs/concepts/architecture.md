@@ -105,6 +105,13 @@ The engine host (`Fleans.Api`, image `fleans-api`) runs in one of four roles, se
 | `Core` | Workflow coordination grains and event-sourcing storage. Evaluates conditions itself, inside each workflow instance; sends script tasks to a Worker silo. |
 | `Worker` | The StatelessWorker evaluators (`ScriptExecutorGrain`, and `ConditionExpressionEvaluatorGrain` for conditional start events) and the read-model projector, which builds instance lists and finished-instance views from the event log. Isolates CPU-bound script execution and projection writes from workflow state. Each Worker silo runs many scripts in parallel, and dispatches are spread across all Worker silos, so adding Worker silos adds script capacity. |
 
+The table lists where each role's grains are *placed*; it is not exclusive. The external-task
+dispatcher and worker-pool grains (the gRPC hand-off to custom-task workers) and the lifecycle
+events publisher carry no role and can activate on any silo, Worker silos included. Core grains are
+spread over the Core (or Combined) silos round-robin, one placement at a time. When no silo of the
+preferred role is up, either kind falls back to any silo and logs Warning 11300 (Core) or 11301
+(Worker).
+
 The role is stamped onto the silo name as `{role}-{machine}-{guid}`, so the Orleans Dashboard (and other silos via membership gossip) can see which role each silo is running. With Kubernetes hosting on (`Fleans:Kubernetes:Enabled=true`, the Helm default) the pod name is the silo name instead, and it must start with the role (`core-…`, `worker-…`) — see [Clustering](/fleans/reference/configuration/#clustering-orleans-membership). Set the role via the [`Fleans__Role` environment variable](/fleans/reference/configuration/#silo-role), an `appsettings.json` entry, or a command-line argument.
 
 A small deployment stays on `Combined`. Splitting to `Core` + scaled `Worker` instances is an operational choice you can make later without code changes.

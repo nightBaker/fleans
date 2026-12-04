@@ -186,6 +186,37 @@ The projector writes the read model of many instances at once. Each silo that ru
 
 A projection is acknowledged only after its batch is written, so nothing is lost when a batch fails: every instance in it is retried. Rows never move back to an older version. The batch size, the delay a batch waits to fill (20 ms) and the number of batches in flight are set under `Fleans:Projector` — see [Configuration](/fleans/reference/configuration/#read-model-projector).
 
+### Sizing PostgreSQL and Citus
+
+There is no multi-node benchmark yet ([#974](https://github.com/nightBaker/fleans/issues/974)), so
+treat these as starting points and measure your own processes:
+
+- **Disk.** A finished 10-step instance takes about 15 KB across the journal, its snapshot and
+  the read model. Growth per day is roughly *instances per day × 15 KB × steps / 10*, until the
+  [purge](#retention-purging-finished-instances) removes finished instances; size the volume for
+  your retention window plus the WAL and backup headroom your provider recommends. Running and
+  waiting instances also keep their journal and snapshot.
+- **What limits first.** Write commits on the database that holds the journal. With the read
+  model batched (above), the journal append is the per-step write; watch
+  `fleans.journal.append.duration` (p99) and the database's commit rate and disk latency. When
+  the append p99 grows while CPU on the silos is free, the journal database is the bottleneck:
+  give it faster disks (IOPS matter more than size), more CPU, or move the journal to its own
+  database or to [Citus](#citus).
+- **Read model and replicas.** The read model's write load is small (batched); its read load is the
+  admin UI, MCP and REST listings. A [read replica](#read-replica) takes the reads; alert on its
+  replication lag (`pg_stat_replication.replay_lag` on the primary, or your provider's replica-lag
+  metric) together with `fleans.projection.lag`, since lists trail by both.
+- **Connections.** Size `max_connections` with the [connection budget](#connection-budget), not
+  with the number of instances.
+- **Citus.** On the reference laptop stack (coordinator + 2 workers) going from 1 to 2 worker nodes
+  raised throughput with an efficiency of about 0.87. Start with a coordinator and two workers, add
+  workers when the append latency rises, and choose `ShardCount` (default 128) with room for the
+  largest node count you expect, because it cannot change later. Each worker node takes an even
+  share of the journal's disk and commits.
+- **Membership and reminders** are light: a small PostgreSQL server of their own (as in the
+  [recommended layout](/fleans/guides/topology-scalable/)) is enough; give it the same availability
+  as the journal, since no silo can join while it is down.
+
 ## Separate journal database
 
 Every workflow instance is event-sourced: its **journal** (the `WorkflowEventBatches` table) is the source of truth, and its **snapshots** (`WorkflowSnapshots`) are a cache over it. Under load the journal takes most of the writes. It can run on a database of its own — for example a sharded one — while the read model, the admin UI's queries and the other grain state stay on `fleans`.

@@ -353,7 +353,7 @@ An unknown `streaming.provider` fails `helm template` with the list of valid val
 </TabItem>
 </Tabs>
 
-Switch providers with every silo stopped: events still queued in the old provider are not moved to the new one, so custom tasks and signal deliveries in flight are lost. Before 1.0.0, do it on fresh stores — see [Upgrading](/fleans/guides/upgrading/).
+Switch providers with every silo stopped: events still queued in the old provider are not moved to the new one, so custom tasks and signal deliveries in flight are lost. The journal, the read model and the reminders do not depend on the provider, so on the same release the switch needs no fresh stores — see [Scale out in place](/fleans/guides/topology-scalable/#scale-out-in-place-same-release). A new release before 1.0.0 starts on fresh stores anyway — see [Upgrading](/fleans/guides/upgrading/).
 
 ### Provider notes
 

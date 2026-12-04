@@ -173,9 +173,12 @@ read-model projector itself, exactly like `Combined`.
 
 Move to the [scalable layout](/fleans/guides/topology-scalable/) when you need more than one
 engine silo (availability or CPU), when PostgreSQL write load becomes the bottleneck, or when you
-want the admin UI's queries off the database that runs workflows. The move is configuration only,
-but until 1.0 there is **no data migration between layouts or releases**: start it on fresh
-databases, as described in [Upgrading](/fleans/guides/upgrading/).
+want the admin UI's queries off the database that runs workflows. More silos on the
+same release and the same database need no fresh start: stop the silo, switch the stream provider
+from Memory to a queue-backed one, and scale — see
+[Scale out in place](/fleans/guides/topology-scalable/#scale-out-in-place-same-release). Moving the
+journal to its own database or to Citus, and moving to a new release, have **no data migration**
+until 1.0: start those on fresh databases, as described in [Upgrading](/fleans/guides/upgrading/).
 
 ## See also
 

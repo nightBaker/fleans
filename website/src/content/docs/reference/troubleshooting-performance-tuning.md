@@ -10,6 +10,25 @@ This page documents the operator-tunable knobs that affect Fleans throughput. Fo
   <figcaption>Throughput knobs and their defaults: stream queue counts set how many pulling agents each silo runs; persistence knobs bound event-replay size and user-task query cost. <a href="/fleans/diagrams/perf-tuning-map.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
 </figure>
 
+## Scale knobs
+
+Each knob is described in full on [Configuration](/fleans/reference/configuration/); this table
+indexes them by the symptom they address. Sizing numbers per instance, timer and process are in
+[Sizing and scaling](/fleans/guides/topology-scalable/#sizing-and-scaling).
+
+| Symptom | Knob | Default | Configuration |
+| --- | --- | --- | --- |
+| Start latency climbs and silos saturate under a burst of starts | `Fleans:Admission:*` — adaptive limit on concurrent starts per API process, answers `429` | on | [Admission control](/fleans/reference/configuration/#admission-control) |
+| Silo CPU pinned near 100 % and Orleans clients time out | `Fleans:LoadShedding:Enabled`, `CpuThreshold` — the gateway rejects client calls above the threshold | off, `95` | [Load shedding](/fleans/reference/configuration/#load-shedding) |
+| Instance lists lag (`fleans.projection.lag`) | `Fleans:Projector:BucketCount`, `MaxBatchSize`, `MaxConcurrentBatches`, `MaxConcurrentReplays` | `64`, `64`, see page | [Read-model projector](/fleans/reference/configuration/#read-model-projector) |
+| Added Worker silos stay idle while scripts queue | `Fleans:Worker:EvaluatorKeyCount` — keys script dispatches spread over; caps the Worker silos one Core silo uses | `16` | [Script tasks and conditions](/fleans/reference/configuration/#script-tasks-and-conditions) |
+| Timers fire late in one-minute steps (`fleans.timer.deferred`, EventId 10007) | `Fleans:Timers:DeliveryConcurrency` — due timers delivered at once per Core silo | `64` | [Reminders (timers)](/fleans/reference/configuration/#reminders-timers) |
+| A signal broadcast to many instances is slow, or crowds out other work | `Fleans:Signals:DeliveryConcurrency` (`BucketCount` only on an empty cluster) | `1` (`64`) | [Signals](/fleans/reference/configuration/#signals) |
+| Silo memory grows with many waiting instances | `Fleans:Instances:IdleCollectionAge` — how long an idle instance stays in memory | `00:02:00` | [Workflow instances in memory](/fleans/reference/configuration/#workflow-instances-in-memory) |
+| Activating a long-running instance is slow | `Persistence:SnapshotInterval`, `Persistence:MaxEventsPerLoad` | `500`, `1000` | [Long-running instances](#long-running-instances) |
+| Stream backlog, custom tasks or projections delivered late | stream queue counts | `8` | [Stream provider sizing](#stream-provider-sizing) |
+| `53300: too many clients` from PostgreSQL | `Maximum Pool Size` in the connection strings | `100` per pool | [Connection budget](/fleans/reference/persistence/#connection-budget) |
+
 ## Stream provider sizing
 
 ### Kafka
@@ -86,4 +105,4 @@ If yours loops thousands of times inside a scope, you can:
 
 - [Streaming](/fleans/reference/streaming/) — provider selection and config matrix.
 - [Persistence](/fleans/reference/persistence/) — SQLite vs Postgres trade-offs.
-- [`docs/conventions/streaming.md`](https://github.com/nightBaker/fleans/blob/main/docs/conventions/streaming.md) — contributor-side tuning guide.
+- [Persistence — Sizing PostgreSQL and Citus](/fleans/reference/persistence/#sizing-postgresql-and-citus) — database disk, commits, replicas.
