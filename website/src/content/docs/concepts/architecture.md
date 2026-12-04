@@ -54,7 +54,7 @@ This means Fleans inherits Orleans' distributed systems guarantees without build
 
 **Per-workflow failure isolation.** Each grain has its own event stream and lifecycle. A bug or exception in one workflow instance cannot corrupt another.
 
-**Automatic silo failover.** When a silo leaves the cluster (crash, scale-down, rolling deploy), Orleans detects the membership change and reactivates affected grains on surviving silos. No manual intervention required.
+**Automatic silo failover.** When a silo leaves the cluster (crash, scale-down, rolling deploy), Orleans detects the membership change and reactivates affected grains on surviving silos, with no manual step for a single lost silo. Losing a shared store (the database, the reminder store, the stream provider) does need an operator — see [High availability — Detect and respond](/fleans/reference/high-availability/#detect-and-respond).
 
 **Typed recovery paths.** BPMN error boundary events, escalation events, and compensation handlers provide structured, spec-compliant recovery — not ad-hoc try/catch.
 
