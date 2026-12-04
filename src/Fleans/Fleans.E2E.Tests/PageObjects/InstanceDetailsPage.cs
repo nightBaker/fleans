@@ -17,7 +17,7 @@ public sealed class InstanceDetailsPage
 
     public async Task OpenAsync(Guid workflowInstanceId)
     {
-        await _page.GotoAsync($"/process-instance/{workflowInstanceId:D}");
+        await BlazorPage.GotoInteractiveAsync(_page, $"/process-instance/{workflowInstanceId:D}");
     }
 
     public ILocator BpmnCanvas => _page.Locator("#bpmn-canvas");
