@@ -12,7 +12,7 @@ The release pipeline runs `src/Fleans/scripts/postprocess-compose-bundle.sh out/
 ## What the script does
 
 1. Fills `.env` with sensible defaults (version-pinned ghcr.io image refs, container ports `8080`, random base64 redis/postgres passwords, cluster id `fleans`).
-2. Rewrites `ports:` to fixed host bindings (Web on `8080`, API on `8081`).
+2. Rewrites `ports:` to fixed host bindings (Web on `8080`, API on `8081`), bound to `${FLEANS_BIND_ADDRESS:-127.0.0.1}`, and writes `AUTH_ALLOW_ANONYMOUS=true` and `FLEANS_BIND_ADDRESS=127.0.0.1` into `.env`: the bundle starts without authentication, so it says so and stays on loopback.
 3. Injects `POSTGRES_DB: fleans` on the postgres service.
 4. Adds a `pg_isready -U postgres -d fleans` healthcheck on postgres.
 5. Upgrades Aspire's `depends_on { postgres: condition: service_started }` to `condition: service_healthy` so the healthcheck is actually consulted.

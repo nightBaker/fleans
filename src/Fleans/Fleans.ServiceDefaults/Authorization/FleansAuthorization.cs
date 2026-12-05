@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Fleans.ServiceDefaults.Authorization;
 
@@ -117,6 +118,44 @@ public static class FleansAuthorizationExtensions
             (c.Type == roleClaim || (acceptMapped && c.Type == ClaimTypes.Role))
             && roles.Contains(c.Value, StringComparer.Ordinal));
     }
+
+    /// <summary>Opt-out of <see cref="EnsureAuthenticationOrOptOut"/>: run without authentication on purpose.</summary>
+    public const string AllowAnonymousKey = "Authentication:AllowAnonymous";
+
+    /// <summary>
+    /// Refuses to start a host that has no authentication outside <c>Development</c> (#1176): with
+    /// auth off every policy allows everyone, so a forgotten <c>Authentication:Authority</c> would
+    /// leave deploy, start and every instance's variables open. <c>Authentication:AllowAnonymous=true</c>
+    /// opts out explicitly. Returns <c>true</c> when the host runs anonymously, so the caller logs it.
+    /// </summary>
+    /// <param name="host">The host's name in the error, e.g. <c>Fleans.Api</c>.</param>
+    /// <param name="required">What turns authentication on for this host, for the error message.</param>
+    public static bool EnsureAuthenticationOrOptOut(
+        IConfiguration configuration, IHostEnvironment environment, bool authEnabled, string host,
+        string required = "Authentication:Authority")
+    {
+        if (authEnabled)
+            return false;
+        if (!environment.IsDevelopment() && !string.Equals(configuration[AllowAnonymousKey], "true", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException(
+                $"{host} has no authentication configured: set {required}, or set {AllowAnonymousKey}=true " +
+                "to run without authentication on purpose (anyone who reaches it can then deploy and run " +
+                "processes and read their data).");
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The claim type the default inbound claim mapping of JwtBearer / OpenIdConnect gives a
+    /// short JWT claim name, for the names operators use as a user id; <c>null</c> for others.
+    /// </summary>
+    public static string? MappedClaimType(string claimName) => claimName switch
+    {
+        "sub" => ClaimTypes.NameIdentifier,
+        "oid" => "http://schemas.microsoft.com/identity/claims/objectidentifier",
+        _ => null,
+    };
 
     private static void AllowAll(AuthorizationPolicyBuilder policy) => policy.RequireAssertion(_ => true);
 

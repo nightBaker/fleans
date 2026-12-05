@@ -73,6 +73,14 @@ builder.UseOrleansClient(clientBuilder =>
 var authAuthority = builder.Configuration["Authentication:Authority"];
 var authClientId = builder.Configuration["Authentication:ClientId"];
 var authEnabled = !string.IsNullOrEmpty(authAuthority) && !string.IsNullOrEmpty(authClientId);
+// An Authority without a ClientId is a half-configured sign-in, never a wish to run open (#1176).
+if (!string.IsNullOrEmpty(authAuthority) && !authEnabled)
+    throw new InvalidOperationException(
+        "Fleans.Web: Authentication:Authority is set but Authentication:ClientId is not; the Admin UI needs both to sign users in.");
+// Outside Development a host without authentication must say so (Authentication:AllowAnonymous).
+var anonymous = FleansAuthorizationExtensions.EnsureAuthenticationOrOptOut(
+    builder.Configuration, builder.Environment, authEnabled, "Fleans.Web",
+    "Authentication:Authority and Authentication:ClientId");
 // The editor's AI assistant panel (#1015) — shown only when a backend endpoint is configured.
 var assistantEnabled = !string.IsNullOrWhiteSpace(builder.Configuration[$"{AssistantOptions.SectionName}:Endpoint"]);
 
@@ -201,6 +209,9 @@ builder.Services.AddScoped<KnowledgeAccess>();
 
 var app = builder.Build();
 
+if (anonymous)
+    app.Logger.LogRunningWithoutAuthentication("Fleans.Web");
+
 await app.EnsureDatabaseSchemaAsync();
 
 // Configure the HTTP request pipeline.
@@ -288,6 +299,7 @@ if (authEnabled)
              OpenIdConnectDefaults.AuthenticationScheme]));
 
     // D4 — Orleans Dashboard does not honour [Authorize]; gate it explicitly before MapOrleansDashboard.
+    // Admin only (#1180): it shows the cluster's topology, grain types and call statistics.
     app.UseWhen(
         ctx => ctx.Request.Path.StartsWithSegments("/dashboard"),
         branch => branch.Use(async (ctx, next) =>
@@ -295,6 +307,12 @@ if (authEnabled)
             if (ctx.User.Identity?.IsAuthenticated != true)
             {
                 await ctx.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme);
+                return;
+            }
+            var authorization = ctx.RequestServices.GetRequiredService<IAuthorizationService>();
+            if (!(await authorization.AuthorizeAsync(ctx.User, FleansPolicies.RequireAdmin)).Succeeded)
+            {
+                await ctx.ForbidAsync(CookieAuthenticationDefaults.AuthenticationScheme);
                 return;
             }
             await next();

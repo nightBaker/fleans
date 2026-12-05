@@ -31,13 +31,15 @@ Deploy the [Fleans](https://nightbaker.github.io/fleans/) BPMN workflow engine o
 kind create cluster --name fleans-test
 
 # 2. Lint the chart.
-helm lint charts/fleans/
+helm lint charts/fleans/ --set auth.allowAnonymous=true
 
 # 3. Render templates locally (no cluster contact) to sanity-check the manifests.
-helm template fleans charts/fleans/ --debug | head -120
+helm template fleans charts/fleans/ --set auth.allowAnonymous=true --debug | head -120
 
 # 4. Install. Disable Postgres persistence + ingress for the smoke test.
+#    auth.allowAnonymous=true: the chart renders only with auth.authority or this flag.
 helm install fleans charts/fleans/ \
+  --set auth.allowAnonymous=true \
   --set postgres.persistentVolume.enabled=false \
   --set ingress.enabled=false
 
@@ -131,7 +133,13 @@ auth:
   clientSecretExistingSecret: fleans-oidc   # Secret with key `client-secret`
 ```
 
-`auth.authority` also reaches the core, `api` and `mcp` pods, which then require JWT bearer tokens (audience `fleans-api` for REST, `fleans-mcp` for MCP). Leave `auth.authority` empty to ship without authentication (single-tenant / dev).
+`auth.authority` also reaches the core, `api` and `mcp` pods, which then require JWT bearer tokens (audience `fleans-api` for REST, `fleans-mcp` for MCP). The worker pods get it as well. Without an authority the hosts refuse to start outside `Development`, so the chart refuses to render unless `auth.allowAnonymous=true` says that running without authentication is intended (evaluation on a private network).
+
+### Redis password and NetworkPolicy
+
+The bundled Redis requires a password: `redis.password`, or a random one generated into the `<fullname>-redis` Secret on first install and kept on upgrade, or `redis.existingSecret` (key `redis-password`). Every workload's `ConnectionStrings__orleans-redis` carries it.
+
+`networkPolicy.enabled` (default `true`) adds NetworkPolicies that admit only this release's pods to Redis, Postgres and the silos' Orleans ports; the HTTP ports stay open. They take effect only on a CNI that enforces NetworkPolicy. The Orleans ports have no authentication of their own, so on a cluster without enforcement keep Fleans in a namespace other workloads cannot reach.
 
 ### Editor AI assistant
 
@@ -320,13 +328,13 @@ The thresholds are per pod (KEDA divides the query's value by the threshold to g
 ## Verifying changes
 
 ```bash
-helm lint charts/fleans/
+helm lint charts/fleans/ --set auth.allowAnonymous=true
 
 # Render with main and your branch, then diff — useful in PRs to see what changed.
 git stash
-helm template fleans charts/fleans/ > /tmp/rendered-main.yaml
+helm template fleans charts/fleans/ --set auth.allowAnonymous=true > /tmp/rendered-main.yaml
 git stash pop
-helm template fleans charts/fleans/ > /tmp/rendered-branch.yaml
+helm template fleans charts/fleans/ --set auth.allowAnonymous=true > /tmp/rendered-branch.yaml
 diff -u /tmp/rendered-main.yaml /tmp/rendered-branch.yaml | less
 ```
 

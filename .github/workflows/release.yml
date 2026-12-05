@@ -264,7 +264,7 @@ jobs:
           version: v3.15.0
 
       - name: Lint helm chart
-        run: helm lint charts/fleans
+        run: helm lint charts/fleans --set auth.allowAnonymous=true
 
       - name: Smoke render with all components enabled
         run: |
@@ -278,6 +278,7 @@ jobs:
           # the same shape — the prior deep-diff was checking an alignment
           # that did not exist (see tests/manual/42-release-pipeline/test-plan.md).
           helm template fleans charts/fleans \
+            --set auth.allowAnonymous=true \
             --set worker.enabled=true \
             --set plugins.enabled=true \
             > /tmp/helm-rendered.yaml

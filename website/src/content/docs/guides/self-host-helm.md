@@ -77,7 +77,8 @@ For production Kubernetes installs, the recommended enforcement is the Sigstore 
 ```bash
 helm install fleans ./fleans-1.0.0-beta.tgz \
   --namespace fleans \
-  --create-namespace
+  --create-namespace \
+  --set auth.allowAnonymous=true
 
 kubectl wait --for=condition=ready pod \
   -l app.kubernetes.io/instance=fleans \
@@ -87,6 +88,11 @@ kubectl port-forward -n fleans svc/fleans-web 8080:8080
 ```
 
 Open [http://localhost:8080](http://localhost:8080) — the admin UI loads.
+
+`auth.allowAnonymous=true` runs this evaluation install without authentication. The chart
+refuses to render with neither `auth.authority` nor that flag, so an unauthenticated cluster is
+always a choice someone made; for anything beyond a trial set up
+[authentication](#authentication-oidc-for-the-admin-ui-jwt-for-rest--mcp) instead.
 Tear down at any time with `helm uninstall fleans -n fleans`.
 
 ### What the chart deploys
@@ -165,8 +171,11 @@ on the install command line via `--set` or pass a `-f my-values.yaml` overlay.
 | `redis.enabled` | `true` | Needed while `clustering.provider`, `reminders.provider` or `streaming.provider` is `Redis` (the defaults). Set `false` once none is — see [Running without Redis](#running-without-redis). |
 | `redis.image.tag` | `"7-alpine"` | Pinned. |
 | `redis.persistentVolume.enabled` | `false` | Off by default. Redis writes its AOF file, but without this volume the file lives in an `emptyDir`, which survives a Redis container restart but not a deleted or rescheduled pod, which loses the membership table, every pending BPMN timer and undelivered stream events. Turn it on, or move reminders and streams off Redis, in production — see [Redis durability](#redis-durability). |
-| `auth.authority` | `""` | OIDC issuer URL, stamped on the Web, core, `api` and `mcp` pods. Leaving empty disables auth everywhere. |
-| `auth.clientId` | `""` | Web admin UI OIDC client ID. |
+| `redis.password` / `redis.existingSecret` | `""` | The bundled Redis requires a password. Empty: the chart generates one into the `<fullname>-redis` Secret and keeps it on upgrade. `existingSecret` names a Secret with key `redis-password`. No commas, quotes or whitespace in the password. |
+| `networkPolicy.enabled` | `true` | NetworkPolicies that admit only the release's pods to Redis, PostgreSQL and the silos' Orleans ports (HTTP stays open). Needs a CNI that enforces NetworkPolicy. |
+| `auth.authority` | `""` | OIDC issuer URL, stamped on the Web, core, worker, `api` and `mcp` pods. |
+| `auth.allowAnonymous` | `false` | `true` runs without authentication while `auth.authority` is empty. With both unset the chart fails to render. |
+| `auth.clientId` | `""` | Web admin UI OIDC client ID. Required with `auth.authority` while `web.enabled=true`. |
 | `auth.clientSecretExistingSecret` | `""` | Reference a `Secret` with key `client-secret`. **Use this in production.** |
 | `auth.clientSecret` | `""` | Inline OIDC client secret. **Not recommended for production.** |
 | `assistant.endpoint` | `""` | Base URL of an [assistant backend](/fleans/reference/assistant-backend-contract/) for the editor's AI panel (`Fleans__Assistant__Endpoint` on the Web pod). Empty hides the panel. Fleans does not deploy a backend. |
@@ -502,17 +511,25 @@ imagePullSecrets:
 
 What a default install leaves open, and what it hardens:
 
-- **Authentication is off** while `auth.authority` is empty. The REST API, the gRPC
-  external-task endpoint, the MCP server and the admin UI then accept anonymous requests,
+- **Authentication is a required choice.** The chart renders only with `auth.authority`
+  set, or with `auth.allowAnonymous=true`. In the anonymous mode the REST API, the gRPC
+  external-task endpoint, the MCP server and the admin UI accept anonymous requests,
   and every [role check](/fleans/reference/authorization/) allows everyone. `/health` and
   `/alive` are anonymous in every mode. The Orleans Dashboard is not served at all until the
   admin UI has OIDC configured.
 - **Nothing is exposed outside the cluster**: every Service is `ClusterIP`, and the optional
   Ingress routes only to the admin UI. Expose the REST API with your own Ingress or Gateway
   rule to `<fullname>-core` (or `<fullname>-api`).
-- **The bundled Redis has no password**, and the chart creates no `NetworkPolicy`: any pod in
-  the cluster can reach Redis, PostgreSQL and the silos' Orleans ports, and Orleans traffic
-  between pods is not encrypted. Add a `NetworkPolicy` that admits only the release's pods.
+- **The bundled Redis requires a password**, generated into the `<fullname>-redis` Secret
+  unless you set `redis.password` or `redis.existingSecret`.
+- **NetworkPolicies** (`networkPolicy.enabled`, on by default) admit only the release's pods
+  to Redis, PostgreSQL and the silos' Orleans ports; the HTTP ports stay reachable. They work
+  only on a CNI that enforces NetworkPolicy (Calico, Cilium, most managed clusters; not
+  kind's or minikube's default). Orleans traffic between pods is not encrypted and the
+  Orleans ports have no authentication of their own: on a cluster without NetworkPolicy
+  enforcement, or where the pod network is not trusted, any pod that reaches a silo's gateway
+  port can call grains directly, past the REST API's role checks. Run Fleans in its own
+  namespace on an enforcing CNI, or add a service mesh with mTLS.
 - **The bundled PostgreSQL** gets a random password in the `<fullname>-postgres` Secret,
   unless you set `postgres.password` or `postgres.existingSecret`.
 - **Pods are hardened**: every pod runs as UID 1000 (`runAsNonRoot`), with

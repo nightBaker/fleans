@@ -334,6 +334,7 @@ Redis is the chart default (the chart-bundled Redis); nothing to set unless you'
 ```bash
 gh release download v1.0.0-beta --repo nightBaker/fleans -p 'fleans-1.0.0-beta.tgz'
 
+# Add auth.authority=… or auth.allowAnonymous=true to each: the chart needs one of them.
 # Kafka
 helm install fleans ./fleans-1.0.0-beta.tgz \
   --set streaming.provider=Kafka \

@@ -34,13 +34,13 @@ public sealed class PostgresUserTaskFilterStrategy : IUserTaskFilterStrategy
             var ap = BuildJsonValueLikePattern(assignee);
             var gp = BuildJsonValueLikePattern(candidateGroup);
             return db.UserTasks.FromSqlInterpolated(
-                $"""SELECT * FROM "UserTasks" WHERE ("Assignee" = {assignee} OR "CandidateUsers" LIKE {ap} ESCAPE '\') AND "CandidateGroups" LIKE {gp} ESCAPE '\'""");
+                $"""SELECT * FROM "UserTasks" WHERE ("Assignee" = {assignee} OR "ClaimedBy" = {assignee} OR "CandidateUsers" LIKE {ap} ESCAPE '\') AND "CandidateGroups" LIKE {gp} ESCAPE '\'""");
         }
         if (assignee is not null)
         {
             var ap = BuildJsonValueLikePattern(assignee);
             return db.UserTasks.FromSqlInterpolated(
-                $"""SELECT * FROM "UserTasks" WHERE "Assignee" = {assignee} OR "CandidateUsers" LIKE {ap} ESCAPE '\'""");
+                $"""SELECT * FROM "UserTasks" WHERE "Assignee" = {assignee} OR "ClaimedBy" = {assignee} OR "CandidateUsers" LIKE {ap} ESCAPE '\'""");
         }
         if (candidateGroup is not null)
         {

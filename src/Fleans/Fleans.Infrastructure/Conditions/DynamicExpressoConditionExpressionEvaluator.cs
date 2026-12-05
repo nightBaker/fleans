@@ -28,5 +28,5 @@ public class DynamicExpressoConditionExpressionEvaluator : IConditionExpressionE
     }
 
     private static Lambda Parse(string expression) =>
-        new Interpreter().Parse(expression, new Parameter("_context", typeof(ExpandoObject)));
+        ExpressionSandbox.Parse(new Interpreter(), expression, new Parameter("_context", typeof(ExpandoObject)));
 }

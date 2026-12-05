@@ -71,7 +71,9 @@ so its client-credentials identity needs `deployer` and `operator`.
 | Endpoint | `user` | `operator` | `deployer` | `admin` |
 |----------|:------:|:----------:|:----------:|:-------:|
 | `GET /UserTasks`, `GET /UserTasks/{id}` | ✓ | ✓ | | ✓ |
-| `POST /UserTasks/{id}/claim`, `/unclaim`, `/complete`, `/fail`, `/cancel` | ✓ | ✓ | | ✓ |
+| `POST /UserTasks/{id}/claim`, `/complete` | ✓ | ✓ | | ✓ |
+| `POST /UserTasks/{id}/unclaim`, `/fail` | the user holding the claim | ✓ | | ✓ |
+| `POST /UserTasks/{id}/cancel` | | ✓ | | ✓ |
 | `POST /Execution/start`, `/message`, `/signal`, `/evaluate-conditions` | | ✓ | | ✓ |
 | `POST /Execution/complete-activity`, `/fail-activity` | | ✓ | | ✓ |
 | `GET /Execution/{instanceId}/activities/{activityInstanceId}/variables` | | ✓ | | ✓ |
@@ -179,7 +181,22 @@ silos' gateway port on a private network. Checking roles inside the cluster itse
 this release.
 :::
 
-The MCP server (`Fleans.Mcp`) still only checks that a token is valid. It does not check roles yet.
+A caller with only the `user` role sees its own work: `GET /UserTasks` lists the tasks assigned or offered to the caller (or, with `candidateGroup`, to one of the caller's groups), and `GET /UserTasks/{id}` answers `404` for a task the caller could neither claim nor holds. `operator` and `admin` see every task. Details: [REST API → User tasks](/fleans/reference/api/#user-task-endpoints).
+
+## MCP server
+
+The MCP server (`Fleans.Mcp`) checks roles per tool, with the same role claim as the API:
+
+| Tool | Needs |
+|------|-------|
+| `DeployWorkflow` | `deployer` or `admin` |
+| every other tool (list and inspect definitions and instances, start an instance, ...) | `operator` or `admin` |
+
+A call without the role fails with an *Access denied* tool error.
+
+## Orleans Dashboard
+
+`/dashboard` on the Admin UI shows grain and silo internals: it needs `admin`.
 
 ## Troubleshooting
 

@@ -90,6 +90,12 @@ back after completion.
   `if`.
 - `${name}` placeholders are rewritten to `_context.name`; bare names are **not**, so write
   `_context.amount`, not `amount`.
+- **No reflection**: `GetType()`, `typeof(…)` and anything that yields a `Type`, a method or an
+  assembly are refused, at deploy and at run time. A script works with values, not with the
+  runtime. Conditions and input/output mapping expressions follow the same rule.
+- **Variables hold plain data**: numbers, strings, booleans, dates, GUIDs, lists and objects of
+  those. A script that stores anything else, or grows the variables past four times
+  `Fleans:Variables:MaxSizeBytes`, fails.
 - Every script is compiled when the process is deployed: a script that does not compile rejects
   the deploy (`400`) and names the script task.
 - Any exception at run time (including a 10-second timeout) fails the activity with error code

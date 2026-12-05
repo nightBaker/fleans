@@ -12,7 +12,7 @@ Verifies #601: when `persistence.provider=Postgres` but `postgres.enabled=false`
 ### 1. Chart-managed Postgres (regression check — unchanged path)
 
 ```bash
-helm template fleans charts/fleans \
+helm template fleans charts/fleans --set auth.allowAnonymous=true \
   --set persistence.provider=Postgres \
   --set postgres.enabled=true 2>&1 \
   | grep -A4 "ConnectionStrings__fleans" | head -10
@@ -24,7 +24,7 @@ helm template fleans charts/fleans \
 ### 2a. External Postgres — literal `value:` extraEnv
 
 ```bash
-helm template fleans charts/fleans \
+helm template fleans charts/fleans --set auth.allowAnonymous=true \
   --set persistence.provider=Postgres \
   --set postgres.enabled=false \
   --set 'extraEnv[0].name=ConnectionStrings__fleans' \
@@ -38,7 +38,7 @@ helm template fleans charts/fleans \
 ### 2b. External Postgres — `valueFrom.secretKeyRef` extraEnv (GitOps-friendly recipe)
 
 ```bash
-helm template fleans charts/fleans \
+helm template fleans charts/fleans --set auth.allowAnonymous=true \
   --set persistence.provider=Postgres \
   --set postgres.enabled=false \
   --set 'extraEnv[0].name=ConnectionStrings__fleans' \
@@ -54,7 +54,7 @@ helm template fleans charts/fleans \
 ### 3. Explicit Sqlite path (negative regression check)
 
 ```bash
-helm template fleans charts/fleans --set persistence.provider=Sqlite 2>&1 \
+helm template fleans charts/fleans --set auth.allowAnonymous=true --set persistence.provider=Sqlite 2>&1 \
   | grep -E "Persistence__Provider|ConnectionStrings__fleans" | head -5
 ```
 
@@ -64,7 +64,7 @@ helm template fleans charts/fleans --set persistence.provider=Sqlite 2>&1 \
 ### 4. helm lint
 
 ```bash
-helm lint charts/fleans
+helm lint charts/fleans --set auth.allowAnonymous=true
 ```
 
 - [ ] Output ends with `1 chart(s) linted, 0 chart(s) failed`.
@@ -81,7 +81,7 @@ The issue body asks for `kind`-cluster verification before merging. Per the manu
 kind create cluster --name fleans-test
 kubectl create secret generic my-external-pg-secret \
   --from-literal=connection-string='Host=<external-host>;Port=5432;Database=fleans;Username=fleans;Password=...'
-helm install fleans charts/fleans \
+helm install fleans charts/fleans --set auth.allowAnonymous=true \
   --set persistence.provider=Postgres \
   --set postgres.enabled=false \
   --set 'extraEnv[0].name=ConnectionStrings__fleans' \

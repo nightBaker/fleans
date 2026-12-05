@@ -59,6 +59,16 @@ Rejection messages MUST stay identifier-free; structured audit lives in `LogUser
 
 **When extending (e.g., role-based claims): add a 4th branch, keeping the existing three.**
 
+The other operations are gated in `UserTasksController`, not in the domain, and only bite with authentication on (with it off every policy allows everyone and there is no identity to compare): `unclaim` and `fail` need the claim holder or `operator`; `cancel` needs `operator`; a `user`-only caller lists and reads only tasks it could claim or holds. `complete` accepts exactly the declared `expectedOutputs` when the task declares any (`UserTaskLifecycle.ValidateAndPrepareCompletion`). A new user-task endpoint decides which of these groups it belongs to and extends `UserTasksControllerTests`.
+
+## Expressions are sandboxed
+
+Scripts, conditions and `ioMapping` expressions are written by whoever may deploy a process and run inside the silo. Every one of them is parsed through `ExpressionSandbox.Parse` (`Fleans.Infrastructure`), which walks the parsed tree and refuses reflection: a `GetType` call (static or dynamic), `typeof`, and any node whose type is `Type`, a `System.Reflection` type, `Assembly` or `Module`. One `Type` is let through: the receiver of a static call bound at run time because an argument is dynamic (`Math.Round(_context.x, 2)`), and only when DynamicExpresso's binder marks the call static and no static method of that name returns a reflection object. The guard reads the name and that flag from private fields of DynamicExpresso's late binders (`_methodName`, `_propertyOrFieldName`, `_isStatic`); if an upgrade renames them such calls are refused, which `ExpressionSandboxTests` catches. After each script statement `ExpressionSandbox.EnsurePlainValues` checks that `_context` holds only plain data (primitives, strings, dates, GUIDs, enums, dictionaries, lists) within a size budget, so a script cannot park an object for a later statement to use.
+
+The script executor also bounds how many scripts run at once per silo; a timed-out script keeps its thread until it ends (the interpreter cannot be interrupted), which is why CPU and memory isolation stays a deployment concern (dedicated Worker silos with limits).
+
+**When extending:** a new place that evaluates user-written expressions calls `ExpressionSandbox.Parse` instead of `Interpreter.Parse`, and `ExpressionSandboxTests` gains its case. Do not add reference types or `Reference(...)` calls to the interpreters without checking what their members return.
+
 ## Journal tables are accessed by `InstanceId` only
 
 The journal (`WorkflowEventBatches`) and snapshots (`WorkflowSnapshots`) may live in a database of their own, and on Citus they are distributed by `InstanceId` (#879). Two rules keep that possible:

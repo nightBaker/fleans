@@ -1,3 +1,4 @@
+using Fleans.ServiceDefaults.Authorization;
 using Fleans.Web.Security;
 using Microsoft.AspNetCore.Components.Authorization;
 
@@ -5,7 +6,8 @@ namespace Fleans.Web.Services;
 
 /// <summary>
 /// Who is requesting or reviewing a deployment (#900), per circuit. With authentication on it is
-/// the signed-in user (<c>preferred_username</c>) and the groups in its
+/// the signed-in user (<c>Authentication:UserIdClaim</c>, default <c>preferred_username</c>, as in
+/// the API) and the groups in its
 /// <c>Authentication:GroupsClaim</c> claims (default <c>groups</c>, as in the API); without, a
 /// name and groups the user declares once per session — the same trust model as the API's body
 /// <c>UserId</c> / <c>UserGroups</c>.
@@ -14,6 +16,7 @@ public sealed class ActingUser(
     AuthenticationStateProvider authenticationState, AuthOptions authOptions, IConfiguration configuration)
 {
     private readonly string _groupsClaim = configuration["Authentication:GroupsClaim"] ?? "groups";
+    private readonly string? _userIdClaim = configuration["Authentication:UserIdClaim"];
 
     /// <summary>True when the name comes from the sign-in; false when the user types it.</summary>
     public bool IsSignedIn => authOptions.Enabled;
@@ -30,7 +33,14 @@ public sealed class ActingUser(
             return string.IsNullOrWhiteSpace(DeclaredName) ? null : DeclaredName.Trim();
 
         var state = await authenticationState.GetAuthenticationStateAsync();
-        return state.User.Identity?.IsAuthenticated == true ? state.User.Identity.Name : null;
+        if (state.User.Identity?.IsAuthenticated != true)
+            return null;
+
+        // The same identity the API resolves, so a review made here and a claim made there agree.
+        return string.IsNullOrWhiteSpace(_userIdClaim)
+            ? state.User.Identity.Name
+            : state.User.FindFirst(_userIdClaim)?.Value
+              ?? (FleansAuthorizationExtensions.MappedClaimType(_userIdClaim) is { } mapped ? state.User.FindFirst(mapped)?.Value : null);
     }
 
     /// <summary><see cref="DeclaredGroups"/> as a list.</summary>

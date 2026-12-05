@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Fleans.ServiceDefaults.Authorization;
 
 namespace Fleans.Api.Authorization;
 
@@ -40,9 +41,9 @@ public sealed class JwtUserIdResolver : IUserIdResolver
     private string? FindClaimValue(ClaimsPrincipal user)
     {
         var value = user.FindFirst(_claimName)?.Value;
-        // JwtBearer's default inbound claim mapping renames `sub` to NameIdentifier.
-        if (value is null && _claimName == "sub")
-            value = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        // JwtBearer's default inbound claim mapping renames `sub` and `oid`.
+        if (value is null && FleansAuthorizationExtensions.MappedClaimType(_claimName) is { } mapped)
+            value = user.FindFirst(mapped)?.Value;
         return value;
     }
 }

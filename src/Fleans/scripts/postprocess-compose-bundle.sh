@@ -59,16 +59,23 @@ fill_default CLUSTER_CLUSTER_ID      "fleans"
 fill_default CLUSTER_SERVICE_ID      "fleans"
 fill_default ORLEANS_REDIS_PASSWORD  "$(gen_secret)"
 fill_default POSTGRES_PASSWORD       "$(gen_secret)"
+# The bundle starts without authentication so it works as downloaded. The hosts refuse to do
+# that silently: the opt-out is spelled out here, next to the AUTH_* settings that replace it.
+fill_default AUTH_ALLOW_ANONYMOUS    "true"
+# Host interface the published ports bind to. Loopback by default: an unauthenticated admin UI
+# and API must not be reachable from the network unless the operator decides so.
+grep -q '^FLEANS_BIND_ADDRESS=' "$env_file" || printf 'FLEANS_BIND_ADDRESS=127.0.0.1\n' >> "$env_file"
 
 # 2) Host-port mappings — Aspire emits `ports: ["${FLEANS_CORE_PORT}"]` which Compose treats
 #    as "random host port → container port". Rewrite to fixed host bindings so the documented
 #    `localhost:8080` (Web admin UI) and `localhost:8081` (API) URLs work out of the box.
 #    Web is the primary user-facing service and gets 8080; API exposes the REST surface for
 #    automation/CI on 8081. MCP stays internal-only by default. Container-side stays
-#    parameterised via .env; only the host side is fixed.
+#    parameterised via .env; only the host side is fixed. Both bind to FLEANS_BIND_ADDRESS
+#    (.env, default 127.0.0.1); 0.0.0.0 publishes them on every interface.
 sed -i.bak \
-  -e 's|^      - "${FLEANS_MANAGEMENT_PORT}"$|      - "8080:${FLEANS_MANAGEMENT_PORT}"|' \
-  -e 's|^      - "${FLEANS_CORE_PORT}"$|      - "8081:${FLEANS_CORE_PORT}"|' \
+  -e 's|^      - "${FLEANS_MANAGEMENT_PORT}"$|      - "${FLEANS_BIND_ADDRESS:-127.0.0.1}:8080:${FLEANS_MANAGEMENT_PORT}"|' \
+  -e 's|^      - "${FLEANS_CORE_PORT}"$|      - "${FLEANS_BIND_ADDRESS:-127.0.0.1}:8081:${FLEANS_CORE_PORT}"|' \
   "$yaml_file"
 rm -f "$yaml_file.bak"
 

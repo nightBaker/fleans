@@ -14,8 +14,12 @@ namespace Fleans.Application.ExternalTasks.Grpc;
 /// </summary>
 internal sealed class WorkerConnection(string workerName, string? owner, TimeProvider timeProvider) : IExternalTaskWorker
 {
-    private readonly Channel<WorkerCommand> _commands = Channel.CreateUnbounded<WorkerCommand>(
-        new UnboundedChannelOptions { SingleReader = true });
+    // Bounded: a worker that stops reading its stream must not grow this process's memory.
+    // A full queue refuses the assignment (Assign returns false), like a closed one.
+    private const int MaxQueuedCommands = 1024;
+
+    private readonly Channel<WorkerCommand> _commands = Channel.CreateBounded<WorkerCommand>(
+        new BoundedChannelOptions(MaxQueuedCommands) { SingleReader = true });
     private readonly ConcurrentDictionary<string, DateTimeOffset> _inFlight = new(StringComparer.Ordinal);
 
     public string ConnectionId { get; } = Guid.NewGuid().ToString("N");
@@ -58,8 +62,11 @@ internal sealed class WorkerConnection(string workerName, string? owner, TimePro
 
     public Task Cancel(string taskToken)
     {
-        if (_inFlight.TryRemove(taskToken, out _))
-            _commands.Writer.TryWrite(new WorkerCommand { Cancel = new TaskCancellation { TaskToken = taskToken } });
+        // A cancellation that does not fit the queue must not be lost: the worker would run the
+        // task to the end. Closing the stream makes the worker drop its tasks and reconnect.
+        if (_inFlight.TryRemove(taskToken, out _)
+            && !_commands.Writer.TryWrite(new WorkerCommand { Cancel = new TaskCancellation { TaskToken = taskToken } }))
+            _commands.Writer.TryComplete();
         return Task.CompletedTask;
     }
 

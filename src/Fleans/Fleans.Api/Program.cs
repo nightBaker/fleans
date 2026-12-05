@@ -31,6 +31,9 @@ builder.AddServiceDefaults();
 // Authentication — opt-in: only enabled when Authentication:Authority is configured
 var authAuthority = builder.Configuration["Authentication:Authority"];
 var authEnabled = !string.IsNullOrEmpty(authAuthority);
+// Outside Development a host without authentication must say so (Authentication:AllowAnonymous, #1176).
+FleansAuthorizationExtensions.EnsureAuthenticationOrOptOut(
+    builder.Configuration, builder.Environment, authEnabled, "Fleans.Api");
 if (authEnabled)
 {
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -141,9 +144,12 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddControllers();
 // External-task workers connect over gRPC (external_task_worker.proto), served on the same HTTP
 // endpoint as REST: gRPC-Web over HTTP/1.1 everywhere, native gRPC where the endpoint speaks
-// HTTP/2 (TLS, or a Kestrel endpoint with Protocols=Http2). Message size is bounded by
-// Fleans:Variables:MaxSizeBytes, not by gRPC's 4 MB default.
-builder.Services.AddGrpc(o => o.MaxReceiveMessageSize = null);
+// HTTP/2 (TLS, or a Kestrel endpoint with Protocols=Http2). A message carries at most one
+// variables document, so its size follows Fleans:Variables:MaxSizeBytes (twice it, for JSON
+// escaping and the envelope) and never drops below gRPC's 4 MB default.
+var maxVariablesBytes = builder.Configuration.GetValue<int?>($"{WorkflowVariablesOptions.SectionName}:MaxSizeBytes") ?? 1024 * 1024;
+var maxGrpcMessageBytes = (int)Math.Min(int.MaxValue, Math.Max(4L * 1024 * 1024, 2L * maxVariablesBytes + 64 * 1024));
+builder.Services.AddGrpc(o => o.MaxReceiveMessageSize = maxGrpcMessageBytes);
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -182,9 +188,11 @@ if (rateLimitConfig is not null)
 static void AddPolicyIfConfigured(RateLimiterOptions options, string policyName, RateLimitPolicy? policy)
 {
     if (policy is null) return;
+    // Per caller: the token's subject when the request is authenticated (several users behind
+    // one proxy or NAT address then don't share a budget), the remote address otherwise.
     options.AddPolicy(policyName, httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            partitionKey: RateLimitPartitionKey.For(httpContext),
             factory: _ => new FixedWindowRateLimiterOptions
             {
                 Window = TimeSpan.FromSeconds(policy.Window),
@@ -218,11 +226,13 @@ app.UseWhen(
     branch => branch.UseHttpsRedirection());
 app.UseExceptionHandler();
 
+// Authentication first, so the rate limiter can partition by the authenticated caller.
+if (authEnabled)
+    app.UseAuthentication();
+
 if (rateLimitConfig is not null)
     app.UseRateLimiter();
 
-if (authEnabled)
-    app.UseAuthentication();
 // Always on: controllers carry [Authorize(Policy = ...)] metadata, which endpoint routing refuses
 // to run without this middleware. With auth off the policies allow everyone.
 app.UseAuthorization();
@@ -238,6 +248,8 @@ app.MapControllers();
 app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireWorker);
 if (!authEnabled)
     app.Logger.LogWorkerEndpointUnauthenticated();
+else if (string.IsNullOrWhiteSpace(builder.Configuration["Authentication:UserIdClaim"]))
+    app.Logger.LogUserIdClaimDefault();
 // Lifecycle-event subscribers see every instance's user tasks and outcomes (#1166).
 app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireOperator);
 app.MapDefaultEndpoints();

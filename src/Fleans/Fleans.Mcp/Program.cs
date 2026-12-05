@@ -3,6 +3,7 @@ using Fleans.Infrastructure;
 using Fleans.Persistence.PostgreSql;
 using Fleans.Persistence.Sqlite;
 using Fleans.ServiceDefaults;
+using Fleans.ServiceDefaults.Authorization;
 using Fleans.ServiceDefaults.Clustering;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -19,6 +20,10 @@ builder.AddServiceDefaults();
 var authAuthority = builder.Configuration["Authentication:Authority"];
 var authEnabled = !string.IsNullOrEmpty(authAuthority);
 
+// Outside Development a host without authentication must say so (Authentication:AllowAnonymous, #1176).
+var anonymous = FleansAuthorizationExtensions.EnsureAuthenticationOrOptOut(
+    builder.Configuration, builder.Environment, authEnabled, "Fleans.Mcp");
+
 if (authEnabled)
 {
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -28,11 +33,18 @@ if (authEnabled)
             opts.Audience = builder.Configuration["Authentication:Audience"] ?? "fleans-mcp";
             opts.RequireHttpsMetadata = builder.Configuration.GetValue("Authentication:RequireHttpsMetadata", true);
         });
-    builder.Services.AddAuthorizationBuilder()
-        .SetFallbackPolicy(new AuthorizationPolicyBuilder()
-            .RequireAuthenticatedUser()
-            .Build());
 }
+// Role policies, the same as the REST API's (#1177): each tool names the policy its REST
+// counterpart requires (McpAccess). With auth off every policy allows everyone.
+var authorization = builder.Services.AddFleansRolePolicies(builder.Configuration, authEnabled);
+if (authEnabled)
+{
+    authorization.SetFallbackPolicy(new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build());
+}
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<Fleans.Mcp.McpAccess>();
 
 // Application + Infrastructure services (same as Web project)
 builder.Services.AddApplication();
@@ -64,18 +76,10 @@ if (authEnabled)
     app.UseAuthentication();
     app.UseAuthorization();
 }
-else if (app.Environment.IsDevelopment())
+else if (anonymous)
 {
-    // Development convenience: keep the MCP listener available for local LLM
-    // clients (Claude Code / Cursor / Continue) hitting http://localhost. Log a
-    // loud warning so an operator who accidentally points a Development build
-    // at a multi-tenant cluster notices what they just shipped. Staging and
-    // Production with auth off are refused at startup or fall through with no
-    // auth wiring respectively.
-    app.Logger.LogWarning(
-        "Fleans.Mcp is exposing tools over HTTP WITHOUT authentication " +
-        "(Development environment, auth disabled). DeployWorkflow accepts " +
-        "arbitrary BPMN — do not expose this listener to untrusted networks.");
+    // Development, or Authentication:AllowAnonymous=true (local LLM clients on http://localhost).
+    app.Logger.LogRunningWithoutAuthentication("Fleans.Mcp");
 }
 
 app.MapDefaultEndpoints();

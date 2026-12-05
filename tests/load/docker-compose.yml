@@ -23,6 +23,8 @@ name: fleans-load
 
 x-silo-env: &silo-env
   ASPNETCORE_ENVIRONMENT: Production
+  # The load rig runs without authentication on purpose.
+  Authentication__AllowAnonymous: "true"
   ASPNETCORE_HTTP_PORTS: "8080"
   FLEANS_LOAD_TEST_MODE: "true"
   Persistence__Provider: Postgres

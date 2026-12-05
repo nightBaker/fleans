@@ -1,13 +1,23 @@
 using System.Collections.Concurrent;
 using System.Dynamic;
 using DynamicExpresso;
+using Fleans.Application;
 using Fleans.Application.Scripts;
+using Microsoft.Extensions.Options;
 
 namespace Fleans.Infrastructure.Scripts;
 
 public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
 {
     private readonly TimeSpan _scriptTimeout;
+
+    // Text a script's variables may hold between statements (#1181): a few times what the
+    // instance accepts as a result (Fleans:Variables:MaxSizeBytes), so only runaway growth trips it.
+    private readonly long _maxVariableChars;
+
+    // A timed-out script keeps its thread (see Execute). Each run holds a slot until its thread
+    // really ends, so runaway scripts fail new ones instead of starving the thread pool (#1181).
+    private readonly SemaphoreSlim _slots = new(Math.Max(16, Environment.ProcessorCount * 4));
 
     // Compiled statements, keyed by statement text — like the condition evaluator's cache.
     // A Lambda is immutable and thread-safe, so concurrent executions share it; the variables
@@ -25,9 +35,15 @@ public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
     {
     }
 
-    public DynamicExpressoScriptExpressionExecutor(TimeSpan scriptTimeout)
+    public DynamicExpressoScriptExpressionExecutor(IOptions<WorkflowVariablesOptions> variables)
+        : this(TimeSpan.FromSeconds(10), variables.Value.MaxSizeBytes)
+    {
+    }
+
+    public DynamicExpressoScriptExpressionExecutor(TimeSpan scriptTimeout, int maxVariablesSizeBytes = 1024 * 1024)
     {
         _scriptTimeout = scriptTimeout;
+        _maxVariableChars = 4L * maxVariablesSizeBytes;
     }
 
     public async Task<ExpandoObject> Execute(string script, ExpandoObject variables, string scriptFormat)
@@ -40,12 +56,24 @@ public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
         // Note: Task.Run + WaitAsync provides a timeout for the caller, but the thread pool
         // thread continues running if the script hangs (DynamicExpresso.Eval is synchronous
         // and does not support cancellation). This is a known limitation — true isolation
-        // would require running scripts in a separate process.
+        // would require running scripts in a separate process. ExpressionSandbox bounds what a
+        // statement can reach and how far the variables can grow; _slots bounds the threads.
+        // A busy silo queues scripts; it never fails one for having waited.
+        await _slots.WaitAsync();
+
         var task = Task.Run(() =>
         {
-            foreach (var statement in SplitStatements(script))
+            try
             {
-                _statementCache.GetOrAdd(statement, CompileStatement).Invoke(variables);
+                foreach (var statement in SplitStatements(script))
+                {
+                    _statementCache.GetOrAdd(statement, CompileStatement).Invoke(variables);
+                    ExpressionSandbox.EnsurePlainValues(variables, _maxVariableChars);
+                }
+            }
+            finally
+            {
+                _slots.Release();
             }
         });
 
@@ -77,7 +105,7 @@ public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
     {
         var interpreter = new Interpreter();
         interpreter.Reference(typeof(List<>));
-        return interpreter.Parse(statement, new Parameter("_context", typeof(ExpandoObject)));
+        return ExpressionSandbox.Parse(interpreter, statement, new Parameter("_context", typeof(ExpandoObject)));
     }
 
     internal static IEnumerable<string> SplitStatements(string script)

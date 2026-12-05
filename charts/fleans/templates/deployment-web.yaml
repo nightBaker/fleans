@@ -40,6 +40,9 @@ spec:
             - name: ASPNETCORE_URLS
               value: "http://+:8080"
             {{- if .Values.auth.authority }}
+            {{- if not .Values.auth.clientId }}
+            {{- fail "auth.authority is set but auth.clientId is not: the admin UI needs its OIDC client (auth.clientId and a client secret) and refuses to start without it. Set them, or web.enabled=false." }}
+            {{- end }}
             - name: Authentication__Authority
               value: {{ .Values.auth.authority | quote }}
             - name: Authentication__ClientId
@@ -49,6 +52,8 @@ spec:
                 secretKeyRef:
                   name: {{ include "fleans.auth.secretName" . }}
                   key: client-secret
+            {{- else }}
+            {{- include "fleans.authEnv" . | nindent 12 }}
             {{- end }}
             {{- if .Values.assistant.endpoint }}
             - name: Fleans__Assistant__Endpoint

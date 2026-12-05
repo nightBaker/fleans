@@ -1034,6 +1034,32 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
+    public async Task GetPendingUserTasks_Paginated_AssigneeFilterIncludesTasksClaimedThroughAGroup(PersistenceProvider provider)
+    {
+        // Arrange
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var (service, commandFactory) = BuildService(fixture, provider);
+        using var db = commandFactory.CreateDbContext();
+        var instanceId = Guid.NewGuid();
+        await SeedWorkflowInstance(db, instanceId, isStarted: true);
+        await SeedUserTask(db, Guid.NewGuid(), instanceId, "claimedByAlice",
+            candidateGroups: new List<string> { "managers" },
+            taskState: UserTaskLifecycleState.Claimed, claimedBy: "alice");
+        await SeedUserTask(db, Guid.NewGuid(), instanceId, "claimedByBob",
+            candidateGroups: new List<string> { "managers" },
+            taskState: UserTaskLifecycleState.Claimed, claimedBy: "bob");
+
+        // Act
+        var result = await service.GetPendingUserTasks("alice", null, new PageRequest());
+
+        // Assert
+        Assert.AreEqual(1, result.TotalCount);
+        Assert.AreEqual("claimedByAlice", result.Items.Single().ActivityId);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
     public async Task GetPendingUserTasks_Paginated_FiltersByCandidateGroup(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
@@ -1407,7 +1433,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         FleanCommandDbContext db, Guid activityInstanceId, Guid workflowInstanceId,
         string activityId, string? assignee = null,
         List<string>? candidateGroups = null, List<string>? candidateUsers = null,
-        UserTaskLifecycleState taskState = UserTaskLifecycleState.Created)
+        UserTaskLifecycleState taskState = UserTaskLifecycleState.Created, string? claimedBy = null)
     {
         var task = new UserTaskState
         {
@@ -1418,6 +1444,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             CandidateGroups = candidateGroups ?? [],
             CandidateUsers = candidateUsers ?? [],
             TaskState = taskState,
+            ClaimedBy = claimedBy,
             CreatedAt = DateTimeOffset.UtcNow
         };
         db.UserTasks.Add(task);

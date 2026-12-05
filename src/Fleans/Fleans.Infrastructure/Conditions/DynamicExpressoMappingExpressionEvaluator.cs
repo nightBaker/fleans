@@ -58,7 +58,7 @@ public partial class DynamicExpressoMappingExpressionEvaluator : IMappingExpress
         var types = values.Select(TypeOf).ToArray();
 
         var key = expression + "\0" + string.Join(",", types.Select(t => t.FullName));
-        var lambda = _lambdas.GetOrAdd(key, _ => new Interpreter().Parse(expression,
+        var lambda = _lambdas.GetOrAdd(key, _ => ExpressionSandbox.Parse(new Interpreter(), expression,
             identifiers.Select((name, i) => new Parameter(name, types[i])).ToArray()));
         return lambda.Invoke(values);
     }

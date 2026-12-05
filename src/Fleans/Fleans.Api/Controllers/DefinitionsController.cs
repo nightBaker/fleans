@@ -66,10 +66,20 @@ namespace Fleans.Api.Controllers
             if (string.IsNullOrWhiteSpace(request.BpmnXml))
                 return BadRequest(new ErrorResponse("BpmnXml is required."));
 
+            Fleans.Domain.WorkflowDefinition workflow;
             try
             {
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(request.BpmnXml));
-                var workflow = await _bpmnConverter.ConvertFromXmlAsync(stream);
+                workflow = await _bpmnConverter.ConvertFromXmlAsync(stream);
+            }
+            catch (Exception ex)
+            {
+                // Whatever the converter throws is about the caller's own document.
+                return BadRequest(new ErrorResponse($"Invalid BPMN: {ex.Message}"));
+            }
+
+            try
+            {
                 var summary = await _commandService.DeployWorkflow(workflow, request.BpmnXml);
                 return Ok(new DeployBpmnResponse(summary.ProcessDefinitionKey, summary.Version, summary.Warnings));
             }
@@ -77,8 +87,10 @@ namespace Fleans.Api.Controllers
             {
                 return Conflict(new ErrorResponse(ex.Message));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex.GetType() == typeof(InvalidOperationException) || ex is ArgumentException)
             {
+                // Validation of the definition. Anything else (storage, cluster) goes to the
+                // global handler, which does not echo internal messages.
                 return BadRequest(new ErrorResponse($"Invalid BPMN: {ex.Message}"));
             }
         }

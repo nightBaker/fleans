@@ -44,6 +44,9 @@ Save this as `docker-compose.yml` and set `POSTGRES_PASSWORD` in a `.env` file n
 name: fleans
 
 x-fleans-env: &fleans-env
+  # No identity provider in this example: say so, or the hosts refuse to start. Remove it once
+  # Authentication__Authority is set (see the authentication reference).
+  Authentication__AllowAnonymous: "true"
   Persistence__Provider: Postgres
   ConnectionStrings__fleans: "Host=postgres;Database=fleans;Username=fleans;Password=${POSTGRES_PASSWORD:-fleans}"
   Fleans__Clustering__Provider: Postgres
@@ -130,6 +133,10 @@ The same layout with the [Helm chart](/fleans/guides/self-host-helm/):
 # One engine silo, the admin UI and MCP, the custom-task worker — and one PostgreSQL. No Redis.
 persistence:
   provider: Postgres
+auth:
+  authority: https://idp.example.com/realms/fleans   # or allowAnonymous: true for a trial
+  clientId: fleans-web
+  clientSecretExistingSecret: fleans-oidc
 postgres:
   enabled: true          # or false + ConnectionStrings__fleans in extraEnv for your own server
 clustering:

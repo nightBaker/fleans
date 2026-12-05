@@ -1,4 +1,35 @@
 {{- if .Values.redis.enabled }}
+{{- /*
+Redis holds the cluster's membership table, reminders and streams, so it requires a password.
+Resolved like the Postgres one: redis.password, else the Secret of a previous install (so
+`helm upgrade` does not rotate it), else a fresh random one.
+*/}}
+{{- $secretName := include "fleans.redis.secretName" . -}}
+{{- if not .Values.redis.existingSecret }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- $password := "" -}}
+{{- if .Values.redis.password -}}
+  {{- $password = .Values.redis.password -}}
+{{- else if and $existing (hasKey $existing.data "redis-password") -}}
+  {{- $password = (index $existing.data "redis-password" | b64dec) -}}
+{{- else -}}
+  {{- $password = randAlphaNum 32 -}}
+{{- end -}}
+{{- if regexMatch "[,\\s\"']" $password }}
+{{- fail "redis.password must not contain commas, quotes or whitespace (it is embedded in the Redis connection string)." }}
+{{- end }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  labels:
+    {{- include "fleans.labels" . | nindent 4 }}
+    app.kubernetes.io/component: redis
+type: Opaque
+stringData:
+  redis-password: {{ $password | quote }}
+---
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -42,12 +73,26 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: redis-password
+            # redis-cli reads it, so the readiness probe needs no password on its command line.
+            - name: REDISCLI_AUTH
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: redis-password
           args:
             - "--save"
             - "60"
             - "1"
             - "--appendonly"
             - "yes"
+            - "--requirepass"
+            - "$(REDIS_PASSWORD)"
           ports:
             - name: redis
               containerPort: 6379

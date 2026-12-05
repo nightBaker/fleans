@@ -85,8 +85,7 @@ public class UserTaskLifecycle
         if (metadata.TaskState != UserTaskLifecycleState.Claimed)
             throw new InvalidOperationException("Task must be claimed before completing");
         if (metadata.ClaimedBy != userId)
-            throw new InvalidOperationException(
-                $"Task is claimed by {metadata.ClaimedBy}, not {userId}");
+            throw new InvalidOperationException("Task is claimed by another user");
 
         // Validate expected output variables
         if (metadata.ExpectedOutputVariables is { Count: > 0 })
@@ -96,6 +95,13 @@ public class UserTaskLifecycle
             if (missing.Count > 0)
                 throw new InvalidOperationException(
                     $"Missing required output variables: {string.Join(", ", missing)}");
+
+            // The declared outputs are the whole contract: a form must not write other
+            // process variables (for example one a later gateway decides on).
+            var undeclared = dict.Keys.Where(k => !metadata.ExpectedOutputVariables.Contains(k)).ToList();
+            if (undeclared.Count > 0)
+                throw new InvalidOperationException(
+                    $"Variables not declared as task outputs: {string.Join(", ", undeclared)}");
         }
 
         // Validation only — no event: a throw here or in the completion that follows must leave

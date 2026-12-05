@@ -1,3 +1,4 @@
+using System.Xml;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Fleans.Application.Bpmn;
@@ -17,6 +18,9 @@ public partial class BpmnConverter : IBpmnConverter
     private static readonly XNamespace Fleans  = BpmnNamespaces.Fleans;
     private static readonly XNamespace Camunda = BpmnNamespaces.Camunda;
 
+    /// <summary>Largest BPMN document accepted, in characters.</summary>
+    public const int MaxBpmnChars = 10 * 1024 * 1024;
+
     private readonly ILogger<BpmnConverter> _logger;
     private readonly CustomTaskRoutingResolver _resolver;
 
@@ -35,7 +39,22 @@ public partial class BpmnConverter : IBpmnConverter
 
     private WorkflowDefinition ConvertFromXml(string bpmnXml)
     {
-        var doc = XDocument.Parse(bpmnXml);
+        if (bpmnXml.Length > MaxBpmnChars)
+            throw new InvalidOperationException(
+                $"BPMN document is too large: {bpmnXml.Length} characters, the limit is {MaxBpmnChars}.");
+
+        // No DTD at all: BPMN needs none, and a DTD is how entity-expansion and
+        // external-entity documents work.
+        XDocument doc;
+        using (var xmlReader = XmlReader.Create(new StringReader(bpmnXml), new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+        }))
+        {
+            doc = XDocument.Load(xmlReader);
+        }
+
         var process = SelectProcess(doc)
             ?? throw new InvalidOperationException("BPMN file must contain a process element");
 
