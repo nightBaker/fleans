@@ -42,7 +42,7 @@ gh run watch
 
 **Expect:**
 - (a) All 4 image legs of the `images` matrix succeed.
-- (b) The `compose` job succeeds, `out/compose/compose.yaml` (or `docker-compose.yaml`) exists pre-zip (the assertion at the top of the "Zip the compose bundle" step did not fire), and `docker-compose-v0.0.0-rc-test.zip` is uploaded as a workflow artifact whose root contains `compose.yaml`.
+- (b) The `compose` job succeeds, `out/compose/compose.yaml` (or `docker-compose.yaml`) exists pre-zip (the assertion at the top of the "Zip the compose bundle" step did not fire), and `docker-compose-v0.0.0-rc-test.zip` is uploaded as a workflow artifact whose root contains `compose.yaml`. The root also contains `init-env.sh`, and `ORLEANS_REDIS_PASSWORD=` / `POSTGRES_PASSWORD=` are empty in `.env` (the "Check the bundle ships no passwords" step passed).
 - (c) The `helm-package` job succeeds: `helm lint charts/fleans --set auth.allowAnonymous=true` exits 0, the `--set worker.enabled=true --set customWorker.enabled=true` smoke render produces non-empty output, `helm package` writes `/tmp/fleans-0.0.0-rc-test.tgz`, and `cosign sign-blob` emits `tlog entry created with index:`.
 - (d) The `release` job is **skipped** (`if: needs.setup.outputs.is_dispatch_dry_run != 'true' && github.event_name == 'push'`). Verify with `gh run view --log` that the release step says "skipped".
 - (e) No `v0.0.0-rc-test` tag or GitHub Release is created on the repo.

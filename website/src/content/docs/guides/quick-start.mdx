@@ -34,6 +34,7 @@ Grab the latest:
     gh release download v1.0.0-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
     unzip docker-compose-v1.0.0-beta.zip -d fleans
     cd fleans
+    ./init-env.sh          # once: generates this installation's Redis and Postgres passwords
     docker compose up -d
     ```
   </TabItem>
@@ -42,10 +43,15 @@ Grab the latest:
     curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.0-beta/docker-compose-v1.0.0-beta.zip
     unzip docker-compose-v1.0.0-beta.zip -d fleans
     cd fleans
+    ./init-env.sh          # once: generates this installation's Redis and Postgres passwords
     docker compose up -d
     ```
   </TabItem>
 </Tabs>
+
+The bundle carries no passwords: `init-env.sh` writes random ones into `.env` on your machine, and
+`docker compose up` refuses to start without them. The `v1.0.0-beta` bundle and older ones still
+ship with passwords and have no `init-env.sh`: skip that line there.
 
 :::tip[Pick the latest tag]
 Substitute the current release tag (see

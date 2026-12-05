@@ -67,9 +67,23 @@ Each `cosign verify` exits 0 and prints a JSON object containing a `Bundle` bloc
 ```bash
 unzip docker-compose-v1.0.0-beta.zip -d fleans
 cd fleans
+./init-env.sh
 docker compose up -d
 docker compose ps
 ```
+
+`init-env.sh` runs once per installation. The bundle is a public download, so it carries no
+passwords: the script writes a random `ORLEANS_REDIS_PASSWORD` and `POSTGRES_PASSWORD` (192 bits
+each) into `.env` on your machine and restricts the file to your user. Without them
+`docker compose up` stops with `required variable POSTGRES_PASSWORD is missing a value`. Running
+the script again keeps the passwords it finds. To choose your own, write them into `.env`
+instead; use letters and digits only, because the same value goes into connection strings and a
+Redis URL.
+
+:::note[Bundles up to v1.0.0-beta]
+The `v1.0.0-beta` bundle and older ones have no `init-env.sh`: their `.env` ships with passwords
+that are the same for everyone who downloaded that release. Replace both before the first `up`.
+:::
 
 `docker compose ps` should show all services as `running`. The default port map:
 
@@ -120,8 +134,8 @@ dashboard with `docker compose stop compose-dashboard`.
 
 ## 3. `.env` reference
 
-The bundle ships an `.env` file with version-pinned image references, ports and
-randomly generated secrets, so `docker compose up -d` works out of the box. Compose
+The bundle ships an `.env` file with version-pinned image references and ports, and with the two
+passwords left empty for `init-env.sh` to fill in. Compose
 reads it to fill the `${...}` references in `docker-compose.yaml`; a variable reaches a
 container only where the YAML references it. These are the variables in the file:
 
@@ -135,8 +149,8 @@ container only where the YAML references it. These are the variables in the file
 | `FLEANS_MANAGEMENT_PORT` | `8080` | Container port of `fleans-management`. The host port `8080` is fixed in the YAML. |
 | `FLEANS_MCP_PORT` | `8080` | Container port of `fleans-mcp` (not published on the host). |
 | `FLEANS_BIND_ADDRESS` | `127.0.0.1` | Host interface the two published ports bind to. `0.0.0.0` publishes them on every interface: do that only with authentication on. |
-| `ORLEANS_REDIS_PASSWORD` | random per release | Password of `orleans-redis`, and in every service's Redis connection string. It is generated once per release, so everyone who downloads this release has the same one; Redis is not published on the host. **Replace it for production.** |
-| `POSTGRES_PASSWORD` | random per release | Password of the `postgres` superuser, and in every service's connection string. The same for everyone who downloads this release, like the Redis one; Postgres is not published on the host. **Replace it for production, before the first `up`:** Postgres sets the password only when it creates its volume. |
+| `ORLEANS_REDIS_PASSWORD` | *(empty: `init-env.sh` generates it)* | Password of `orleans-redis`, and in every service's Redis connection string. Required: Compose does not start without it. Redis is not published on the host. |
+| `POSTGRES_PASSWORD` | *(empty: `init-env.sh` generates it)* | Password of the `postgres` superuser, and in every service's connection string. Required: Compose does not start without it. Postgres stores it when it creates its volume, so a later change in `.env` alone locks the services out: change it in the database too (`ALTER USER postgres PASSWORD ...`). Postgres is not published on the host. |
 | `CLUSTER_CLUSTER_ID` / `CLUSTER_SERVICE_ID` | `fleans` / `fleans` | `Orleans__ClusterId` / `Orleans__ServiceId` on every service. Change them if two Fleans clusters share one Redis. |
 | `AUTH_ALLOW_ANONYMOUS` | `true` | `Authentication__AllowAnonymous` on `fleans-core`, `fleans-management` and `fleans-mcp`: lets them start without an authority. Ignored once `AUTH_AUTHORITY` is set; set it to `false` then, so a lost authority stops the services instead of opening them. |
 | `AUTH_AUTHORITY` | *(empty — auth off)* | `Authentication__Authority` on `fleans-core`, `fleans-management` and `fleans-mcp`. It makes REST (audience `fleans-api`) and MCP (`fleans-mcp`) require JWT bearer tokens. The admin UI also needs the next two and does not start with an authority but no client. |
