@@ -210,9 +210,7 @@ builder.Services.AddScoped<KnowledgeAccess>();
 var app = builder.Build();
 
 if (anonymous)
-    app.Logger.LogWarning(
-        "Fleans.Web runs WITHOUT authentication: anyone who reaches it can deploy and run processes. " +
-        "Use this only on a trusted network.");
+    app.Logger.LogRunningWithoutAuthentication("Fleans.Web");
 
 await app.EnsureDatabaseSchemaAsync();
 

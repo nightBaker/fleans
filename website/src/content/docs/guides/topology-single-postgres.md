@@ -44,6 +44,9 @@ Save this as `docker-compose.yml` and set `POSTGRES_PASSWORD` in a `.env` file n
 name: fleans
 
 x-fleans-env: &fleans-env
+  # No identity provider in this example: say so, or the hosts refuse to start. Remove it once
+  # Authentication__Authority is set (see the authentication reference).
+  Authentication__AllowAnonymous: "true"
   Persistence__Provider: Postgres
   ConnectionStrings__fleans: "Host=postgres;Database=fleans;Username=fleans;Password=${POSTGRES_PASSWORD:-fleans}"
   Fleans__Clustering__Provider: Postgres

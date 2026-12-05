@@ -455,7 +455,7 @@ Lists pending user tasks across all running workflow instances, with optional fi
 With authentication on, what a caller sees depends on its role:
 
 - `operator` and `admin` see every task and may filter freely.
-- A caller with only the `user` role sees its own work. Without parameters the list holds the tasks whose `assignee` or `candidateUsers` name the caller. `assignee` may only be the caller's own id, and `candidateGroup` only one of the caller's groups (it then lists that group's tasks); anything else returns `403`. Tasks with no assignee and no candidates are not in a `user`'s list, although the caller may still claim one by id.
+- A caller with only the `user` role sees its own work. Without parameters the list holds the tasks whose `assignee` or `candidateUsers` name the caller and the tasks the caller has claimed (also those claimed through a candidate group). `assignee` may only be the caller's own id, and `candidateGroup` only one of the caller's groups (it then lists that group's tasks); anything else returns `403`. Tasks with no assignee and no candidates are not in a `user`'s list, although the caller may still claim one by id.
 
 **Request**
 
@@ -465,7 +465,7 @@ GET /UserTasks?assignee=alice&candidateGroup=approvers&page=1&pageSize=20&sorts=
 
 | Query param | Type | Description |
 |---|---|---|
-| `assignee` | `string?` | Restrict to tasks assigned to this user (matches `Assignee` field). |
+| `assignee` | `string?` | Restrict to tasks assigned to this user or claimed by it (matches the `Assignee` and `ClaimedBy` fields). |
 | `candidateGroup` | `string?` | Restrict to tasks where this group is a candidate. |
 | `page` | `int` (default `1`) | 1-based page index. |
 | `pageSize` | `int` (default `20`) | Page size. |

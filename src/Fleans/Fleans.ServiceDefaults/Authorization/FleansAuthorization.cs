@@ -146,6 +146,17 @@ public static class FleansAuthorizationExtensions
         return true;
     }
 
+    /// <summary>
+    /// The claim type the default inbound claim mapping of JwtBearer / OpenIdConnect gives a
+    /// short JWT claim name, for the names operators use as a user id; <c>null</c> for others.
+    /// </summary>
+    public static string? MappedClaimType(string claimName) => claimName switch
+    {
+        "sub" => ClaimTypes.NameIdentifier,
+        "oid" => "http://schemas.microsoft.com/identity/claims/objectidentifier",
+        _ => null,
+    };
+
     private static void AllowAll(AuthorizationPolicyBuilder policy) => policy.RequireAssertion(_ => true);
 
     private static Action<AuthorizationPolicyBuilder> Require(string roleClaim, params string[] roles) =>

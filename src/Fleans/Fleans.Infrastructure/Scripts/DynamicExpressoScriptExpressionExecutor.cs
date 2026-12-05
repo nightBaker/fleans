@@ -17,7 +17,7 @@ public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
 
     // A timed-out script keeps its thread (see Execute). Each run holds a slot until its thread
     // really ends, so runaway scripts fail new ones instead of starving the thread pool (#1181).
-    private readonly SemaphoreSlim _slots = new(Math.Max(4, Environment.ProcessorCount * 2));
+    private readonly SemaphoreSlim _slots = new(Math.Max(16, Environment.ProcessorCount * 4));
 
     // Compiled statements, keyed by statement text — like the condition evaluator's cache.
     // A Lambda is immutable and thread-safe, so concurrent executions share it; the variables
@@ -58,8 +58,8 @@ public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
         // and does not support cancellation). This is a known limitation — true isolation
         // would require running scripts in a separate process. ExpressionSandbox bounds what a
         // statement can reach and how far the variables can grow; _slots bounds the threads.
-        if (!await _slots.WaitAsync(_scriptTimeout))
-            throw new TimeoutException("Too many scripts are still running past their timeout; the script was not started.");
+        // A busy silo queues scripts; it never fails one for having waited.
+        await _slots.WaitAsync();
 
         var task = Task.Run(() =>
         {

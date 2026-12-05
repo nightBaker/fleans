@@ -1,3 +1,4 @@
+using Fleans.ServiceDefaults.Authorization;
 using Fleans.Web.Security;
 using Microsoft.AspNetCore.Components.Authorization;
 
@@ -39,7 +40,7 @@ public sealed class ActingUser(
         return string.IsNullOrWhiteSpace(_userIdClaim)
             ? state.User.Identity.Name
             : state.User.FindFirst(_userIdClaim)?.Value
-              ?? (_userIdClaim == "sub" ? state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value : null);
+              ?? (FleansAuthorizationExtensions.MappedClaimType(_userIdClaim) is { } mapped ? state.User.FindFirst(mapped)?.Value : null);
     }
 
     /// <summary><see cref="DeclaredGroups"/> as a list.</summary>

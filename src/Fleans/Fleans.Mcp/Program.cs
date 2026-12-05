@@ -79,9 +79,7 @@ if (authEnabled)
 else if (anonymous)
 {
     // Development, or Authentication:AllowAnonymous=true (local LLM clients on http://localhost).
-    app.Logger.LogWarning(
-        "Fleans.Mcp is exposing tools over HTTP WITHOUT authentication. DeployWorkflow accepts " +
-        "arbitrary BPMN — do not expose this listener to untrusted networks.");
+    app.Logger.LogRunningWithoutAuthentication("Fleans.Mcp");
 }
 
 app.MapDefaultEndpoints();

@@ -86,6 +86,17 @@ public class UserIdResolverTests
         Assert.AreEqual(UserIdResolution.Resolved("user-123"), result);
     }
 
+    [TestMethod]
+    public void Jwt_OidClaim_FallsBackToMappedObjectIdentifier()
+    {
+        var resolver = Jwt(("Authentication:UserIdClaim", "oid"));
+
+        var result = resolver.Resolve(
+            Authenticated(("http://schemas.microsoft.com/identity/claims/objectidentifier", "user-123")), null);
+
+        Assert.AreEqual(UserIdResolution.Resolved("user-123"), result);
+    }
+
     internal static JwtUserIdResolver Jwt(params (string Key, string Value)[] settings) =>
         new(new ConfigurationBuilder()
             .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))

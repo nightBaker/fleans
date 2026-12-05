@@ -403,6 +403,7 @@ public class WorkflowQueryService : IWorkflowQueryService
         {
             tasks = tasks.Where(t =>
                 t.Assignee == assignee ||
+                t.ClaimedBy == assignee ||
                 t.CandidateUsers.Contains(assignee));
         }
 

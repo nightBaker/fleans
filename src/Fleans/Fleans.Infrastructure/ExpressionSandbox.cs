@@ -45,7 +45,7 @@ internal static class ExpressionSandbox
         switch (value)
         {
             case null or bool or char or sbyte or byte or short or ushort or int or uint or long or ulong
-                or float or double or decimal or DateTime or DateTimeOffset or TimeSpan or Guid:
+                or float or double or decimal or DateTime or DateTimeOffset or TimeSpan or Guid or Enum:
                 Spend(ref budget, 8, path);
                 return;
             case string text:
@@ -91,24 +91,64 @@ internal static class ExpressionSandbox
             return base.VisitMethodCall(node);
         }
 
+        // A static call with a dynamic argument (Math.Round(_context.x, 2)) is bound at run time:
+        // an invocation of a call site's target whose receiver argument is the static type as a
+        // constant, so the type shows up in the site's delegate type as well. That receiver is the
+        // one Type an expression may contain, and only when the site's binder says the call is
+        // static and no static method of that name returns a reflection object. The same shape
+        // with typeof(X) as the receiver is an instance call on System.Type and stays refused.
+        protected override Expression VisitInvocation(InvocationExpression node)
+        {
+            if (node.Arguments.Count < 2
+                || node.Arguments[0] is not ConstantExpression { Value: CallSite site }
+                || node.Arguments[1] is not ConstantExpression { Value: Type receiver })
+                return base.VisitInvocation(node);
+
+            if (!IsStaticCall(site.Binder) || !IsPlainStaticCall(receiver, MemberName(site.Binder)))
+                throw Refused();
+
+            for (var i = 2; i < node.Arguments.Count; i++)
+                Visit(node.Arguments[i]);
+            return node;
+        }
+
+        private static bool IsPlainStaticCall(Type receiver, string? name)
+        {
+            if (name is null or nameof(GetType) || IsReflection(receiver))
+                return false;
+
+            var statics = receiver.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
+                .Where(m => m.Name == name).ToList();
+            return statics.Count > 0 && !statics.Any(m => IsReflection(m.ReturnType));
+        }
+
         // DynamicExpresso compiles a member access on a dynamic value to an invocation of a
         // call site's target; the member's name is on the site's binder.
         protected override Expression VisitConstant(ConstantExpression node)
         {
-            if (node.Value is CallSite site)
-            {
-                var name = site.Binder switch
-                {
-                    InvokeMemberBinder b => b.Name,
-                    GetMemberBinder b => b.Name,
-                    SetMemberBinder b => b.Name,
-                    _ => null,
-                };
-                if (name == nameof(GetType))
-                    throw Refused();
-            }
+            if (node.Value is CallSite site && MemberName(site.Binder) == nameof(GetType))
+                throw Refused();
             return base.VisitConstant(node);
         }
+
+        // DynamicExpresso 2.19 binds late with its own internal binders (LateInvokeMethodCallSiteBinder,
+        // LateGetMemberCallSiteBinder), which keep the name and the static flag in private fields.
+        // A binder without those fields has no name and is never a static call, so an upgrade
+        // that renames them refuses late-bound static calls instead of letting more through.
+        private static string? MemberName(CallSiteBinder? binder) => binder switch
+        {
+            null => null,
+            InvokeMemberBinder b => b.Name,
+            GetMemberBinder b => b.Name,
+            SetMemberBinder b => b.Name,
+            _ => Field(binder, "_methodName") as string ?? Field(binder, "_propertyOrFieldName") as string,
+        };
+
+        private static bool IsStaticCall(CallSiteBinder? binder) =>
+            binder is not null && Field(binder, "_isStatic") is true;
+
+        private static object? Field(CallSiteBinder binder, string name) =>
+            binder.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(binder);
 
         private static bool IsReflection(Type type) =>
             typeof(Type).IsAssignableFrom(type)

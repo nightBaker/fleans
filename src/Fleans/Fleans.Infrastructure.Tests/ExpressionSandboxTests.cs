@@ -79,6 +79,67 @@ public class ExpressionSandboxTests
     }
 
     [TestMethod]
+    [DataRow("_context.r = Math.Round(_context.d, 1)")]
+    [DataRow("_context.r = Math.Abs(_context.n)")]
+    [DataRow("_context.r = int.Parse(_context.s)")]
+    [DataRow("_context.r = string.IsNullOrEmpty(_context.s)")]
+    [DataRow("_context.r = TimeSpan.FromMinutes(_context.n)")]
+    [DataRow("_context.r = string.Equals(_context.s, \"7\")")]
+    [DataRow("_context.r = DateTime.Parse(\"2024-01-01\").DayOfWeek", DisplayName = "An enum value is plain data")]
+    public async Task Script_StaticCallWithAVariableArgument_IsAllowed(string script)
+    {
+        // Arrange
+        var executor = new DynamicExpressoScriptExpressionExecutor();
+        var variables = new ExpandoObject();
+        var dict = (IDictionary<string, object?>)variables;
+        dict["d"] = 1.26;
+        dict["n"] = -3;
+        dict["s"] = "42";
+
+        // Act
+        executor.Compile(script, "csharp");
+        var result = await executor.Execute(script, variables, "csharp");
+
+        // Assert
+        Assert.IsNotNull(((IDictionary<string, object?>)result)["r"]);
+    }
+
+    [TestMethod]
+    [DataRow("Math.Abs(_context.n) > 2")]
+    [DataRow("Math.Round(_context.d, 1) == 1.3")]
+    public async Task Condition_StaticCallWithAVariableArgument_IsAllowed(string expression)
+    {
+        // Arrange
+        var evaluator = new DynamicExpressoConditionExpressionEvaluator();
+        var variables = new ExpandoObject();
+        ((IDictionary<string, object?>)variables)["d"] = 1.26;
+        ((IDictionary<string, object?>)variables)["n"] = -3;
+
+        // Act
+        evaluator.Compile(expression);
+        var result = await evaluator.Evaluate(expression, variables);
+
+        // Assert
+        Assert.IsTrue(result);
+    }
+
+    [TestMethod]
+    [DataRow("_context.t = Convert.ChangeType(_context.x, typeof(string))")]
+    [DataRow("_context.t = Math.Abs(_context.x).GetType()")]
+    [DataRow("_context.t = typeof(Math).GetMethod(_context.x)")]
+    [DataRow("_context.t = typeof(string).GetMethods(_context.x)")]
+    [DataRow("_context.t = string.Equals(_context.x, _context.y).GetType()")]
+    
+    public async Task Script_ReflectionNextToALateBoundStaticCall_IsStillRefused(string script)
+    {
+        // Arrange
+        var executor = new DynamicExpressoScriptExpressionExecutor();
+
+        // Act & Assert
+        await Assert.ThrowsAsync<Exception>(() => executor.Execute(script, Vars(), "csharp"), script);
+    }
+
+    [TestMethod]
     public async Task Script_PlainValues_AreAccepted()
     {
         // Arrange

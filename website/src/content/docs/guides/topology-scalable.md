@@ -161,6 +161,9 @@ x-pg: &pg
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fleans}
 
 x-fleans-env: &fleans-env
+  # No identity provider in this example: say so, or the hosts refuse to start. Remove it once
+  # Authentication__Authority is set (see the authentication reference).
+  Authentication__AllowAnonymous: "true"
   Orleans__ServiceId: fleans
   Orleans__ClusterId: fleans
   Persistence__Provider: Postgres
