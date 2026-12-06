@@ -25,6 +25,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Fleans.Application\Fleans.Application.csproj" />
     <ProjectReference Include="..\Fleans.Infrastructure\Fleans.Infrastructure.csproj" />
+    <ProjectReference Include="..\Fleans.ExpressionHost\Fleans.ExpressionHost.csproj" />
     <ProjectReference Include="..\Fleans.Persistence\Fleans.Persistence.csproj" />
     <ProjectReference Include="..\Fleans.Persistence.Sqlite\Fleans.Persistence.Sqlite.csproj" />
     <ProjectReference Include="..\Fleans.ServiceDefaults\Fleans.ServiceDefaults.csproj" />

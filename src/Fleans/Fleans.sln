@@ -77,6 +77,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Fleans.Assistant.Contracts"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Fleans.Web.Tests", "Fleans.Web.Tests\Fleans.Web.Tests.csproj", "{91449082-672E-475D-B85B-4AFBF93D95EF}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Fleans.ExpressionHost", "Fleans.ExpressionHost\Fleans.ExpressionHost.csproj", "{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -471,6 +473,18 @@ Global
 		{91449082-672E-475D-B85B-4AFBF93D95EF}.Release|x64.Build.0 = Release|Any CPU
 		{91449082-672E-475D-B85B-4AFBF93D95EF}.Release|x86.ActiveCfg = Release|Any CPU
 		{91449082-672E-475D-B85B-4AFBF93D95EF}.Release|x86.Build.0 = Release|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Debug|x64.Build.0 = Debug|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Debug|x86.Build.0 = Debug|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Release|x64.ActiveCfg = Release|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Release|x64.Build.0 = Release|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Release|x86.ActiveCfg = Release|Any CPU
+		{DF1B0CE6-ECF1-4526-B02E-A58AE4FB29C0}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

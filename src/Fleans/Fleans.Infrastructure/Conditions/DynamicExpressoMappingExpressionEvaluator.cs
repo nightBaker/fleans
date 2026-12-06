@@ -30,24 +30,45 @@ public partial class DynamicExpressoMappingExpressionEvaluator : IMappingExpress
 
     public object? Evaluate(string source, ExpandoObject variables)
     {
+        if (TryEvaluateWithoutCompiling(source, variables, out var value))
+            return value;
+
+        return Compile(source[1..].Trim(), variables);
+    }
+
+    /// <summary>
+    /// Evaluates the sources that need no compiled expression: a string literal, an integer and a
+    /// plain path. Such a source runs no code, so the isolated evaluator answers it in-process.
+    /// </summary>
+    public static bool TryEvaluateWithoutCompiling(string source, ExpandoObject variables, out object? value)
+    {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(variables);
 
+        value = null;
         if (source.Length == 0 || source[0] != '=')
-            return source;
+        {
+            value = source;
+            return true;
+        }
 
         var expression = source[1..].Trim();
         if (expression.Length == 0)
             throw new InvalidOperationException("The expression after '=' is empty.");
 
         if (long.TryParse(expression, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer))
-            return integer;
+        {
+            value = integer;
+            return true;
+        }
 
-        var scope = (IDictionary<string, object?>)variables;
         if (PathRegex().IsMatch(expression) && expression is not ("true" or "false" or "null"))
-            return WalkPath(expression, scope);
+        {
+            value = WalkPath(expression, variables);
+            return true;
+        }
 
-        return Compile(expression, scope);
+        return false;
     }
 
     private object? Compile(string expression, IDictionary<string, object?> scope)
