@@ -29,13 +29,13 @@ render plain manifests for GitOps instead, see
 ## 1. Download the chart
 
 ```bash
-gh release download v1.0.0-beta --repo nightBaker/fleans -p 'fleans-*.tgz'
+gh release download v1.0.1-beta --repo nightBaker/fleans -p 'fleans-*.tgz'
 ```
 
 Or via curl:
 
 ```bash
-curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.0-beta/fleans-1.0.0-beta.tgz
+curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.1-beta/fleans-1.0.1-beta.tgz
 ```
 
 :::note[OCI publishing is deferred]
@@ -48,15 +48,15 @@ then, the GitHub-Release-asset path is the supported install vector.
 
 The release pipeline signs both the chart tarball (as a blob) and every container image (by manifest digest). Run two checks before `helm install`:
 
-**1. Verify the helm chart tarball.** Download `fleans-1.0.0-beta.tgz`, `fleans-1.0.0-beta.tgz.sig`, and `fleans-1.0.0-beta.tgz.crt` from the same GitHub Release, then:
+**1. Verify the helm chart tarball.** Download `fleans-1.0.1-beta.tgz`, `fleans-1.0.1-beta.tgz.sig`, and `fleans-1.0.1-beta.tgz.crt` from the same GitHub Release, then:
 
 ```bash
 cosign verify-blob \
-  --certificate fleans-1.0.0-beta.tgz.crt \
-  --signature   fleans-1.0.0-beta.tgz.sig \
+  --certificate fleans-1.0.1-beta.tgz.crt \
+  --signature   fleans-1.0.1-beta.tgz.sig \
   --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  fleans-1.0.0-beta.tgz
+  fleans-1.0.1-beta.tgz
 ```
 
 **2. Verify each container image.** The chart pulls `fleans-api` (for the `core`, `worker` and `api` Deployments), `fleans-web` and `fleans-mcp`, plus `ghcr.io/nightbaker/fleans-plugins` when `plugins.enabled=true` (released from the separate [fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository). The loop also checks `fleans-worker`, which the chart does not use but the Compose bundle does:
@@ -66,7 +66,7 @@ for SVC in api web worker mcp; do
   cosign verify \
     --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    ghcr.io/nightbaker/fleans-$SVC:1.0.0-beta
+    ghcr.io/nightbaker/fleans-$SVC:1.0.1-beta
 done
 ```
 
@@ -75,7 +75,7 @@ For production Kubernetes installs, the recommended enforcement is the Sigstore 
 ## 2. Quick install
 
 ```bash
-helm install fleans ./fleans-1.0.0-beta.tgz \
+helm install fleans ./fleans-1.0.1-beta.tgz \
   --namespace fleans \
   --create-namespace \
   --set auth.allowAnonymous=true
@@ -246,7 +246,7 @@ startup.
 
 ### Redis durability
 
-:::note[Next release]
+:::note[Since v1.0.1-beta]
 The chart mounts an `emptyDir` at `/data` when `redis.persistentVolume.enabled=false`. The v1.0.0-beta
 chart mounts nothing there; the Redis image's `/data` belongs to UID 999 while the pod runs as UID
 1000, so Redis may fail to create its AOF directory and restart in a loop. On v1.0.0-beta set

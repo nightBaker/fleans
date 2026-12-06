@@ -29,8 +29,8 @@ The Compose bundle runs on PostgreSQL: its `postgres` service and `Persistence__
 The chart defaults to `persistence.provider=Postgres` with a bundled PostgreSQL StatefulSet and a generated password `Secret`. Install it from the release tarball:
 
 ```bash
-gh release download v1.0.0-beta --repo nightBaker/fleans -p 'fleans-1.0.0-beta.tgz'
-helm install fleans ./fleans-1.0.0-beta.tgz --set auth.allowAnonymous=true   # or auth.authority=… (see Authentication)
+gh release download v1.0.1-beta --repo nightBaker/fleans -p 'fleans-1.0.1-beta.tgz'
+helm install fleans ./fleans-1.0.1-beta.tgz --set auth.allowAnonymous=true   # or auth.authority=… (see Authentication)
 ```
 
 `persistence.provider=Sqlite` is accepted but not supported by the chart out of the box: you would have to add a writable volume and set `FLEANS_SQLITE_CONNECTION` through `extraEnv`, single replica only.
@@ -72,7 +72,7 @@ extraEnv:
 ```bash
 kubectl create secret generic my-external-pg-secret \
   --from-literal=connection-string='Host=my-external-pg.example.com;Port=5432;Database=fleans;Username=fleans;Password=...'
-helm install fleans ./fleans-1.0.0-beta.tgz -f values-external-pg.yaml
+helm install fleans ./fleans-1.0.1-beta.tgz -f values-external-pg.yaml
 ```
 
 `extraEnv` accepts either `value: "..."` (literal — convenient for `--set` one-liners) or `valueFrom.secretKeyRef` (GitOps-friendly — recommended for production credentials). Both shapes reach the `core`, `worker`, `api`, `web` and `mcp` pods; the `plugins` worker takes `plugins.env` instead.

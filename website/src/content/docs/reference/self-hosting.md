@@ -60,8 +60,8 @@ The **[`fleans-custom-worker-example`](https://github.com/nightBaker/fleans-cust
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Fleans.ExternalTasks.Sdk" Version="1.0.0-beta" />
-    <PackageReference Include="Fleans.Plugins.RestCaller" Version="1.0.0-beta" />
+    <PackageReference Include="Fleans.ExternalTasks.Sdk" Version="1.0.1-beta" />
+    <PackageReference Include="Fleans.Plugins.RestCaller" Version="1.0.1-beta" />
   </ItemGroup>
 </Project>
 ```
