@@ -11,7 +11,7 @@ The release pipeline runs `src/Fleans/scripts/postprocess-compose-bundle.sh out/
 
 ## What the script does
 
-1. Fills `.env` with sensible defaults (version-pinned ghcr.io image refs, container ports `8080`, random base64 redis/postgres passwords, cluster id `fleans`).
+1. Fills `.env` with sensible defaults (version-pinned ghcr.io image refs, container ports `8080`, cluster id `fleans`). It does **not** fill `ORLEANS_REDIS_PASSWORD` and `POSTGRES_PASSWORD`: a secret generated at release time sits in a public asset and is the same for every download (#1184). Instead it copies `scripts/compose-bundle/init-env.sh` into the bundle, which generates both on the operator's machine, and marks the two variables required (`${VAR:?…}`) on the `orleans-redis` and `postgres` services so `docker compose up` stops with a pointer to the script while either is empty.
 2. Rewrites `ports:` to fixed host bindings (Web on `8080`, API on `8081`), bound to `${FLEANS_BIND_ADDRESS:-127.0.0.1}`, and writes `AUTH_ALLOW_ANONYMOUS=true` and `FLEANS_BIND_ADDRESS=127.0.0.1` into `.env`: the bundle starts without authentication, so it says so and stays on loopback.
 3. Injects `POSTGRES_DB: fleans` on the postgres service.
 4. Adds a `pg_isready -U postgres -d fleans` healthcheck on postgres.
@@ -31,4 +31,8 @@ The script is idempotent:
 
 ## Rule for new Aspire parameters
 
-**Any new Aspire-emitted parameter that ships empty must get a default added here**, otherwise the artifact is broken at first run.
+**Any new Aspire-emitted parameter that ships empty must get a default added here**, otherwise the artifact is broken at first run. A new **secret** never gets a default: add it to `init-env.sh` and mark it required, like the two passwords.
+
+## Checking a bundle
+
+The `compose` job of `release.yml` checks every bundle before zipping it: no password in `.env`, `docker compose config` fails as shipped and passes after `./init-env.sh`. To check by hand, run the same three commands on `out/compose`.

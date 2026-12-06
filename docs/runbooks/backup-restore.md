@@ -26,7 +26,7 @@ list, in the same PR when you:
 No `dotnet` needed, only Docker and the release bundle:
 
 1. `gh release download v<VER> --repo nightBaker/fleans --pattern 'docker-compose*'`, unzip outside
-   the repo, `docker compose up -d`.
+   the repo, `./init-env.sh`, `docker compose up -d`.
 2. Deploy and start three fixtures that wait: a user task (`tests/manual/18-user-task`), a message
    catch (`tests/manual/09-message-events/message-catch.bpmn`) and an intermediate timer
    (`tests/manual/08-timer-events/timer-intermediate-catch.bpmn` with `PT5S` raised to a few

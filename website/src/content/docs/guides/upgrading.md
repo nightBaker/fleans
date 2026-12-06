@@ -50,6 +50,7 @@ cd ..
 gh release download v1.0.0-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
 unzip docker-compose-v1.0.0-beta.zip -d fleans-1.0.0-beta
 cd fleans-1.0.0-beta
+./init-env.sh                # new passwords for the new, empty stores (bundles after v1.0.0-beta)
 docker compose up -d
 ```
 
