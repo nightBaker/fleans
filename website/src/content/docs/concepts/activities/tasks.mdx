@@ -98,8 +98,11 @@ back after completion.
   `Fleans:Variables:MaxSizeBytes`, fails.
 - Every script is compiled when the process is deployed: a script that does not compile rejects
   the deploy (`400`) and names the script task.
-- Any exception at run time (including a 10-second timeout) fails the activity with error code
-  **`500`**. A script cannot choose another error code — see
+- Scripts run in a separate expression process with a memory limit (128 MiB by default) and a
+  10-second timeout; a script that runs out of time or memory has its process stopped. See
+  [Expression isolation](/fleans/reference/configuration/#expression-isolation).
+- Any exception at run time (including the timeout or the memory limit) fails the activity with
+  error code **`500`**. A script cannot choose another error code — see
   [Error Handling](/fleans/guides/error-handling/#how-an-activity-fails).
 :::
 

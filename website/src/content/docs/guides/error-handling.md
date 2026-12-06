@@ -111,7 +111,7 @@ activity fails in one of these ways:
 
 | Source | How | Error code |
 | --- | --- | --- |
-| Script task | Any exception while the script runs (or its 10 s timeout) | always `500` |
+| Script task | Any exception while the script runs, its 10 s timeout, or its memory limit ([Expression isolation](/fleans/reference/configuration/#expression-isolation)) | always `500` |
 | Custom task on a gRPC worker | Handler throws `ExternalTaskFailedException(code, message)` | the handler's `code` |
 | Custom task on a gRPC worker | Handler throws any other exception | `500` |
 | Any waiting task completed over REST | `POST /Execution/fail-activity` with `ErrorCode` | the request's `ErrorCode` |

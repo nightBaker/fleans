@@ -93,11 +93,28 @@ The projector writes the read model in batches: each silo that runs it groups th
 | `Fleans__Worker__EvaluatorKeyCount` | `Fleans:Worker:EvaluatorKeyCount` | `Fleans.Application` | `16` |
 | `Fleans__Worker__ScriptResultTimeout` | `Fleans:Worker:ScriptResultTimeout` | `Fleans.Application` | `00:00:30` |
 
-Conditions — gateway flows, complex-gateway activation, multi-instance completion and conditional events — are evaluated inside the workflow instance, with no network hop. Script tasks run on the script executor, a stateless worker placed on `Worker` / `Combined` silos — or, when the cluster has neither, on any silo (logged as Warning, EventId 11301): the instance dispatches the script to it and the executor reports the result back.
+Conditions — gateway flows, complex-gateway activation, multi-instance completion and conditional events — are evaluated by the workflow instance's own silo, with no network hop (in an expression process of that silo; see [Expression isolation](#expression-isolation)). Script tasks run on the script executor, a stateless worker placed on `Worker` / `Combined` silos — or, when the cluster has neither, on any silo (logged as Warning, EventId 11301): the instance dispatches the script to it and the executor reports the result back.
 
 `EvaluatorKeyCount` is how many grain keys the engine spreads script dispatches (and conditional start events' evaluations) over. A `Core` silo sends each key to one worker silo and keeps that choice, so the key count caps how many worker silos one core silo can use. Keep it well above the number of worker silos; a larger value only adds idle activations. On `Worker` / `Combined` silos every key runs locally. Set the same value on every silo. Must be greater than `0`; the silo fails at startup otherwise.
 
-`ScriptResultTimeout` is how long an instance waits for a dispatched script's result before it dispatches the script again — the dispatch or its result may have been lost with a silo. After 3 dispatches without a result the script task fails with a timeout, which an error boundary event can catch. A script may therefore run more than once; only its first result is applied. Keep it above the script timeout (10 s). Must be greater than `0`.
+`ScriptResultTimeout` is how long an instance waits for a dispatched script's result before it dispatches the script again — the dispatch or its result may have been lost with a silo. After 3 dispatches without a result the script task fails with a timeout, which an error boundary event can catch. A script may therefore run more than once; only its first result is applied. Keep it above the script timeout (`Fleans:Expressions:Timeout`, 10 s). Must be greater than `0`.
+
+### Expression isolation
+
+| Env var | Config key | Read at | Default |
+| --- | --- | --- | --- |
+| `Fleans__Expressions__Isolation` | `Fleans:Expressions:Isolation` | `Fleans.Infrastructure` (Core / Worker / Combined silos) | `Process` |
+| `Fleans__Expressions__Processes` | `Fleans:Expressions:Processes` | `Fleans.Infrastructure` | `2` |
+| `Fleans__Expressions__MemoryLimitMegabytes` | `Fleans:Expressions:MemoryLimitMegabytes` | `Fleans.Infrastructure` | `128` |
+| `Fleans__Expressions__Timeout` | `Fleans:Expressions:Timeout` | `Fleans.Infrastructure` | `00:00:10` |
+
+C# script tasks, conditions and compiled `ioMapping` expressions (`=…` sources other than a plain path or an integer) do not run in the silo's own process. Each silo starts up to `Processes` expression processes (`Fleans.ExpressionHost`, shipped in the `fleans-api` and `fleans-worker` images) the first time it needs one, and sends every evaluation to an idle one; when all are busy, evaluations wait their turn. Each process runs one evaluation at a time:
+
+- **Timeout:** an evaluation still running after `Timeout` is stopped by killing its process. The script task, the gateway or the mapping fails with a `TimeoutException`, which an error boundary event can catch, and the next evaluation gets a new process.
+- **Memory:** each process has a .NET heap limit of `MemoryLimitMegabytes`. An expression that needs more fails with "ran out of memory" and its process is replaced; the silo's own memory is not touched.
+- **No secrets:** the processes start with an empty environment (only time zone, locale and the .NET root are passed on), so connection strings and tokens set as environment variables of the silo are not theirs to read.
+
+Size the container memory for `Processes` × (`MemoryLimitMegabytes` + about 30 MB) on top of the silo: 316 MB with the defaults at worst, about 60 MB when no expression is misbehaving. More processes let more slow scripts run at once; a fast expression takes well under a millisecond, so two keep up with thousands of evaluations per second. `Isolation=None` evaluates in the silo's own process, as before 1.0: a runaway expression then keeps a thread busy until it ends and can exhaust the silo's memory. Use it only where every deployer is trusted. `Processes` must be at least `1`, `MemoryLimitMegabytes` at least `32` and `Timeout` positive; the first evaluation fails otherwise.
 
 ### Signals
 
