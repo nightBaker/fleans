@@ -1,6 +1,5 @@
 using Fleans.Infrastructure.Conditions;
 using Fleans.Infrastructure.Scripts;
-using Newtonsoft.Json.Linq;
 
 namespace Fleans.Infrastructure.Expressions;
 
@@ -11,48 +10,44 @@ namespace Fleans.Infrastructure.Expressions;
 /// </summary>
 public static class ExpressionHostServer
 {
-    public static async Task RunAsync(Stream input, Stream output, int maxVariablesBytes)
+    public static void Run(Stream input, Stream output, int maxVariablesBytes)
     {
         // No timeout of its own: the silo kills this process when an evaluation runs too long.
         var scripts = new DynamicExpressoScriptExpressionExecutor(System.Threading.Timeout.InfiniteTimeSpan, maxVariablesBytes);
         var conditions = new DynamicExpressoConditionExpressionEvaluator();
         var mappings = new DynamicExpressoMappingExpressionEvaluator();
 
-        while (await ExpressionHostProtocol.ReadAsync(input) is { } request)
+        while (ExpressionHostProtocol.Read(input) is { } body)
         {
-            JObject response;
+            byte[] response;
             var recycle = false;
             try
             {
-                var kind = (string?)request["kind"];
-                var expression = (string?)request["expression"] ?? "";
-                var variables = ExpressionHostProtocol.ToVariables(request["variables"]);
-                JToken result = kind switch
+                var request = ExpressionHostProtocol.ReadRequest(body);
+                var expression = request.Expression;
+                var variables = request.Variables;
+                object? result = request.Kind switch
                 {
-                    ExpressionHostProtocol.Script => JObject.FromObject(
-                        await scripts.Execute(expression, variables, (string?)request["format"] ?? "")),
-                    ExpressionHostProtocol.Condition => new JValue(await conditions.Evaluate(expression, variables)),
-                    ExpressionHostProtocol.Mapping => ExpressionHostProtocol.FromValue(mappings.Evaluate(expression, variables)),
-                    _ => throw new NotSupportedException($"Unknown expression kind '{kind}'."),
+                    ExpressionHostProtocol.Script => scripts.ExecuteInline(expression, variables, request.Format ?? ""),
+                    ExpressionHostProtocol.Condition => conditions.Evaluate(expression, variables).GetAwaiter().GetResult(),
+                    ExpressionHostProtocol.Mapping => mappings.Evaluate(expression, variables),
+                    _ => throw new NotSupportedException($"Unknown expression kind '{request.Kind}'."),
                 };
-                response = new JObject { ["ok"] = true, ["result"] = result };
+                response = ExpressionHostProtocol.Success(result);
             }
             catch (Exception ex)
             {
                 var error = ex is AggregateException { InnerException: { } inner } ? inner : ex;
                 recycle = error is OutOfMemoryException or InsufficientExecutionStackException;
-                response = new JObject
-                {
-                    ["ok"] = false,
-                    ["type"] = error.GetType().FullName,
-                    ["message"] = error is OutOfMemoryException
+                response = ExpressionHostProtocol.Failure(
+                    error.GetType().FullName,
+                    error is OutOfMemoryException
                         ? "The expression ran out of memory (Fleans:Expressions:MemoryLimitMegabytes)."
                         : error.Message,
-                    ["recycle"] = recycle,
-                };
+                    recycle);
             }
 
-            await ExpressionHostProtocol.WriteAsync(output, response);
+            ExpressionHostProtocol.Write(output, response);
             if (recycle)
                 return;
         }

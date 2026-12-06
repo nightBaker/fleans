@@ -55,8 +55,9 @@ public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
 
         // Note: Task.Run + WaitAsync provides a timeout for the caller, but the thread pool
         // thread continues running if the script hangs (DynamicExpresso.Eval is synchronous
-        // and does not support cancellation). This is a known limitation — true isolation
-        // would require running scripts in a separate process. ExpressionSandbox bounds what a
+        // and does not support cancellation). This executor runs in-process only with
+        // Fleans:Expressions:Isolation=None; by default scripts run in Fleans.ExpressionHost
+        // processes, which are killed on timeout (#1181). ExpressionSandbox bounds what a
         // statement can reach and how far the variables can grow; _slots bounds the threads.
         // A busy silo queues scripts; it never fails one for having waited.
         await _slots.WaitAsync();
@@ -79,6 +80,21 @@ public class DynamicExpressoScriptExpressionExecutor : IScriptExpressionExecutor
 
         await task.WaitAsync(_scriptTimeout);
 
+        return variables;
+    }
+
+    /// <summary>
+    /// Runs the script on the calling thread, with no timeout or thread limit: for the
+    /// <c>Fleans.ExpressionHost</c> process, which the silo kills when a script runs too long.
+    /// </summary>
+    internal ExpandoObject ExecuteInline(string script, ExpandoObject variables, string scriptFormat)
+    {
+        EnsureSupported(scriptFormat);
+        foreach (var statement in SplitStatements(script))
+        {
+            _statementCache.GetOrAdd(statement, CompileStatement).Invoke(variables);
+            ExpressionSandbox.EnsurePlainValues(variables, _maxVariableChars);
+        }
         return variables;
     }
 

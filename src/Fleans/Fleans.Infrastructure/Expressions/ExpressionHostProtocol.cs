@@ -30,45 +30,143 @@ internal static class ExpressionHostProtocol
         Converters = { new ExpandoObjectConverter() },
     });
 
-    public static JObject Request(string kind, string expression, string? format, ExpandoObject variables) => new()
-    {
-        ["kind"] = kind,
-        ["expression"] = expression,
-        ["format"] = format,
-        ["variables"] = JObject.FromObject(variables, Serializer),
-    };
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    public static ExpandoObject ToVariables(JToken? token) =>
-        token is JObject obj ? obj.ToObject<ExpandoObject>(Serializer)! : new ExpandoObject();
+    // Messages are written and read as a stream of tokens, without a JObject in between: building one
+    // cost more than the evaluation itself (#1181 load test).
 
-    /// <summary>A JSON value as a variable value: <see cref="ExpandoObject"/>, <see cref="List{T}"/>, or a primitive.</summary>
-    public static object? ToValue(JToken? token) => token switch
+    public static byte[] Request(string kind, string expression, string? format, ExpandoObject variables) =>
+        Frame(writer =>
+        {
+            writer.WritePropertyName("kind");
+            writer.WriteValue(kind);
+            writer.WritePropertyName("expression");
+            writer.WriteValue(expression);
+            writer.WritePropertyName("format");
+            writer.WriteValue(format);
+            writer.WritePropertyName("variables");
+            Serializer.Serialize(writer, variables);
+        });
+
+    public static byte[] Success(object? result) => Frame(writer =>
     {
-        null => null,
+        writer.WritePropertyName("ok");
+        writer.WriteValue(true);
+        writer.WritePropertyName("result");
+        Serializer.Serialize(writer, result);
+    });
+
+    public static byte[] Failure(string? type, string message, bool recycle) => Frame(writer =>
+    {
+        writer.WritePropertyName("ok");
+        writer.WriteValue(false);
+        writer.WritePropertyName("type");
+        writer.WriteValue(type);
+        writer.WritePropertyName("message");
+        writer.WriteValue(message);
+        writer.WritePropertyName("recycle");
+        writer.WriteValue(recycle);
+    });
+
+    /// <summary>A request as the host reads it.</summary>
+    public sealed record HostRequest(string? Kind, string Expression, string? Format, ExpandoObject Variables);
+
+    public static HostRequest ReadRequest(byte[] body)
+    {
+        string? kind = null, expression = null, format = null;
+        ExpandoObject? variables = null;
+        using var reader = Reader(body);
+        while (reader.Read() && reader.TokenType == JsonToken.PropertyName)
+        {
+            var name = (string)reader.Value!;
+            reader.Read();
+            switch (name)
+            {
+                case "kind": kind = reader.Value as string; break;
+                case "expression": expression = reader.Value as string; break;
+                case "format": format = reader.Value as string; break;
+                case "variables": variables = Serializer.Deserialize<ExpandoObject>(reader); break;
+                default: reader.Skip(); break;
+            }
+        }
+        return new HostRequest(kind, expression ?? "", format, variables ?? new ExpandoObject());
+    }
+
+    /// <summary>A response as the silo reads it: <paramref name="readResult"/> reads <c>result</c> in place.</summary>
+    public sealed record HostResponse<T>(bool Ok, T? Result, string? Type, string? Message, bool Recycle);
+
+    public static HostResponse<T> ReadResponse<T>(byte[] body, Func<JsonReader, T> readResult)
+    {
+        bool ok = false, recycle = false;
+        T? result = default;
+        string? type = null, message = null;
+        using var reader = Reader(body);
+        while (reader.Read() && reader.TokenType == JsonToken.PropertyName)
+        {
+            var name = (string)reader.Value!;
+            reader.Read();
+            switch (name)
+            {
+                case "ok": ok = reader.Value is true; break;
+                case "result": result = readResult(reader); break;
+                case "type": type = reader.Value as string; break;
+                case "message": message = reader.Value as string; break;
+                case "recycle": recycle = reader.Value is true; break;
+                default: reader.Skip(); break;
+            }
+        }
+        return new HostResponse<T>(ok, result, type, message, recycle);
+    }
+
+    /// <summary>The current value as script variables: an object, or empty for null.</summary>
+    public static ExpandoObject ReadVariables(JsonReader reader) =>
+        Serializer.Deserialize<ExpandoObject>(reader) ?? new ExpandoObject();
+
+    /// <summary>The current value as a variable value: <see cref="ExpandoObject"/>, <see cref="List{T}"/>, or a primitive.</summary>
+    public static object? ReadValue(JsonReader reader) => ToValue(JToken.ReadFrom(reader));
+
+    private static object? ToValue(JToken token) => token switch
+    {
         JObject obj => obj.ToObject<ExpandoObject>(Serializer),
         JArray array => array.Select(ToValue).ToList(),
         JValue value => value.Value,
         _ => token.ToString(),
     };
 
-    public static JToken FromValue(object? value) =>
-        value is null ? JValue.CreateNull() : JToken.FromObject(value, Serializer);
-
-    public static async Task WriteAsync(Stream stream, JObject message, CancellationToken ct = default)
+    private static byte[] Frame(Action<JsonWriter> writeProperties)
     {
-        var body = Encoding.UTF8.GetBytes(message.ToString(Formatting.None));
-        var header = new byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
-        await stream.WriteAsync(header, ct).ConfigureAwait(false);
-        await stream.WriteAsync(body, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        buffer.Write(stackalloc byte[4]);
+        using (var text = new StreamWriter(buffer, Utf8, bufferSize: 4096, leaveOpen: true))
+        using (var writer = new JsonTextWriter(text) { Formatting = Formatting.None })
+        {
+            writer.WriteStartObject();
+            writeProperties(writer);
+            writer.WriteEndObject();
+        }
+        var frame = buffer.ToArray();
+        BinaryPrimitives.WriteInt32LittleEndian(frame, frame.Length - 4);
+        return frame;
     }
 
-    /// <summary>The next message, or <c>null</c> when the stream ended before one began.</summary>
-    public static async Task<JObject?> ReadAsync(Stream stream, CancellationToken ct = default)
+    private static JsonTextReader Reader(byte[] body)
+    {
+        var reader = new JsonTextReader(new StreamReader(new MemoryStream(body), Utf8));
+        reader.Read(); // StartObject
+        return reader;
+    }
+
+    public static void Write(Stream stream, byte[] frame)
+    {
+        stream.Write(frame);
+        stream.Flush();
+    }
+
+    /// <summary>The body of the next message, or <c>null</c> when the stream ended before one began.</summary>
+    public static byte[]? Read(Stream stream)
     {
         var header = new byte[4];
-        if (!await ReadExactlyOrEndAsync(stream, header, ct).ConfigureAwait(false))
+        if (!ReadExactlyOrEnd(stream, header))
             return null;
 
         var length = BinaryPrimitives.ReadInt32LittleEndian(header);
@@ -76,19 +174,17 @@ internal static class ExpressionHostProtocol
             throw new InvalidDataException($"Expression host frame of {length} bytes is outside 0..{MaxFrameBytes}.");
 
         var body = new byte[length];
-        if (!await ReadExactlyOrEndAsync(stream, body, ct).ConfigureAwait(false))
+        if (!ReadExactlyOrEnd(stream, body))
             throw new EndOfStreamException("The expression host stream ended inside a message.");
-
-        using var reader = new JsonTextReader(new StreamReader(new MemoryStream(body), Encoding.UTF8));
-        return JObject.Load(reader);
+        return body;
     }
 
-    private static async Task<bool> ReadExactlyOrEndAsync(Stream stream, byte[] buffer, CancellationToken ct)
+    private static bool ReadExactlyOrEnd(Stream stream, byte[] buffer)
     {
         var read = 0;
         while (read < buffer.Length)
         {
-            var n = await stream.ReadAsync(buffer.AsMemory(read), ct).ConfigureAwait(false);
+            var n = stream.Read(buffer, read, buffer.Length - read);
             if (n == 0)
                 return read == 0 ? false : throw new EndOfStreamException("The expression host stream ended inside a message.");
             read += n;

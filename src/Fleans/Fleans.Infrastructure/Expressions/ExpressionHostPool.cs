@@ -3,12 +3,12 @@ using System.Diagnostics;
 using System.Dynamic;
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Threading.Channels;
+using System.Collections.Concurrent;
 using Fleans.Application;
 using Microsoft.CSharp.RuntimeBinder;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Newtonsoft.Json.Linq;
+using Newtonsoft.Json;
 
 namespace Fleans.Infrastructure.Expressions;
 
@@ -25,8 +25,11 @@ public sealed partial class ExpressionHostPool : IDisposable
     private readonly int _maxVariablesBytes;
     private readonly ILogger<ExpressionHostPool> _logger;
 
-    // Idle slots: null until a slot's process is first needed, and after it was killed.
-    private readonly Channel<HostProcess?> _idle;
+    // One dedicated thread per process takes evaluations from this queue and talks to its process with
+    // blocking pipe I/O. A process is free again the moment its answer is read, however busy the silo's
+    // thread pool is: an async round trip waited for the pool twice per evaluation, which capped a
+    // loaded silo far below what the processes can do (#1181 load test).
+    private readonly BlockingCollection<Work> _queue = new();
     private readonly List<HostProcess> _all = [];
     private bool _disposed;
 
@@ -45,69 +48,152 @@ public sealed partial class ExpressionHostPool : IDisposable
 
         _maxVariablesBytes = variables.Value.MaxSizeBytes;
         _logger = logger;
-        _idle = Channel.CreateBounded<HostProcess?>(_options.Processes);
         for (var i = 0; i < _options.Processes; i++)
-            _idle.Writer.TryWrite(null);
+            new Thread(Serve) { IsBackground = true, Name = $"Fleans expression host {i}" }.Start();
     }
 
-    public async Task<JToken?> Evaluate(string kind, string expression, string? format, ExpandoObject variables)
+    /// <summary>
+    /// Evaluates in a host process; <paramref name="readResult"/> reads the result from the response.
+    /// The task completes on a pool thread, never on the caller's scheduler, so waiting on it
+    /// synchronously cannot deadlock.
+    /// </summary>
+    public Task<T?> Evaluate<T>(string kind, string expression, string? format, ExpandoObject variables,
+        Func<JsonReader, T> readResult)
     {
-        var request = ExpressionHostProtocol.Request(kind, expression, format, variables);
-
-        // A busy silo queues evaluations; the timeout counts from when a process takes one.
-        var host = await _idle.Reader.ReadAsync().ConfigureAwait(false);
-        var keep = false;
+        var work = new Work<T>(kind, ExpressionHostProtocol.Request(kind, expression, format, variables), readResult);
         try
         {
-            if (host is null || host.HasExited)
-            {
-                host?.Dispose();
-                host = Start();
-            }
-
-            JObject response;
-            try
-            {
-                response = await host.Call(request).WaitAsync(_options.Timeout).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                LogKilledAfterTimeout(kind, _options.Timeout);
-                throw new TimeoutException(
-                    $"The {kind} did not finish within {_options.Timeout.TotalSeconds:0.###} s ({ExpressionIsolationOptions.SectionName}:Timeout); it was stopped.");
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException)
-            {
-                var exit = host.ExitCode;
-                LogHostEnded(ex, kind, exit);
-                throw new ExpressionEvaluationException(
-                    $"The {kind} stopped its evaluation process (exit code {exit?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}): it ran out of memory or stack.");
-            }
-
-            if (response.Value<bool>("ok"))
-            {
-                keep = true;
-                return response["result"];
-            }
-
-            keep = !response.Value<bool>("recycle");
-            if (!keep)
-                LogRecycled(kind);
-            throw Rebuild(response.Value<string>("type"), response.Value<string>("message") ?? "The expression failed.");
+            // A busy silo queues evaluations; the timeout counts from when a process takes one.
+            _queue.Add(work);
         }
-        finally
+        catch (InvalidOperationException)
         {
-            if (!keep && host is not null)
+            throw new ObjectDisposedException(nameof(ExpressionHostPool));
+        }
+        return work.Task;
+    }
+
+    private void Serve()
+    {
+        HostProcess? host = null;
+        try
+        {
+            foreach (var work in _queue.GetConsumingEnumerable())
             {
-                Kill(host);
-                host = null;
+                if (host is null || host.HasExited)
+                {
+                    if (host is not null)
+                        Forget(host);
+                    try
+                    {
+                        host = Start();
+                    }
+                    catch (Exception ex)
+                    {
+                        host = null;
+                        work.Fail(ex);
+                        continue;
+                    }
+                }
+
+                if (!Run(host, work))
+                {
+                    Kill(host);
+                    host = null;
+                }
             }
-            _idle.Writer.TryWrite(host);
+        }
+        catch (ObjectDisposedException)
+        {
+            // the pool was disposed
         }
     }
 
-    // The silo reports the failure with the exception the expression threw in-process, where the
-    // type says something to a caller (BPMN error handling only reads the message).
+    /// <summary>One evaluation on <paramref name="host"/>; false when the process must be replaced.</summary>
+    private bool Run(HostProcess host, Work work)
+    {
+        var timedOut = 0;
+        byte[] body;
+        using (new Timer(_ =>
+               {
+                   if (Interlocked.Exchange(ref timedOut, 1) == 0)
+                       host.Terminate();
+               }, null, _options.Timeout, System.Threading.Timeout.InfiniteTimeSpan))
+        {
+            try
+            {
+                body = host.Call(work.Request);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or ObjectDisposedException
+                                           or InvalidOperationException)
+            {
+                if (Interlocked.Exchange(ref timedOut, 1) == 1)
+                {
+                    LogKilledAfterTimeout(work.Kind, _options.Timeout);
+                    work.Fail(new TimeoutException(
+                        $"The {work.Kind} did not finish within {_options.Timeout.TotalSeconds:0.###} s ({ExpressionIsolationOptions.SectionName}:Timeout); it was stopped."));
+                    return false;
+                }
+
+                var exit = host.ExitCode;
+                LogHostEnded(ex, work.Kind, exit);
+                work.Fail(new ExpressionEvaluationException(
+                    $"The {work.Kind} stopped its evaluation process (exit code {exit?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}): it ran out of memory or stack."));
+                return false;
+            }
+        }
+
+        // Claim the timer's flag: if it fired just as the answer arrived, the process is gone.
+        var alive = Interlocked.Exchange(ref timedOut, 1) == 0;
+        var keep = work.Complete(body);
+        if (!keep)
+            LogRecycled(work.Kind);
+        return keep && alive;
+    }
+
+    private abstract class Work(string kind, byte[] request)
+    {
+        public string Kind { get; } = kind;
+        public byte[] Request { get; } = request;
+
+        /// <summary>Completes the caller's task from the response; false when the process must be replaced.</summary>
+        public abstract bool Complete(byte[] body);
+
+        public abstract void Fail(Exception ex);
+    }
+
+    private sealed class Work<T>(string kind, byte[] request, Func<JsonReader, T> readResult) : Work(kind, request)
+    {
+        private readonly TaskCompletionSource<T?> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<T?> Task => _completion.Task;
+
+        public override bool Complete(byte[] body)
+        {
+            ExpressionHostProtocol.HostResponse<T> response;
+            try
+            {
+                response = ExpressionHostProtocol.ReadResponse(body, readResult);
+            }
+            catch (Exception ex)
+            {
+                _completion.SetException(ex); // the answer was not the expected kind of value
+                return true;
+            }
+
+            if (response.Ok)
+            {
+                _completion.SetResult(response.Result);
+                return true;
+            }
+
+            _completion.SetException(Rebuild(response.Type, response.Message ?? "The expression failed."));
+            return !response.Recycle;
+        }
+
+        public override void Fail(Exception ex) => _completion.TrySetException(ex);
+    }
+
     private static Exception Rebuild(string? type, string message) => type switch
     {
         "System.DivideByZeroException" => new DivideByZeroException(message),
@@ -213,20 +299,32 @@ public sealed partial class ExpressionHostPool : IDisposable
 
     private void Kill(HostProcess host)
     {
+        Forget(host);
+        host.Kill();
+    }
+
+    private void Forget(HostProcess host)
+    {
         lock (_all)
             _all.Remove(host);
-        host.Kill();
+        host.Dispose();
     }
 
     public void Dispose()
     {
         lock (_all)
         {
+            if (_disposed)
+                return;
             _disposed = true;
+            _queue.CompleteAdding();
             foreach (var host in _all)
                 host.Kill();
             _all.Clear();
         }
+        // Evaluations nobody took yet fail rather than hang.
+        while (_queue.TryTake(out var work))
+            work.Fail(new ObjectDisposedException(nameof(ExpressionHostPool)));
     }
 
     [LoggerMessage(EventId = 14900, Level = LogLevel.Debug, Message = "Expression host process {ProcessId} started")]
@@ -268,18 +366,24 @@ public sealed partial class ExpressionHostPool : IDisposable
             }
         }
 
-        public async Task<JObject> Call(JObject request)
+        public byte[] Call(byte[] request)
         {
-            await ExpressionHostProtocol.WriteAsync(process.StandardInput.BaseStream, request).ConfigureAwait(false);
-            return await ExpressionHostProtocol.ReadAsync(process.StandardOutput.BaseStream).ConfigureAwait(false)
+            ExpressionHostProtocol.Write(process.StandardInput.BaseStream, request);
+            return ExpressionHostProtocol.Read(process.StandardOutput.BaseStream)
                 ?? throw new EndOfStreamException("The expression host process closed its output.");
         }
 
         public void Kill()
         {
+            Terminate();
+            Dispose();
+        }
+
+        /// <summary>Ends the process; a blocked read of its output then ends too.</summary>
+        public void Terminate()
+        {
             try { process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) { } // already exited
-            Dispose();
         }
 
         public void Dispose() => process.Dispose();

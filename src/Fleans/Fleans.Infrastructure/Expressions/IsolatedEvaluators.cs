@@ -21,8 +21,8 @@ public sealed class IsolatedScriptExpressionExecutor(
             return variables;
         }
 
-        var result = await pool.Evaluate(ExpressionHostProtocol.Script, script, scriptFormat, variables).ConfigureAwait(false);
-        return ExpressionHostProtocol.ToVariables(result);
+        return await pool.Evaluate(ExpressionHostProtocol.Script, script, scriptFormat, variables,
+            ExpressionHostProtocol.ReadVariables).ConfigureAwait(false) ?? new ExpandoObject();
     }
 
     public void Compile(string script, string scriptFormat) => compiler.Compile(script, scriptFormat);
@@ -33,10 +33,10 @@ public sealed class IsolatedConditionExpressionEvaluator(
 {
     public async Task<bool> Evaluate(string expression, ExpandoObject variables)
     {
-        var result = await pool.Evaluate(ExpressionHostProtocol.Condition, expression, null, variables).ConfigureAwait(false);
-        return result?.Type == Newtonsoft.Json.Linq.JTokenType.Boolean
-            ? (bool)result
-            : throw new InvalidCastException($"The condition '{expression}' did not yield a boolean.");
+        return await pool.Evaluate(ExpressionHostProtocol.Condition, expression, null, variables,
+            reader => reader.Value is bool value
+                ? value
+                : throw new InvalidCastException($"The condition '{expression}' did not yield a boolean.")).ConfigureAwait(false);
     }
 
     public void Compile(string expression) => compiler.Compile(expression);
@@ -46,7 +46,7 @@ public sealed class IsolatedConditionExpressionEvaluator(
 /// A literal, an integer or a plain path is answered in-process: it runs no code. A compiled
 /// expression goes to the pool. <see cref="IMappingExpressionEvaluator"/> is synchronous (the
 /// domain applies mappings inside a transition), so this blocks for the evaluation, at most for
-/// <see cref="ExpressionIsolationOptions.Timeout"/>; it waits off the caller's task scheduler.
+/// <see cref="ExpressionIsolationOptions.Timeout"/> once a process takes it; the pool completes it on its own thread.
 /// </summary>
 public sealed class IsolatedMappingExpressionEvaluator(ExpressionHostPool pool) : IMappingExpressionEvaluator
 {
@@ -55,8 +55,7 @@ public sealed class IsolatedMappingExpressionEvaluator(ExpressionHostPool pool) 
         if (DynamicExpressoMappingExpressionEvaluator.TryEvaluateWithoutCompiling(source, variables, out var value))
             return value;
 
-        var result = Task.Run(() => pool.Evaluate(ExpressionHostProtocol.Mapping, source, null, variables))
+        return pool.Evaluate(ExpressionHostProtocol.Mapping, source, null, variables, ExpressionHostProtocol.ReadValue)
             .GetAwaiter().GetResult();
-        return ExpressionHostProtocol.ToValue(result);
     }
 }
