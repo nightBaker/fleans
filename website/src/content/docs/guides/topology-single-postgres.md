@@ -77,7 +77,7 @@ services:
       retries: 20
 
   fleans:
-    image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:1.0.0-beta}
+    image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:1.0.1-beta}
     environment:
       <<: *fleans-env
       Fleans__Role: Combined
@@ -90,7 +90,7 @@ services:
     restart: unless-stopped
 
   fleans-web:
-    image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.0-beta}
+    image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.1-beta}
     environment: *fleans-env
     ports: ["8080:8080"]
     depends_on:
@@ -98,7 +98,7 @@ services:
     restart: unless-stopped
 
   fleans-plugins:
-    image: ${FLEANS_PLUGINS_IMAGE:-ghcr.io/nightbaker/fleans-plugins:1.0.0-beta}
+    image: ${FLEANS_PLUGINS_IMAGE:-ghcr.io/nightbaker/fleans-plugins:1.0.1-beta}
     environment:
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans:8080"
       # The Camunda external-task plugin's table, in its own database on the same server.
@@ -154,8 +154,8 @@ plugins:
 ```
 
 ```bash
-gh release download v1.0.0-beta --repo nightBaker/fleans -p 'fleans-1.0.0-beta.tgz'
-helm install fleans ./fleans-1.0.0-beta.tgz -f values-single-postgres.yaml
+gh release download v1.0.1-beta --repo nightBaker/fleans -p 'fleans-1.0.1-beta.tgz'
+helm install fleans ./fleans-1.0.1-beta.tgz -f values-single-postgres.yaml
 ```
 
 The chart's engine silo runs in the `Core` role; with no `Worker` silos it runs scripts and the
