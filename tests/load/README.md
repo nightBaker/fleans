@@ -405,7 +405,21 @@ Laptop run, 2026-11-06 (10-CPU / 12 GB Docker VM, default stack, nothing else ru
 
 Every branch waited for its message and every instance completed in both runs, with zero HTTP errors. At 3 000 branches the average elapsed delivery time per message fell from 63.6 ms to 5.3 ms. A separate in-process probe with 3 000 active sub-process scopes and one waiting activity per scope measured one `CompleteFinishedSubProcessScopes` pass at 19.5 ms before and 1.3 ms after (median of 15 calls after warm-up). The index is built lazily from the entries, updated on insertion and rebuilt on demand after history pruning. It requires no schema change.
 
-These are single runs with one instance per size. Start time and the two smallest cases varied between runs. The measurements characterize delivery on this single-Postgres setup and do not establish a maximum supported branch count.
+These are single runs with one instance per size. The slower starts and the slower delivery at 100 and 500 branches could reflect run-to-run noise. One run per variant cannot establish a regression at those sizes or a maximum supported branch count.
+
+#### Active children lookup (#1163)
+
+Baseline `296a069f` versus the same commit with `HasActiveChildrenInScope` using the scope index. Each variant ran three times, alternating variants on arm64 Docker Desktop (14 vCPUs, 23.4 GiB). Each run used a fresh PostgreSQL volume and the same topology (one API, one Core, one Worker, one PostgreSQL server, Kafka, and Nginx). The table shows medians.
+
+| Branches | Start before | Start after | Delivery before | Delivery after |
+|---:|---:|---:|---:|---:|
+| 100 | 1.03 s | 0.57 s | 0.20 s | 0.20 s |
+| 500 | 1.34 s | 1.33 s | 1.30 s | 1.50 s |
+| 1000 | 1.86 s | 2.42 s | 2.00 s | 1.60 s |
+| 2000 | 2.90 s | 3.16 s | 4.90 s | 5.00 s |
+| 3000 | 4.17 s | 4.05 s | 10.40 s | 10.40 s |
+
+All instances completed and all k6 checks passed without HTTP errors. At 3,000 branches the delivery ranges overlapped (10.1–10.7 s before, 10.0–10.5 s after). This scenario did not show a reproducible end-to-end speedup. An isolated worst-case lookup sweep over 3,000 scopes containing only finished children, alongside 3,000 active entries outside those scopes, took a median of 54.2 ms before and 0.094 ms with the index (21 timed sweeps after warm-up). The first lookup builds the scope index from all entries. Subsequent lookups scan the requested scope until the first active child, without copying entries. A scope with many finished children before its first active child can still require a long scan.
 
 ### 8. `long-lived`: many waiting instances, then linear-10
 

@@ -8,27 +8,84 @@ namespace Fleans.Domain.Tests
     public class WorkflowInstanceStateTests
     {
         [TestMethod]
-        public void GetEntriesInScope_PreservesOrderAndReflectsAdditionsAndPruning()
+        public void GetEntriesInScope_WhenScopeIndexIsWarm_PreservesInsertionOrder()
         {
+            // Arrange
             var state = new WorkflowInstanceState();
             var scopeId = Guid.NewGuid();
             var first = new ActivityInstanceEntry(Guid.NewGuid(), "first", Guid.Empty, scopeId);
             var second = new ActivityInstanceEntry(Guid.NewGuid(), "second", Guid.Empty, scopeId);
-            var otherScope = new ActivityInstanceEntry(Guid.NewGuid(), "other", Guid.Empty, Guid.NewGuid());
-            state.AddEntries([first, otherScope]);
-
+            state.AddEntries([first]);
             var initial = state.GetEntriesInScope(scopeId);
+
+            // Act
             state.AddEntries([second]);
+
+            // Assert
             CollectionAssert.AreEqual(new[] { first }, initial);
             CollectionAssert.AreEqual(new[] { first, second }, state.GetEntriesInScope(scopeId));
+        }
 
-            first.Execute();
-            state.CompleteEntry(first.ActivityInstanceId, DateTimeOffset.UtcNow);
+        [TestMethod]
+        public void GetEntriesInScope_WhenOnlyIdIndexIsWarm_IncludesNewEntries()
+        {
+            // Arrange
+            var state = new WorkflowInstanceState();
+            var scopeId = Guid.NewGuid();
+            var first = new ActivityInstanceEntry(Guid.NewGuid(), "first", Guid.Empty, scopeId);
+            var second = new ActivityInstanceEntry(Guid.NewGuid(), "second", Guid.Empty, scopeId);
+            state.AddEntries([first]);
+            Assert.AreSame(first, state.FindEntry(first.ActivityInstanceId));
+
+            // Act
+            state.AddEntries([second]);
+
+            // Assert
+            Assert.AreSame(second, state.FindEntry(second.ActivityInstanceId));
             CollectionAssert.AreEqual(new[] { first, second }, state.GetEntriesInScope(scopeId));
+        }
 
+        [TestMethod]
+        public void HasActiveChildrenInScope_WhenOtherScopeIsActive_IgnoresCompletedChildren()
+        {
+            // Arrange
+            var state = new WorkflowInstanceState();
+            var scopeId = Guid.NewGuid();
+            var otherScopeId = Guid.NewGuid();
+            var child = new ActivityInstanceEntry(Guid.NewGuid(), "child", Guid.Empty, scopeId);
+            var otherChild = new ActivityInstanceEntry(Guid.NewGuid(), "other", Guid.Empty, otherScopeId);
+            state.AddEntries([child, otherChild]);
+            Assert.IsTrue(state.HasActiveChildrenInScope(scopeId));
+
+            // Act
+            child.Execute();
+            state.CompleteEntry(child.ActivityInstanceId, DateTimeOffset.UtcNow);
+
+            // Assert
+            Assert.IsFalse(state.HasActiveChildrenInScope(scopeId));
+            Assert.IsTrue(state.HasActiveChildrenInScope(otherScopeId));
+            CollectionAssert.AreEqual(new[] { child }, state.GetEntriesInScope(scopeId));
+        }
+
+        [TestMethod]
+        public void GetEntriesInScope_AfterPruning_KeepsOnlyTheActiveChild()
+        {
+            // Arrange
+            var state = new WorkflowInstanceState();
+            var scopeId = Guid.NewGuid();
+            var child = new ActivityInstanceEntry(Guid.NewGuid(), "child", Guid.Empty, scopeId);
+            var active = new ActivityInstanceEntry(Guid.NewGuid(), "active", Guid.Empty, scopeId);
+            state.AddEntries([child, active]);
+            child.Execute();
+            state.CompleteEntry(child.ActivityInstanceId, DateTimeOffset.UtcNow);
+            Assert.HasCount(2, state.GetEntriesInScope(scopeId));
+
+            // Act
             state.RemoveFinishedHistory(_ => false);
-            CollectionAssert.AreEqual(new[] { second }, state.GetEntriesInScope(scopeId));
-            Assert.IsEmpty(state.GetEntriesInScope(Guid.NewGuid()));
+
+            // Assert
+            CollectionAssert.AreEqual(new[] { active }, state.GetEntriesInScope(scopeId));
+            Assert.IsTrue(state.HasActiveChildrenInScope(scopeId));
         }
 
         [TestMethod]
