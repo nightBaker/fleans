@@ -202,6 +202,25 @@ treat these as starting points and measure your own processes:
   [recommended layout](/fleans/guides/topology-scalable/)) is enough; give it the same availability
   as the journal, since no silo can join while it is down.
 
+**Server settings.** Fleans needs no special PostgreSQL configuration, but these are the settings
+that matter at load. Treat them as a checklist for your own tuning, not as measured values:
+
+- **`synchronous_commit`: keep `on`** (the default) on the journal database, and on synchronous
+  standbys if you use them. **Never `off`**: a crash then loses commits the engine has already
+  acted on, and an instance's journal falls behind what it told clients and other grains.
+- **WAL and checkpoints.** Every workflow step is a small commit. Raise `max_wal_size` (for example
+  to 4–16 GB) so checkpoints are driven by `checkpoint_timeout` (5–15 min) rather than by WAL
+  volume, and keep `checkpoint_completion_target` at `0.9`. Put WAL on low-latency storage.
+- **Memory.** `shared_buffers` about 25 % of the server's RAM, `effective_cache_size` about 50–75 %.
+- **Autovacuum.** On PostgreSQL the read model's details (activity entries, variable scopes,
+  condition results) are partitioned by month, and the instance rows and the current partitions
+  take every write. Let autovacuum keep up with them: lower `autovacuum_vacuum_scale_factor` (for
+  example `0.02`) on busy servers, or raise `autovacuum_max_workers`, and alert on dead tuples of
+  the instance table and the current partitions. Purged months are dropped as whole partitions
+  ([Retention](#retention-purging-finished-instances)), which needs no vacuum.
+
+
+
 ## Separate journal database
 
 Every workflow instance is event-sourced: its **journal** (the `WorkflowEventBatches` table) is the source of truth, and its **snapshots** (`WorkflowSnapshots`) are a cache over it. Under load the journal takes most of the writes. It can run on a database of its own — for example a sharded one — while the read model, the admin UI's queries and the other grain state stay on `fleans`.

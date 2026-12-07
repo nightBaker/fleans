@@ -142,7 +142,14 @@ again afterwards.
 reach the server, with a `pg_dump` at least as new as the server. Dump every Fleans database: the
 main one, plus `fleans-journal` and `fleans-reminders` when they are set. Or take a provider
 snapshot or point-in-time restore of all of them at the same moment. On a **Citus** journal, back
-up the whole Citus cluster with your provider's tooling.
+up the whole Citus cluster: with a managed Citus, use the provider's backup; self-hosted, run
+continuous archiving (PITR) on the coordinator and every worker node, and create a cluster-wide
+restore point with `SELECT citus_create_restore_point('fleans-<timestamp>');` on the coordinator.
+Restore every node to that same named point (`recovery_target_name`) — see the
+[Citus backup documentation](https://docs.citusdata.com/en/stable/admin_guide/cluster_management.html).
+Take the restore point at the same moment as the backups of the main and the
+membership-and-reminders databases, as described below.
+
 
 **The scalable layout** ([recommended for scale](/fleans/guides/topology-scalable/)) keeps state in
 up to three places: the main database (read model, definitions, user tasks), the journal (its own
