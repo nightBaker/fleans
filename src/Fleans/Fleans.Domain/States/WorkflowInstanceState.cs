@@ -277,7 +277,7 @@ public class WorkflowInstanceState
         => ActiveEntryIds.Contains(activityInstanceId);
 
     public bool HasActiveChildrenInScope(Guid scopeId)
-        => ActiveEntryIds.Any(id => EntriesById[id].ScopeId == scopeId);
+        => FindEntriesInScope(scopeId)?.Exists(static entry => !entry.IsCompleted) == true;
 
     public ActivityInstanceEntry GetActiveEntry(Guid activityInstanceId)
         => ActiveEntryIds.Contains(activityInstanceId)
@@ -293,6 +293,9 @@ public class WorkflowInstanceState
         => EntriesById.GetValueOrDefault(activityInstanceId);
 
     public List<ActivityInstanceEntry> GetEntriesInScope(Guid scopeId)
+        => FindEntriesInScope(scopeId)?.ToList() ?? [];
+
+    private List<ActivityInstanceEntry>? FindEntriesInScope(Guid scopeId)
     {
         if (_entriesByScope is null)
         {
@@ -301,7 +304,7 @@ public class WorkflowInstanceState
                 IndexScopeEntry(_entriesByScope, entry);
         }
 
-        return _entriesByScope.TryGetValue(scopeId, out var entries) ? entries.ToList() : [];
+        return _entriesByScope.GetValueOrDefault(scopeId);
     }
 
     private static void IndexScopeEntry(
