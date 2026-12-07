@@ -92,6 +92,7 @@ public partial class Editor
     {
         mode = EditorMode.Simulation;
         simulation = null;
+        ShowInspector();
         // The run's bar takes a row above the canvas: let bpmn-js re-measure after the render.
         pendingCanvasRefresh = true;
         try
@@ -142,6 +143,7 @@ public partial class Editor
     private async Task EnterHistoryAsync()
     {
         mode = EditorMode.History;
+        ShowInspector();
         pendingCanvasRefresh = true;
         comparison = null;
         historyError = null;

@@ -1492,7 +1492,9 @@ body[data-theme$="dark"] {
         display: none;
     }
 
-    .editor-left {
+    .editor-left,
+    .editor-content > .instance-rail,
+    .editor-inspector__bar {
         display: none;
     }
 
@@ -2322,6 +2324,32 @@ body[data-theme$="dark"] {
     font: inherit;
     font-size: 12px;
     cursor: pointer;
+}
+
+/* The editor's side panels hide the same way; a hidden panel stays in the DOM (the inspector
+   resizer is bound once) and the rail stands in for it. The left rail sits on the canvas's left.
+   Desktop only: the ≤768px layout hides the rails and hide buttons and keeps its stacked inspector. */
+@media (min-width: 769px) {
+    .editor-left--collapsed,
+    .editor-inspector--collapsed {
+        display: none;
+    }
+}
+
+.editor-rail--left {
+    border-left: none;
+    border-right: 1px solid var(--o-line);
+}
+
+/* The head's label is the first section's label: keep the section's own 10px label gap. */
+.editor-left > .instance-panel__head {
+    margin-bottom: -10px;
+}
+
+.editor-inspector__bar {
+    display: flex;
+    justify-content: flex-end;
+    padding: 8px 8px 0;
 }
 
 .instance-rail span {

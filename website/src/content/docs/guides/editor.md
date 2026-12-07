@@ -29,6 +29,11 @@ restricted on smaller windows to leave room for the diagram. You can also focus 
 **Left/Right** arrow keys to adjust it, **Home** for the minimum or **End** for the maximum. Resizing does
 not change the BPMN model. The divider is hidden in the mobile, stacked layout.
 
+To give the diagram more room, hide either side panel with the arrow button at its top; a narrow rail stays
+at the edge of the window, and clicking it brings the panel back. Panels stay hidden when you switch diagram
+tabs. The **Inspector** comes back on its own when it is needed: in **Simulation** and **History**, when you
+open the AI assistant, and on **Open properties** (`Ctrl I`). Reloading the page shows both panels again.
+
 An empty diagram shows an *Empty process* card with **Add start event** and **Import .bpmn**. If the
 connection to the server drops, a *No connection to the server* dialog shows the retry countdown; your
 open tabs are kept in the browser. On screens narrower than 768px the editor is view-only (browse,

@@ -187,12 +187,29 @@
         }
     </div>
 
+    @* Both side panels can be hidden, as on the process-instance page: a hidden panel leaves a rail
+       that brings it back. The panels stay in the DOM (hidden by CSS) because fleansEditorInspector
+       binds the inspector and its resizer once, at first render. *@
     <div class="editor-content">
-        <aside class="editor-left" aria-label="Elements and structure">
+        @if (leftCollapsed)
+        {
+            <button type="button" class="instance-rail editor-rail--left" @onclick="() => TogglePanel(ref leftCollapsed)"
+                    aria-label="Show the elements panel" title="Show the elements panel" data-testid="editor-left-expand">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                <span>@(ReadOnlyMode ? "Structure" : "Elements")</span>
+            </button>
+        }
+        <aside class="editor-left @(leftCollapsed ? "editor-left--collapsed" : "")" aria-label="Elements and structure" data-testid="editor-left">
+            <div class="instance-panel__head">
+                <span class="orbit-label">@(ReadOnlyMode ? "Structure" : "Elements")</span>
+                <button type="button" class="orbit-tool instance-panel__collapse" @onclick="() => TogglePanel(ref leftCollapsed)"
+                        aria-label="Hide the elements panel" title="Hide the elements panel" data-testid="editor-left-collapse">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                </button>
+            </div>
             @if (!ReadOnlyMode)
             {
                 <section class="editor-section" aria-label="Elements">
-                    <span class="orbit-label">Elements</span>
                     <div class="orbit-palette">
                         @foreach (var tile in PaletteTiles)
                         {
@@ -207,7 +224,10 @@
             }
 
             <section class="editor-section" aria-label="Structure">
-                <span class="orbit-label">Structure</span>
+                @if (!ReadOnlyMode)
+                {
+                    <span class="orbit-label">Structure</span>
+                }
                 <div class="orbit-outline" data-testid="editor-outline">
                     @if (summary.Outline.Count == 0)
                     {
@@ -448,11 +468,25 @@
             </div>
         </div>
 
-        <aside id="editor-inspector" class="editor-inspector @(selectedElement == null && !ReadOnlyMode && !AssistantVisible ? "editor-inspector--empty" : "")" aria-label="@(ReadOnlyMode ? mode.ToString() : "Properties")">
+        @if (inspectorCollapsed)
+        {
+            <button type="button" class="instance-rail" @onclick="() => TogglePanel(ref inspectorCollapsed)"
+                    aria-label="Show the inspector" title="Show the inspector" data-testid="editor-inspector-expand">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+                <span>Inspector</span>
+            </button>
+        }
+        <aside id="editor-inspector" class="editor-inspector @(selectedElement == null && !ReadOnlyMode && !AssistantVisible ? "editor-inspector--empty" : "") @(inspectorCollapsed ? "editor-inspector--collapsed" : "")" aria-label="@(ReadOnlyMode ? mode.ToString() : "Properties")">
             <div class="editor-inspector-resizer" role="separator" tabindex="0"
                  aria-label="Resize properties panel" aria-orientation="vertical" aria-controls="editor-inspector"
                  title="Drag to resize; use Left/Right arrow keys to adjust width"
                  data-testid="editor-inspector-resizer"></div>
+            <div class="editor-inspector__bar">
+                <button type="button" class="orbit-tool instance-panel__collapse" @onclick="() => TogglePanel(ref inspectorCollapsed)"
+                        aria-label="Hide the inspector" title="Hide the inspector" data-testid="editor-inspector-collapse">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+                </button>
+            </div>
             @if (mode == EditorMode.Simulation)
             {
                 <div class="orbit-empty orbit-run" data-testid="editor-sim-panel">
@@ -796,6 +830,27 @@
     private string? pendingFocusId;
 
     private bool showProblems;
+    private bool leftCollapsed;
+    private bool inspectorCollapsed;
+
+    /// <summary>Hides or shows a side panel; the canvas is resized once the new layout renders.</summary>
+    private void TogglePanel(ref bool collapsed)
+    {
+        collapsed = !collapsed;
+        pendingCanvasRefresh = true;
+    }
+
+    /// <summary>
+    /// Shows a hidden inspector. Called by everything whose UI lives there: Simulation, History, the
+    /// assistant toggle, and — from JS — "Open properties" / Ctrl+I (bpmnEditor._focusProperties).
+    /// </summary>
+    [JSInvokable]
+    public void ShowInspector()
+    {
+        if (!inspectorCollapsed) return;
+        TogglePanel(ref inspectorCollapsed);
+        StateHasChanged();
+    }
     private DiagramSummary summary = new();
 
     private TabSession? ActiveTab =>

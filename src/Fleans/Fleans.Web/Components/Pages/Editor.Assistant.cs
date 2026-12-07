@@ -33,7 +33,11 @@ public partial class Editor
 
     private bool AssistantVisible => assistantOpen && AssistantConfig.Value.IsEnabled;
 
-    private void ToggleAssistant() => assistantOpen = !assistantOpen;
+    private void ToggleAssistant()
+    {
+        assistantOpen = !assistantOpen;
+        if (assistantOpen) ShowInspector();
+    }
 
     private async Task<string?> GetXmlForAssistantAsync()
     {
