@@ -19,3 +19,10 @@ switch between the light and dark variants of either theme.
 The choice is saved in your browser's local storage, so it survives reloads but not a different browser
 or a private window. If browser storage is unavailable, Settings shows an error and the theme lasts
 only until the page is reloaded.
+
+## Compact side navigation
+
+The double-arrow button at the bottom of the side navigation collapses it to a narrow column of icons;
+hover an icon to see its section name, and click the button again to bring the labels back. Like the
+theme, the choice is saved in your browser's local storage. On narrow screens (768 px and below) the
+navigation is a strip above the page and the button is hidden.

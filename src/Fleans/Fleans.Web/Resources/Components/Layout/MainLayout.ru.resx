@@ -14,4 +14,6 @@
   <data name="Error.Unhandled" xml:space="preserve"><value>Произошла непредвиденная ошибка.</value></data>
   <data name="Action.Reload" xml:space="preserve"><value>Перезагрузить</value></data>
   <data name="Action.Dismiss" xml:space="preserve"><value>Закрыть</value></data>
+  <data name="Rail.Collapse" xml:space="preserve"><value>Свернуть меню</value></data>
+  <data name="Rail.Expand" xml:space="preserve"><value>Развернуть меню</value></data>
 </root>

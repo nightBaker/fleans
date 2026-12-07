@@ -8,42 +8,42 @@
 
 <nav class="orbit-nav" aria-label="@L["Navigation.Label"]">
     <AuthorizeView Policy="@FleansPolicies.RequireOperator">
-        <NavLink href="/workflows" Match="NavLinkMatch.Prefix" data-testid="nav-workflows">
+        <NavLink href="/workflows" Match="NavLinkMatch.Prefix" title="@L["Navigation.Workflows"]" data-testid="nav-workflows">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-            @L["Navigation.Workflows"]
+            <span>@L["Navigation.Workflows"]</span>
         </NavLink>
         <span class="orbit-nav__divider" aria-hidden="true"></span>
     </AuthorizeView>
     <AuthorizeView Policy="@FleansPolicies.RequireDeploy">
-        <NavLink href="/editor" Match="NavLinkMatch.Prefix" data-testid="nav-editor">
+        <NavLink href="/editor" Match="NavLinkMatch.Prefix" title="@L["Navigation.Editor"]" data-testid="nav-editor">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M10 7h4v7"/></svg>
-            @L["Navigation.Editor"]
+            <span>@L["Navigation.Editor"]</span>
         </NavLink>
     </AuthorizeView>
     <AuthorizeView Policy="@FleansPolicies.RequireOperator">
-        <NavLink href="/deployments" Match="NavLinkMatch.Prefix" data-testid="nav-deployments">
+        <NavLink href="/deployments" Match="NavLinkMatch.Prefix" title="@L["Navigation.Deployments"]" data-testid="nav-deployments">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg>
-            @L["Navigation.Deployments"]
+            <span>@L["Navigation.Deployments"]</span>
         </NavLink>
     </AuthorizeView>
     <AuthorizeView Policy="@FleansPolicies.RequireAdmin">
-        <NavLink href="/admin/custom-tasks" Match="NavLinkMatch.Prefix" data-testid="nav-custom-tasks">
+        <NavLink href="/admin/custom-tasks" Match="NavLinkMatch.Prefix" title="@L["Navigation.CustomTasks"]" data-testid="nav-custom-tasks">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
-            @L["Navigation.CustomTasks"]
+            <span>@L["Navigation.CustomTasks"]</span>
         </NavLink>
     </AuthorizeView>
     <AuthorizeView Policy="@FleansPolicies.RequireOperator">
-        <NavLink href="/events" Match="NavLinkMatch.Prefix" data-testid="nav-events">
+        <NavLink href="/events" Match="NavLinkMatch.Prefix" title="@L["Navigation.Events"]" data-testid="nav-events">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg>
-            @L["Navigation.Events"]
+            <span>@L["Navigation.Events"]</span>
         </NavLink>
     </AuthorizeView>
     @if (_showKnowledge)
     {
         <AuthorizeView Policy="@FleansPolicies.RequireOperator">
-            <NavLink href="/knowledge" Match="NavLinkMatch.Prefix" data-testid="nav-knowledge">
+            <NavLink href="/knowledge" Match="NavLinkMatch.Prefix" title="@L["Navigation.Knowledge"]" data-testid="nav-knowledge">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5Z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>
-                @L["Navigation.Knowledge"]
+                <span>@L["Navigation.Knowledge"]</span>
             </NavLink>
         </AuthorizeView>
     }
