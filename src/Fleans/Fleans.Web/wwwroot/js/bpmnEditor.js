@@ -544,12 +544,17 @@ window.bpmnEditor = {
     // data-field="<field>". Blazor renders the panel after the selection round-trip, hence the retries.
     _focusProperties: function (field) {
         var attempts = 0;
+        // A hidden inspector is shown first (Editor.ShowInspector); the retries wait for that render.
+        if (this._dotNetRef && document.querySelector('.editor-inspector--collapsed')) {
+            this._dotNetRef.invokeMethodAsync('ShowInspector');
+        }
         (function tryFocus() {
             var panel = document.querySelector('.properties-panel');
             var target = panel && (field
                 ? panel.querySelector('[data-field="' + field + '"]')
                 : panel.querySelector('fluent-text-field, fluent-text-area, input, textarea'));
-            if (target) {
+            // A hidden inspector keeps its fields in the DOM: wait until they are laid out.
+            if (target && target.getClientRects().length) {
                 target.scrollIntoView({ block: 'nearest' });
                 target.focus();
             } else if (attempts++ < 10) {
