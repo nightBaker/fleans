@@ -410,7 +410,7 @@ running workflows, how long failover takes, and what clients must retry:
 
 ### New releases
 
-Until 1.0.0 a new release starts on fresh, empty stores: schemas, journal events and stream
+Until the 1.0.0 GA release a new release starts on fresh, empty stores: schemas, journal events and stream
 payloads change in place, and nothing converts the old data. Rolling the new image over an existing
 database is not supported. Stand up the new release next to the old one — a **different**
 `ClusterId` and its **own** Redis / Kafka and databases — move new traffic to it, and remove the

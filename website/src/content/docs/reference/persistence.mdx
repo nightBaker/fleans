@@ -137,7 +137,7 @@ Example `appsettings.json`:
 }
 ```
 
-**Startup behaviour:** PostgreSQL uses `MigrateAsync()` — EF Core migrations are applied automatically when a process starts. Every Fleans process does this — `fleans-api` in every role, `fleans-worker`, `fleans-web` and `fleans-mcp` — serialized by a Postgres advisory lock, so they can start in any order. Each process's database user therefore needs the right to create and alter tables in the database, not only to read and write rows. The migrations bring an empty database to the current release's schema; until 1.0.0 they do not carry data from an earlier release — see [Upgrading](/fleans/guides/upgrading/).
+**Startup behaviour:** PostgreSQL uses `MigrateAsync()` — EF Core migrations are applied automatically when a process starts. Every Fleans process does this — `fleans-api` in every role, `fleans-worker`, `fleans-web` and `fleans-mcp` — serialized by a Postgres advisory lock, so they can start in any order. Each process's database user therefore needs the right to create and alter tables in the database, not only to read and write rows. The migrations bring an empty database to the current release's schema; until the 1.0.0 GA release they do not carry data from an earlier release — see [Upgrading](/fleans/guides/upgrading/).
 
 ### Connection budget
 

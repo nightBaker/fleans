@@ -421,7 +421,7 @@ runs: set them before the first start, or stop every silo and change them on all
 | Membership — `Fleans:Clustering:Provider`, `Orleans:ClusterId`, `Orleans:ServiceId` | Silos on different values form separate clusters | stop every silo and client, change it on all |
 | `Fleans:Worker:EvaluatorKeyCount` | Set the same value on every silo | change it on all silos in one restart |
 | Pool budget on the bundled Helm PostgreSQL | Counted at `maxReplicas` for autoscaled workloads; `helm template` fails when it exceeds `postgres.maxConnections` | raise `postgres.maxConnections` (restarts the Postgres pod) before raising `maxReplicas` |
-| The release | Until 1.0.0 there is no upgrade path | fresh stores — see [Upgrading](/fleans/guides/upgrading/) |
+| The release | Until the 1.0.0 GA release there is no upgrade path | fresh stores — see [Upgrading](/fleans/guides/upgrading/) |
 
 ## See also
 

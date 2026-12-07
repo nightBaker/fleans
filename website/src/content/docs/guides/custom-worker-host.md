@@ -77,7 +77,9 @@ random, and each process runs up to `MaxConcurrentTasks` tasks at once. Give eac
 `Fleans.ExternalTasks.Sdk` and the ready-made plugin packages share the engine's version track.
 Workers talk to the engine over a versioned protocol (`fleans.externaltasks.v1`) rather than
 sharing its cluster, so they don't have to be redeployed in lockstep. Check the release notes when a
-release changes the protocol.
+release changes the protocol. Which SDK and engine versions work together:
+[Versioning and support](/fleans/reference/versioning-and-support/#compatibility-between-components).
+
 
 ## Cross-references
 

@@ -3,7 +3,8 @@ title: Upgrading
 description: How to move a Fleans installation to a new release before 1.0 — a new release starts on fresh, empty stores — and what rolling restarts are still for.
 ---
 
-Until 1.0.0, Fleans has **no upgrade path between releases**. Database schemas, journal events,
+Until the 1.0.0 GA release (the first one without a pre-release suffix), Fleans has **no upgrade
+path between releases**; every `1.0.x-beta` build is a pre-release and follows this rule. Database schemas, journal events,
 grain state and stream payloads change in place from one release to the next, and nothing converts
 what an older release wrote. **Moving to a new release means starting it on fresh, empty stores.**
 Running instances, deployed definitions, history and pending timers of the old release do not
@@ -93,5 +94,8 @@ The list, with what each one needs, is in
 
 ## From 1.0.0 on
 
-The fresh-stores rule applies until 1.0.0. What changes with 1.0.0 is on the
-[Road to 1.0.0](/fleans/roadmap/v1/).
+The fresh-stores rule applies until the 1.0.0 GA release. What a version number means, which
+releases get fixes and which versions work together is on
+[Versioning and support](/fleans/reference/versioning-and-support/); what is planned before GA is on
+the [Road to 1.0.0](/fleans/roadmap/v1/).
+

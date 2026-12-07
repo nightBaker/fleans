@@ -541,7 +541,7 @@ What a default install leaves open, and what it hardens:
 
 ## 5. New releases and rollbacks
 
-Until 1.0.0 a new release starts on fresh, empty stores: `helm upgrade` to a new chart
+Until the 1.0.0 GA release a new release starts on fresh, empty stores: `helm upgrade` to a new chart
 version is not supported, because the data of the old release is not converted. Running
 instances and deployed definitions do not carry over. The steps (drain, back up, uninstall,
 delete the kept PVC and Secret, install) are in

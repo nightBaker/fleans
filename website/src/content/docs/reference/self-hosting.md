@@ -35,6 +35,10 @@ A custom-task worker built on [`Fleans.ExternalTasks.Sdk`](#worker-packages-on-n
 **.NET 11** (`net11.0`); a worker in another language needs only gRPC over HTTP/2 — see
 [External workers](/fleans/guides/external-workers/). The engine images carry their own runtime.
 
+Which of these versions are tested, which component versions work together and which releases get
+fixes: [Versioning and support](/fleans/reference/versioning-and-support/).
+
+
 ## Worker packages on NuGet
 
 Fleans publishes [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans.ExternalTasks.Sdk/) to nuget.org on every tagged GitHub Release. It is the supported way to write a custom-task worker in .NET: a plain generic host that connects to the API over gRPC, with no Orleans dependency and no engine source dependency. It is not needed to run the engine itself.

@@ -145,6 +145,8 @@ export default defineConfig({
             { label: 'Streaming providers', slug: 'reference/streaming' },
             { label: 'Observability', slug: 'reference/observability' },
             { label: 'Assistant backend contract', slug: 'reference/assistant-backend-contract' },
+            { label: 'Versioning and support', slug: 'reference/versioning-and-support' },
+
           ],
         },
         {

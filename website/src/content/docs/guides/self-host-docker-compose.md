@@ -285,7 +285,7 @@ not only to read and write rows.
 
 ## 6. Moving to a new release
 
-Until 1.0.0 a new release starts on fresh, empty stores — there is no in-place upgrade.
+Until the 1.0.0 GA release a new release starts on fresh, empty stores — there is no in-place upgrade.
 Running instances and deployed definitions of the old release do not carry over. The
 steps (drain, back up, `docker compose down -v`, unpack the new bundle, `up`) are in
 [Upgrading](/fleans/guides/upgrading/#docker-compose-bundle).

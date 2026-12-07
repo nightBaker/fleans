@@ -226,7 +226,7 @@ unavailable, 25 % surge), which replaces a three-replica Deployment one pod at a
 [Deployment → Update strategy](/fleans/reference/deployment/#update-strategy) has the commands for
 Kubernetes, Compose and your own containers.
 
-A new release is not a rolling restart. Until 1.0.0 it starts on fresh, empty stores and cannot
+A new release is not a rolling restart. Until the 1.0.0 GA release it starts on fresh, empty stores and cannot
 run next to the previous one in the same cluster — see [Upgrading](/fleans/guides/upgrading/).
 
 ## Run the drill yourself
