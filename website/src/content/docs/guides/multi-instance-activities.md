@@ -148,7 +148,8 @@ Event sub-processes also do not support multi-instance — by BPMN spec, not a F
 
 **Semantics:** after each iteration completes, Fleans evaluates the condition against the current aggregate counts (`nrOfInstances`, `nrOfActiveInstances`, `nrOfCompletedInstances`). If the condition returns `true`, all remaining active iterations are cancelled and the multi-instance host completes with the outputs aggregated from the iterations that finished.
 
-**Expression syntax:** write `_context.<counter>` explicitly — unlike gateway conditions, bare names and `${…}` are **not** rewritten here. Only the three counters are visible; workflow variables are not. A condition that throws is logged and treated as `false`, so the host waits for every iteration:
+**Expression syntax:** write `_context.<counter>` explicitly — unlike gateway conditions, bare names and `${…}` are **not** rewritten here. Only the three counters are visible; workflow variables are not. A condition that throws at run time is a modelling error: it is logged and **fails the multi-instance host**, cancelling its remaining iterations. An error boundary on the host catches that failure like any other activity failure. Examples:
+
 - `_context.nrOfCompletedInstances >= 1` — 1-of-N approval
 - `_context.nrOfCompletedInstances >= 2` — majority (2-of-3)
 - `_context.nrOfActiveInstances == 0` — equivalent to "wait for all" (same as no condition)

@@ -61,7 +61,11 @@ start with `{role}-`. Three silo values are accepted (case-insensitive), plus `A
 | `Combined` | `fleans-api` | Both. Single-silo topology for small deployments and dev. |
 | `Api` | — | Nothing: `fleans-api` runs as an Orleans client, not a silo, and serves only the REST API and the gRPC external-task endpoint. Needs at least one `Core` or `Combined` silo in the cluster. |
 
-Invalid values throw at startup. The simplest production topology is one `Combined` silo on a single PostgreSQL — see [Simplest start: one PostgreSQL](/fleans/guides/topology-single-postgres/); split into `Api` + `Core` + `Worker` when you need to scale or isolate them — see [Recommended for scale](/fleans/guides/topology-scalable/).
+The silo role `Worker` is unrelated to the token role `worker`, which lets an external-task worker
+process connect over gRPC (see [Authorization](/fleans/reference/authorization/#external-task-workers)).
+
+Invalid values throw at startup. The simplest production topology
+ is one `Combined` silo on a single PostgreSQL — see [Simplest start: one PostgreSQL](/fleans/guides/topology-single-postgres/); split into `Api` + `Core` + `Worker` when you need to scale or isolate them — see [Recommended for scale](/fleans/guides/topology-scalable/).
 
 ## Path 1 — Docker Compose
 

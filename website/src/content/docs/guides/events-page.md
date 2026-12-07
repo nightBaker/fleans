@@ -60,9 +60,10 @@ curl -X POST http://localhost:8081/Execution/message \
 #    Refresh /events — it shows up under "Active Message Subscriptions"
 #    with MessageName="paymentReceived" and correlation key "order-1".
 
-# 5. Send the catch message — the row disappears from /events on the next
-#    Refresh. (Subscription tables are delete-on-completion; the engine
-#    removes the row when the catch fires.)
+# 5. Send the catch message — or click Send on the subscription row (see
+#    below). The row disappears from /events on the next Refresh.
+#    (Subscription tables are delete-on-completion; the engine removes the
+#    row when the catch fires.)
 curl -X POST http://localhost:8081/Execution/message \
   -H "Content-Type: application/json" \
   -d '{"MessageName":"paymentReceived","CorrelationKey":"order-1"}'
@@ -70,9 +71,19 @@ curl -X POST http://localhost:8081/Execution/message \
 
 The "row vanishes after the catch fires" cycle is the easiest way to confirm correlation keys end-to-end without reading event logs.
 
+## Send a message or broadcast a signal
+
+The two subscription sections have an **Actions** column, so you can unblock a waiting instance from the browser instead of with `curl`:
+
+- **Send** on an **Active Message Subscriptions** row opens a dialog with the message name and the row's correlation key. Enter the message variables as a **JSON object** (for example `{"amount": 42}`), or leave the box empty; anything that is not a JSON object is rejected before sending. The message is delivered the same way as `POST /Execution/message` with that name and correlation key.
+- **Broadcast** on an **Active Signal Subscriptions** row sends the signal by name, the same as `POST /Execution/signal`. A signal is not addressed to one row: it reaches **every** instance waiting on that signal and starts every process with a matching signal start event.
+
+A message bar then reports the outcome — delivered, delivered to *N* subscriptions, or no matching subscription — and the page refreshes. If the call fails without a confirmation, check the instance before sending again: the delivery may still have happened. Both actions need the same `operator` (or `admin`) role as the page itself.
+
 ## What it does not do
 
-The Events page is **read-only** in v1. It does not let you cancel a subscription, force-deliver a message, or edit a registration — those actions belong on the workflow-instance detail view (and the lifecycle endpoints under `/Execution/*`). It also does not auto-poll; large pages are typically polled by an external monitoring stack rather than the browser, so a manual Refresh fits the operator's workflow without burning bandwidth.
+The Events page does not let you cancel a subscription or edit a registration — those actions belong on the workflow-instance detail view (and the lifecycle endpoints under `/Execution/*`). It also does not auto-poll; large pages are typically polled by an external monitoring stack rather than the browser, so a manual Refresh fits the operator's workflow without burning bandwidth.
+
 
 ## Authentication
 

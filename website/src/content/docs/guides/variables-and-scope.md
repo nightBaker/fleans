@@ -134,22 +134,26 @@ Each iteration runs in a **child scope** of the host's scope: reads resolve thro
 
 ## Expressions at a glance
 
-Four places take expressions, and they don't share one syntax. Copying an expression from one to
+Six places take expressions or variable references, and they don't share one syntax. Copying an expression from one to
 another is the usual cause of a deploy error or of a mapping that silently maps nothing.
 
-| | Script task | Gateway / conditional-event condition | `<fleans:input>` / `<fleans:output>` source | Multi-instance `completionCondition` | Call-activity `<inputMapping>` / `<outputMapping>` source |
-|---|---|---|---|---|---|
-| Language | C# (DynamicExpresso), statements split on `;` | C# boolean expression | C# expression when it starts with `=`; otherwise a string literal | C# boolean expression | Not an expression: a variable name |
-| Prefix | none | none — a leading `=` breaks it | `=` required for an expression | none | none — `=` makes it match nothing |
-| Variables | `_context.amount` | `amount` (or `${amount}`), rewritten to `_context.amount` | `amount`, or `_context.amount` | `_context.nrOfCompletedInstances` and the other `nrOf*` counters only | `amount` |
-| Dotted paths | yes (`_context.order.total`) | no — copy into a top-level variable first | yes (`=order.total`) | — | no |
-| Checked at deploy | compiled at deploy (C#) | compiled at deploy | shape only | compiled at deploy | no |
+| | Script task | Gateway / conditional-event condition | Complex-gateway `activationCondition` | `<fleans:input>` / `<fleans:output>` source | Multi-instance `completionCondition` | Call-activity `<inputMapping>` / `<outputMapping>` source | Message `correlationKey` |
+|---|---|---|---|---|---|---|---|
+| Language | C# (DynamicExpresso), statements split on `;` | C# boolean expression | C# boolean expression | C# expression when it starts with `=`; otherwise a string literal | C# boolean expression | Not an expression: a variable name | Not an expression: a variable name |
+| Prefix | none | none — a leading `=` breaks it | none | `=` required for an expression | none | none — `=` makes it match nothing | `= ` (stripped) |
+| Variables | `_context.amount` | `amount` (or `${amount}`), rewritten to `_context.amount` | `_context.amount`, not rewritten; `_context._nroftoken` is the arrived-token count | `amount`, or `_context.amount` | `_context.nrOfCompletedInstances` and the other `nrOf*` counters only | `amount` | `orderId` |
+| Dotted paths | yes (`_context.order.total`) | no — copy into a top-level variable first | yes | yes (`=order.total`) | — | no | no — `= a.b` looks up a variable named `a.b` |
+| Checked at deploy | compiled at deploy (C#) | compiled at deploy | compiled at deploy | shape only | compiled at deploy | no | no |
+
 
 Details: [scripts](/fleans/concepts/activities/tasks/#what-a-script-can-contain),
 [conditions](/fleans/guides/gateways-and-conditions/#writing-conditions),
+[activation condition](/fleans/guides/gateways-and-conditions/#complex-gateway--continue-after-n-of-m),
 [input/output mapping](/fleans/concepts/activities/io-mapping/#sources-and-targets),
 [completion condition](/fleans/guides/multi-instance-activities/#completion-condition),
-[call-activity mappings](/fleans/guides/call-activities-and-subprocesses/#variable-mapping-syntax--bare-inputmapping--outputmapping-only).
+[call-activity mappings](/fleans/guides/call-activities-and-subprocesses/#variable-mapping-syntax--bare-inputmapping--outputmapping-only),
+[correlation keys](/fleans/guides/message-correlation/).
+
 
 ## Common pitfalls
 

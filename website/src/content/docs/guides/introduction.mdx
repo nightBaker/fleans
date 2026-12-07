@@ -50,15 +50,23 @@ and flows — that combine into executable process diagrams.
   href="/fleans/concepts/bpmn-overview/"
 />
 
+<LinkCard
+  title="Choosing a task type and gateway"
+  description="Two decision tables: which task runs a step, and which gateway splits or joins the flow."
+  href="/fleans/guides/choosing-elements/"
+/>
+
 ## How it fits into your stack
 
-Fleans runs as a cluster of its own — four published container images deployed via
-Docker Compose or the Helm chart. Your application sits outside that cluster and calls
-the REST API on `fleans-api`.
+Fleans runs as a cluster of its own — four container images published from this repository,
+deployed via Docker Compose or the Helm chart, plus the optional `fleans-plugins` image from the
+[fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository. Your application sits
+outside that cluster and calls the REST API served by the `fleans-api` *image*: reachable as the
+`fleans-core` service in the Compose bundle and as the `<release>-core` Service in the Helm chart.
 
 <figure class="arch-diagram" style="--arch-ratio: 1400 / 598">
   <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans deployment architecture" loading="lazy"></iframe>
-  <figcaption>Your application sits outside the cluster and calls the REST API on <code>fleans-api</code>. <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
+  <figcaption>Your application sits outside the cluster and calls the REST API served by the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;release&gt;-core</code> in Helm). <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
 </figure>
 
 - **`fleans-api`** — REST API + Orleans silo; this is the surface your app talks to. The
@@ -71,7 +79,8 @@ the REST API on `fleans-api`.
   silo, that work falls back to the other silos.
 - **`fleans-mcp`** — MCP server for AI-tool integrations.
 - *(optional)* **custom worker host** — a .NET process you build to add your own task types.
-  It does not join the Orleans cluster: it connects to `fleans-api` over gRPC and receives tasks.
+  It does not join the Orleans cluster: it connects to the REST host (`fleans-api` image) over gRPC and receives tasks.
+
   See [Hosting Workers](/fleans/guides/custom-worker-host/) and the
   [template repo](https://github.com/nightBaker/fleans-custom-worker-example).
 

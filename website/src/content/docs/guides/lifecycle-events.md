@@ -51,7 +51,11 @@ that call answers 404 right after the event, retry it shortly.
   is in effect (about two seconds after it opens). Every event journaled after that is sent, and
   no event comes before it. If the engine loses track of a subscription (for example, a silo
   restarts), it closes the stream rather than leave a silent gap; the subscriber reconnects and
-  gets a new `Subscribed`.
+  gets a new `Subscribed`. A subscription to an API process that already serves
+  `Fleans:LifecycleEvents:MaxSubscribers` streams is refused with `RESOURCE_EXHAUSTED`: retry
+  after a pause, as for a dropped stream, or raise the limit
+  ([Configuration](/fleans/reference/configuration/)).
+
   After every `Subscribed`, the first one and every reconnect, re-read the state you depend on
   through the REST API: that covers whatever happened while you were away.
 - **Order and duplicates.** Within one instance, `sequence` increases. Order by it, and drop
@@ -138,7 +142,10 @@ A typical flow after a user completes a task:
 
 ## 3. Subscribe from another language
 
-The contract is `workflow_lifecycle_events.proto`, shipped in the NuGet package under `protos/`.
+Generate a client from
+[`workflow_lifecycle_events.proto`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.ExternalTasks.Sdk/Protos/workflow_lifecycle_events.proto)
+(package `fleans.lifecycle.v1`; it imports `google/protobuf/timestamp.proto`, which ships with
+every protobuf toolchain). It is also in the `Fleans.ExternalTasks.Sdk` NuGet package under `protos/`.
 Call `Subscribe` with a `LifecycleSubscribeRequest`:
 
 | Field | Meaning |

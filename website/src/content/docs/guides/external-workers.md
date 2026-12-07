@@ -246,6 +246,18 @@ package under `protos/`). The loop is:
    when the outcome [comes later](#tasks-that-finish-later).
 3. When the stream drops, subscribe again after a pause.
 
+Limits the engine enforces on this loop:
+
+- `Subscribe` takes at most **256** `task_types` (each at most 128 characters) and a `worker_name`
+  of at most 256 characters; more answers `InvalidArgument`.
+- Each stream queues at most **1024** commands that the worker has not read yet. While the queue
+  is full, new assignments to this worker are refused and go to another worker; a cancellation
+  that cannot be queued closes the stream, so a worker that stops reading gets disconnected.
+- With authentication on, `CompleteTask`, `FailTask` and `DeferTask` from an identity other than
+  the one the task was dispatched to answer `PermissionDenied`; the task stays with its worker.
+  `Subscribe` answers `PermissionDenied` for task types the token does not grant.
+
+
 ## Delivery contract
 
 **At least once, so handlers must be idempotent.** A task is delivered again — possibly to another

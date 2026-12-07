@@ -49,7 +49,9 @@ import SpecRow from '../../components/SpecRow.astro';
   <figure class="admin-shot fl-frame">
     <img src="/fleans/admin/pizza-instance-light.webp" class="admin-shot-light" width="3200" height="2000" loading="lazy" alt="Fleans admin UI: a completed Pizza Customer instance. The customer pool's path from 'Hungry for pizza' through 'Select a pizza', 'Order a pizza', the event-based gateway, 'pizza received', 'Pay the pizza' and 'Eat the pizza' to 'Hunger satisfied' is highlighted; the journal panel lists each activity started and completed, with the 60-minute timer cancelled" />
     <img src="/fleans/admin/pizza-instance-dark.webp" class="admin-shot-dark" width="3200" height="2000" loading="lazy" alt="Fleans admin UI: a completed Pizza Customer instance. The customer pool's path from 'Hungry for pizza' through 'Select a pizza', 'Order a pizza', the event-based gateway, 'pizza received', 'Pay the pizza' and 'Eat the pizza' to 'Hunger satisfied' is highlighted; the journal panel lists each activity started and completed, with the 60-minute timer cancelled" />
-    <figcaption>A completed order of the bpmn.io pizza collaboration in the Fleans admin UI. <a href="/fleans/samples/pizza-collaboration.bpmn" download>Download the BPMN ↓</a> · <a href="https://github.com/bpmn-io/bpmn-js-examples/blob/main/bundling/resources/pizza-collaboration.bpmn" target="_blank" rel="noopener">original on bpmn.io ↗</a></figcaption>
+    <figcaption>A completed order of the bpmn.io pizza collaboration in the Fleans admin UI. To run it yourself, start <code>pizza-customer</code> with the variable <code>orderId</code> (for example <code>{'{"orderId": "order-1"}'}</code>
+): the order waits for the message <code>pizza-delivered</code>, correlated on that value, or for its 60-minute timer. <a href="/fleans/samples/pizza-collaboration.bpmn" download>Download the BPMN ↓</a>
+ · <a href="https://github.com/bpmn-io/bpmn-js-examples/blob/main/bundling/resources/pizza-collaboration.bpmn" target="_blank" rel="noopener">original on bpmn.io ↗</a></figcaption>
   </figure>
 </Section>
 

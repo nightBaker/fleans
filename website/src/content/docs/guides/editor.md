@@ -48,8 +48,11 @@ script: if one does not compile, the deploy is rejected and the error banner nam
 the parser message.
 
 :::caution[Deploys, but the token waits]
-The palette offers every BPMN element, and the engine rejects the ones it can't run (send, receive and
-business-rule tasks, message end events, a task with two outgoing flows) at deploy. A few shapes
+The palette offers every BPMN element. The engine rejects at deploy most of the ones it can't run (send,
+receive and business-rule tasks, message end events, a task with two outgoing flows), but a few
+unsupported elements, such as an ad-hoc sub-process, are **silently dropped** with their sequence flows —
+check [BPMN Support](/fleans/concepts/bpmn-support/) before you use an element. A few shapes
+
 deploy cleanly and then simply wait, because they expect someone outside the engine:
 
 - a plain task, a manual task, or a service task with no type waits for `POST /Execution/complete-activity`;
