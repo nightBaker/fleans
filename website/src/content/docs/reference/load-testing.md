@@ -88,7 +88,70 @@ servers' `max_connections` — see [Connection budget](/fleans/reference/persist
 The scenario results above and the [roadmap's first run](/fleans/roadmap/v1/#first-run-on-one-laptop-october-2026-pre-release)
 were measured on this stack. They are laptop shapes, not published benchmarks.
 
+That stack runs `:loadtest` images built from source (`tests/load/build-images.sh`). To measure
+**your own** cluster from a released install, run the k6 scripts against it instead.
+
+## Run the k6 scenarios against your cluster
+
+You need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/), `psql` access to the
+cluster's `fleans` database (the results come from the read model), and the scripts of the release
+you run:
+
+```bash
+curl -fsSL https://github.com/nightBaker/fleans/archive/refs/tags/v1.0.1-beta.tar.gz \
+  | tar -xz --strip-components=2 fleans-1.0.1-beta/tests/load
+cd load
+export K6_TARGET_URL=http://fleans.internal:8080   # the REST API (Compose: fleans-core, Helm: <release>-core or -api)
+```
+
+**Authentication.** The scripts send no token. Point them at a test cluster that runs with
+`Authentication__AllowAnonymous=true`, or put a proxy in front that adds a `deployer` + `operator`
+token. Never load-test a production cluster: the scenarios leave hundreds of thousands of
+instances behind, and the result queries read every instance of the load-test processes, so use
+a fresh database per run.
+
+**Fixtures.** `scripts/setup.js` deploys the `load-*` processes that `throughput.js` uses;
+`timers-1m.js` and `signal-fanout.js` deploy their own in their `setup()`. `load-one-task` waits
+on an external task of type `e2e-probe`, so it needs a worker for that type; `load-linear-10`
+(script tasks only) needs nothing else.
+
+```bash
+k6 run scripts/setup.js
+
+# Throughput: a constant start rate; completions and durations come from the read model
+TP_PROCESS=load-linear-10 TP_RATE=100 TP_DURATION=5m k6 run scripts/throughput.js
+psql "$FLEANS_DB" -v process=load-linear-10 \
+  -v from='<window start, UTC>' -v to='<window end, UTC>' -f scripts/throughput-window.sql
+
+# One million timers due within one minute (smoke: K6_TIMERS_COUNT=10000 K6_TIMERS_RATE=200)
+k6 run scripts/timers-1m.js
+psql "$FLEANS_DB" -f scripts/timers-1m-lag.sql          # after the due minute has passed
+
+# Signal broadcast to 100 000 waiting instances while linear-10 keeps starting
+K6_FANOUT_COUNT=20000 K6_FANOUT_RATE=150 k6 run scripts/signal-fanout.js
+psql "$FLEANS_DB" -f scripts/signal-fanout.sql
+```
+
+`$FLEANS_DB` is a connection string to the database the read model lives in
+(`ConnectionStrings__fleans`). The measured window starts when the run's warm-up (`TP_WARMUP`,
+default 30 s) ends and lasts `TP_DURATION`: note the start time and use those bounds as `from` /
+`to`, once the instances in the window have finished. `throughput-ceiling.sh` runs a ladder of
+rates and does this for you against the Compose stack.
+
+
+**Pass / fail gates:**
+
+| Scenario | Passes when |
+|---|---|
+| `throughput` | `not_finished` is `0` (a no-wait process must complete) and `completed_per_s` keeps up with `TP_RATE`; k6's own thresholds (`thresholds.json`): failed requests under 1 %, start p95 under 2 s |
+| `timers-1m` | no timer lost (every armed instance fired) and timer lag p99 under 2 s |
+| `signal-fanout` | no instance left waiting, linear-10 start p99 during the broadcast within 10 % of the one before it, no failed requests |
+
+[`tests/load/README.md`](https://github.com/nightBaker/fleans/blob/main/tests/load/README.md)
+describes every script and knob.
+
 ## Known engine issues
+
 
 Issues the load tests surfaced that still apply to the current code:
 

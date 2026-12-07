@@ -11,7 +11,8 @@ Fleans follows Clean Architecture / DDD layering:
 
 <figure class="arch-diagram" style="--arch-ratio: 1400 / 598">
   <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans deployment architecture" loading="lazy"></iframe>
-  <figcaption>A Fleans deployment: your backend calls <code>fleans-api</code>; Core and worker silos form one Orleans cluster whose state, clustering, reminders and streams plug into any Orleans-supported storage or queue — SQLite, PostgreSQL, Redis, Kafka and Azure Queue ship in the box. <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
+  <figcaption>A Fleans deployment: your backend calls the REST API of the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;release&gt;-core</code> in Helm);
+ Core and worker silos form one Orleans cluster whose state, clustering, reminders and streams plug into any Orleans-supported storage or queue — SQLite, PostgreSQL, Redis, Kafka and Azure Queue ship in the box. <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
 </figure>
 
 | Layer | Project | Responsibility |
@@ -34,7 +35,7 @@ This means Fleans inherits Orleans' distributed systems guarantees without build
 
 ## Scalability
 
-**Horizontal scaling.** Each `WorkflowInstance` grain is an independent unit with no shared coordinator, so adding silos adds capacity — grains redistribute automatically via the cluster membership protocol. It is not free: on the laptop-scale load-test stack, going from 1 to 3 Core silos gained 0.87–0.88 of the added resources ([measurements](/fleans/roadmap/v1/#first-run-on-one-laptop-october-2026-pre-release)), and beyond the silos the databases bound throughput — which is why the journal can move to its own, sharded store.
+**Horizontal scaling.** Each `WorkflowInstance` grain is an independent unit with no shared coordinator, so adding silos adds capacity. New silos take **new** activations; Orleans does not move busy grains to them. An existing activation moves only when it goes idle and is collected (a waiting workflow instance after `Fleans:Instances:IdleCollectionAge`, 2 minutes by default; other grains after Orleans' 15 minutes) or when its silo stops. The 64 read-model projector buckets stay activated as long as their instances keep advancing, so under steady load a newly added Worker silo gets no projector buckets until a Worker silo restarts. Scaling out is not free either: on the laptop-scale load-test stack, going from 1 to 3 Core silos gained 0.87–0.88 of the added resources ([measurements](/fleans/roadmap/v1/#first-run-on-one-laptop-october-2026-pre-release)), and beyond the silos the databases bound throughput — which is why the journal can move to its own, sharded store.
 
 **Location transparency.** A grain reference is stable regardless of which silo hosts the grain. Orleans routes calls to the correct silo. Your code never needs to know where a workflow instance lives.
 
@@ -52,13 +53,13 @@ This means Fleans inherits Orleans' distributed systems guarantees without build
 
 **Atomic state transitions.** Events drain via `DrainAndRaiseEvents()` + `ConfirmEvents()` in a single transaction. A crash mid-execution never leaves a workflow half-advanced — either the full batch of events persists, or none do.
 
-**Per-workflow failure isolation.** Each grain has its own event stream and lifecycle. A bug or exception in one workflow instance cannot corrupt another.
+**Per-workflow failure isolation.** Each grain has its own event stream and lifecycle. The engine is designed so that a bug or exception in one workflow instance does not corrupt another.
 
 **Automatic silo failover.** When a silo leaves the cluster (crash, scale-down, rolling deploy), Orleans detects the membership change and reactivates affected grains on surviving silos, with no manual step for a single lost silo. Losing a shared store (the database, the reminder store, the stream provider) does need an operator — see [High availability — Detect and respond](/fleans/reference/high-availability/#detect-and-respond).
 
 **Typed recovery paths.** BPMN error boundary events, escalation events, and compensation handlers provide structured, spec-compliant recovery — not ad-hoc try/catch.
 
-**Structured audit trail.** Every state-mutating grain method has a `[LoggerMessage]` log call with documented EventId ranges. No silent state mutations.
+**Structured audit trail.** Every state-mutating grain method is designed to have a `[LoggerMessage]` log call with documented EventId ranges, so state changes are not silent.
 
 **Automatic schema creation.** PostgreSQL applies its EF Core migrations on startup; SQLite uses `EnsureCreated()`. That builds the schema of a fresh database — it is not an upgrade path: before 1.0, a release upgrade means fresh databases (see [Upgrading](/fleans/guides/upgrading/)).
 
@@ -106,13 +107,18 @@ The engine host (`Fleans.Api`, image `fleans-api`) runs in one of four roles, se
 | `Worker` | The StatelessWorker evaluators (`ScriptExecutorGrain`, and `ConditionExpressionEvaluatorGrain` for conditional start events) and the read-model projector, which builds instance lists and finished-instance views from the event log. Isolates CPU-bound script execution and projection writes from workflow state. Each Worker silo runs many scripts in parallel, and dispatches are spread across all Worker silos, so adding Worker silos adds script capacity. |
 
 The table lists where each role's grains are *placed*; it is not exclusive. The external-task
-dispatcher and worker-pool grains (the gRPC hand-off to custom-task workers) and the lifecycle
-events publisher carry no role and can activate on any silo, Worker silos included. Core grains are
+dispatcher and worker-pool grains (the gRPC hand-off to custom-task workers), the workflow events
+publisher and the lifecycle events hub carry no role and can activate on any silo, Worker silos
+included. The hub (`LifecycleEventHubGrain`) is a single grain for the whole cluster that keeps the
+registry of [lifecycle-event](/fleans/guides/lifecycle-events/) subscribers in memory: when its silo
+stops, subscribers lose their streams and reconnect, as the delivery contract describes.
+ Core grains are
 spread over the Core (or Combined) silos round-robin, one placement at a time. When no silo of the
 preferred role is up, either kind falls back to any silo and logs Warning 11300 (Core) or 11301
 (Worker).
 
-The role is stamped onto the silo name as `{role}-{machine}-{guid}`, so the Orleans Dashboard (and other silos via membership gossip) can see which role each silo is running. With Kubernetes hosting on (`Fleans:Kubernetes:Enabled=true`, the Helm default) the pod name is the silo name instead, and it must start with the role (`core-…`, `worker-…`) — see [Clustering](/fleans/reference/configuration/#clustering-orleans-membership). Set the role via the [`Fleans__Role` environment variable](/fleans/reference/configuration/#silo-role), an `appsettings.json` entry, or a command-line argument.
+The role is stamped onto the silo name as `{role}-{machine}-{guid}`, so the Orleans Dashboard (and other silos via membership gossip) can see which role each silo is running. With Kubernetes hosting on (`Fleans:Kubernetes:Enabled=true`, the Helm default) the pod name is the silo name instead, and it must start with the role (`core-…`, `worker-…`): a silo whose pod name lacks the prefix throws at startup and its pod crash-loops — see
+ [Clustering](/fleans/reference/configuration/#clustering-orleans-membership). Set the role via the [`Fleans__Role` environment variable](/fleans/reference/configuration/#silo-role), an `appsettings.json` entry, or a command-line argument.
 
 A small deployment stays on `Combined`. Splitting to `Core` + scaled `Worker` instances is an operational choice you can make later without code changes.
 

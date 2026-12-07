@@ -72,7 +72,9 @@ extraEnv:
 ```bash
 kubectl create secret generic my-external-pg-secret \
   --from-literal=connection-string='Host=my-external-pg.example.com;Port=5432;Database=fleans;Username=fleans;Password=...'
-helm install fleans ./fleans-1.0.1-beta.tgz -f values-external-pg.yaml
+helm install fleans ./fleans-1.0.1-beta.tgz -f values-external-pg.yaml \
+  --set auth.allowAnonymous=true   # or auth.authority=… (see Authentication)
+
 ```
 
 `extraEnv` accepts either `value: "..."` (literal — convenient for `--set` one-liners) or `valueFrom.secretKeyRef` (GitOps-friendly — recommended for production credentials). Both shapes reach the `core`, `worker`, `api`, `web` and `mcp` pods; the `plugins` worker takes `plugins.env` instead.
@@ -135,7 +137,7 @@ Example `appsettings.json`:
 }
 ```
 
-**Startup behaviour:** PostgreSQL uses `MigrateAsync()` — EF Core migrations are applied automatically when a process starts. Every Fleans process does this — `fleans-api` in every role, `fleans-worker`, `fleans-web` and `fleans-mcp` — serialized by a Postgres advisory lock, so they can start in any order. Each process's database user therefore needs the right to create and alter tables in the database, not only to read and write rows. The migrations bring an empty database to the current release's schema; until 1.0.0 they do not carry data from an earlier release — see [Upgrading](/fleans/guides/upgrading/).
+**Startup behaviour:** PostgreSQL uses `MigrateAsync()` — EF Core migrations are applied automatically when a process starts. Every Fleans process does this — `fleans-api` in every role, `fleans-worker`, `fleans-web` and `fleans-mcp` — serialized by a Postgres advisory lock, so they can start in any order. Each process's database user therefore needs the right to create and alter tables in the database, not only to read and write rows. The migrations bring an empty database to the current release's schema; until the 1.0.0 GA release they do not carry data from an earlier release — see [Upgrading](/fleans/guides/upgrading/).
 
 ### Connection budget
 
@@ -199,6 +201,25 @@ treat these as starting points and measure your own processes:
 - **Membership and reminders** are light: a small PostgreSQL server of their own (as in the
   [recommended layout](/fleans/guides/topology-scalable/)) is enough; give it the same availability
   as the journal, since no silo can join while it is down.
+
+**Server settings.** Fleans needs no special PostgreSQL configuration, but these are the settings
+that matter at load. Treat them as a checklist for your own tuning, not as measured values:
+
+- **`synchronous_commit`: keep `on`** (the default) on the journal database, and on synchronous
+  standbys if you use them. **Never `off`**: a crash then loses commits the engine has already
+  acted on, and an instance's journal falls behind what it told clients and other grains.
+- **WAL and checkpoints.** Every workflow step is a small commit. Raise `max_wal_size` (for example
+  to 4–16 GB) so checkpoints are driven by `checkpoint_timeout` (5–15 min) rather than by WAL
+  volume, and keep `checkpoint_completion_target` at `0.9`. Put WAL on low-latency storage.
+- **Memory.** `shared_buffers` about 25 % of the server's RAM, `effective_cache_size` about 50–75 %.
+- **Autovacuum.** On PostgreSQL the read model's details (activity entries, variable scopes,
+  condition results) are partitioned by month, and the instance rows and the current partitions
+  take every write. Let autovacuum keep up with them: lower `autovacuum_vacuum_scale_factor` (for
+  example `0.02`) on busy servers, or raise `autovacuum_max_workers`, and alert on dead tuples of
+  the instance table and the current partitions. Purged months are dropped as whole partitions
+  ([Retention](#retention-purging-finished-instances)), which needs no vacuum.
+
+
 
 ## Separate journal database
 

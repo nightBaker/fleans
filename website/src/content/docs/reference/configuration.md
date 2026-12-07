@@ -40,7 +40,8 @@ These are the keys every production silo reads at startup.
 | --- | --- | --- | --- |
 | `Fleans__Role` | `Fleans:Role` | `Fleans.Api`, `Fleans.WorkerHost` | `"Combined"` (Api), `"Worker"` (WorkerHost — defaulted at startup if absent) |
 
-Allowed values: `Core`, `Worker`, `Combined` (case-insensitive), plus `Api` on `Fleans.Api`. Invalid values throw at startup. The role is stamped into the Orleans `SiloName` as `{role}-{machine}-{guid}`, visible in the Orleans Dashboard's silo membership page. With [`Fleans:Kubernetes:Enabled`](#clustering-orleans-membership) the silo name is the pod name instead, which must start with `{role}-`.
+Allowed values: `Core`, `Worker`, `Combined` (case-insensitive), plus `Api` on `Fleans.Api`. Invalid values throw at startup. The role is stamped into the Orleans `SiloName` as `{role}-{machine}-{guid}`, visible in the Orleans Dashboard's silo membership page. With [`Fleans:Kubernetes:Enabled`](#clustering-orleans-membership) the silo name is the pod name instead, which must start with `{role}-`; otherwise the silo throws at startup.
+
 
 `Api` makes `Fleans.Api` an Orleans client with no grains instead of a silo: it serves only the REST API, so REST capacity scales without adding silos. It joins the cluster through the membership table like the Web and MCP hosts, so it needs the silos' `Fleans:Clustering:Provider` and connection, `Orleans:ServiceId` / `Orleans:ClusterId`, and the persistence keys (REST reads the query database). Silo-only keys (`Fleans:Reminders:*`, `Fleans:Streaming:*`, `Fleans:Kubernetes:Enabled`, `Fleans:LoadShedding:*`) are ignored. Run at least one `Core` or `Combined` silo next to it.
 
@@ -107,10 +108,12 @@ Conditions — gateway flows, complex-gateway activation, multi-instance complet
 | `Fleans__Expressions__Processes` | `Fleans:Expressions:Processes` | `Fleans.Infrastructure` | `2` |
 | `Fleans__Expressions__MemoryLimitMegabytes` | `Fleans:Expressions:MemoryLimitMegabytes` | `Fleans.Infrastructure` | `128` |
 | `Fleans__Expressions__Timeout` | `Fleans:Expressions:Timeout` | `Fleans.Infrastructure` | `00:00:10` |
+| `Fleans__Expressions__HostPath` | `Fleans:Expressions:HostPath` | `Fleans.Infrastructure` | *(next to the running application)* — path of `Fleans.ExpressionHost.dll`. Only needed by custom engine builds that don't ship the dll next to the host; the startup error names this key when the dll is missing. |
 
 C# script tasks, conditions and compiled `ioMapping` expressions (`=…` sources other than a plain path or an integer) do not run in the silo's own process. Each silo starts up to `Processes` expression processes (`Fleans.ExpressionHost`, shipped in the `fleans-api` and `fleans-worker` images) the first time it needs one, and sends every evaluation to an idle one; when all are busy, evaluations wait their turn. Each process runs one evaluation at a time:
 
-- **Timeout:** an evaluation still running after `Timeout` is stopped by killing its process. The script task, the gateway or the mapping fails with a `TimeoutException`, which an error boundary event can catch, and the next evaluation gets a new process.
+- **Timeout:** an evaluation still running after `Timeout` is stopped by killing its process. `Timeout` applies only with `Isolation=Process`: with `Isolation=None`, script tasks use a fixed 10-second timeout, and conditions and mappings have none.
+ The script task, the gateway or the mapping fails with a `TimeoutException`, which an error boundary event can catch, and the next evaluation gets a new process.
 - **Memory:** each process has a .NET heap limit of `MemoryLimitMegabytes`. An expression that needs more fails with "ran out of memory" and its process is replaced; the silo's own memory is not touched.
 - **No secrets:** the processes start with an empty environment (only time zone, locale and the .NET root are passed on), so connection strings and tokens set as environment variables of the silo are not theirs to read.
 
@@ -275,7 +278,7 @@ Auth keys are **per-host** — the API and the Web admin UI use different OIDC f
 | Env var | Config key | Read at | Applies to |
 | --- | --- | --- | --- |
 | `Authentication__AllowAnonymous` | `Authentication:AllowAnonymous` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | `true` lets a host without `Authentication:Authority` start outside the `Development` environment. Default `false`: such a host fails at startup. See [Running without authentication](/fleans/reference/authentication/#running-without-authentication). |
-| `Authentication__Authority` | `Authentication:Authority` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | **All HTTP hosts.** OIDC issuer URL. Setting this enables JWT enforcement on every API and MCP endpoint and OIDC sign-in on the admin UI. Auth disabled when missing. |
+| `Authentication__Authority` | `Authentication:Authority` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | **All HTTP hosts.** OIDC issuer URL. Setting this enables JWT enforcement on every API and MCP endpoint and OIDC sign-in on the admin UI. When missing, a host starts only in `Development` or with `Authentication__AllowAnonymous=true`. On `Fleans.Web` it requires `Authentication__ClientId` too, or the admin UI fails at startup. |
 | `Authentication__Audience` | `Authentication:Audience` | `Fleans.Api`, `Fleans.Mcp` | JWT `aud` claim the host requires. Default: `"fleans-api"` (API), `"fleans-mcp"` (MCP). Setting it on the Web host has no effect. |
 | `Authentication__RequireHttpsMetadata` | `Authentication:RequireHttpsMetadata` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | Default `true`: the IdP's metadata must be served over HTTPS. Set `false` only for a local IdP on plain HTTP. |
 | `Authentication__RoleClaim` | `Authentication:RoleClaim` | `Fleans.Api`, `Fleans.Web` | Claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker`). Default: `"roles"`. Set the same value on both hosts. See [Authorization (roles)](/fleans/reference/authorization/). |
@@ -288,7 +291,8 @@ Auth keys are **per-host** — the API and the Web admin UI use different OIDC f
 | `Authentication__KnownProxies__N` | `Authentication:KnownProxies:N` | `Fleans.Web` | **Web only.** IP addresses of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are honoured, e.g. `Authentication__KnownProxies__0=10.0.0.5`. Default: none, so the headers are ignored. |
 | `Authentication__KnownNetworks__N` | `Authentication:KnownNetworks:N` | `Fleans.Web` | **Web only.** The same as CIDR ranges, e.g. `Authentication__KnownNetworks__0=10.0.0.0/8`. Behind a TLS-terminating proxy or Kubernetes Ingress set one of the two, or the admin UI builds an `http://` OIDC redirect URI. |
 
-With `Authentication:Authority` unset, the REST API, the gRPC external-task endpoint, the MCP server and the admin UI accept anonymous requests, and every role check allows everyone. The admin UI turns sign-in on only when `ClientId` is set as well.
+With `Authentication:Authority` unset, a host fails at startup outside `Development` unless `Authentication:AllowAnonymous=true`. When it does start that way, the REST API, the gRPC external-task endpoint, the MCP server and the admin UI accept anonymous requests, and every role check allows everyone. The admin UI needs `ClientId` as well as `Authority`: with an `Authority` and no `ClientId` it fails at startup instead of running open.
+
 
 See [Authentication](/fleans/reference/authentication/) for the full role-claim plan and reverse-proxy guidance.
 

@@ -98,7 +98,9 @@ Every release that introduces user-visible changes MUST update the version-pinne
 - `website/src/content/docs/guides/javascript-script-tasks.md`, `camunda-external-tasks.md` (plugin image tag)
 - `website/src/content/docs/guides/writing-custom-tasks.mdx` (`Fleans.ExternalTasks.Sdk --version`)
 - `website/src/content/docs/reference/assistant-backend-contract.md` (`fleans.engineVersion` example)
-- `website/src/content/docs/reference/self-hosting.md` (`PackageReference` versions)
+- `website/src/content/docs/reference/self-hosting.md` (`PackageReference` versions, `dotnet add package --version` and the verify path)
+- `website/src/content/docs/reference/load-testing.md` (the `tests/load` tarball of the release)
+
 - `website/src/content/docs/roadmap/v1.md` ("The current release is …")
 
 `grep -rn '<previous-version>' website/src/content/docs` (with and without the leading `v`) to catch any

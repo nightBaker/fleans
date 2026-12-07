@@ -95,6 +95,44 @@ gateway fails. The matching inclusive join waits for the branches that were actu
 As with the exclusive gateway, an outgoing flow with no condition that is not the default is never
 taken, and a gateway with several incoming and several outgoing flows is rejected.
 
+## Complex gateway — continue after N of M
+
+A `<complexGateway>` fork works like an inclusive fork: it starts every outgoing flow whose
+condition is `true`, else the `default` flow, else it fails. As a **join** it can continue before
+every branch has arrived. Without an `activationCondition` it waits for all of them, like a
+parallel join. With one, the engine evaluates the condition each time a token arrives; the first
+time it is `true` the gateway fires once, and tokens that arrive later are discarded.
+
+The `activationCondition` has its **own dialect**, unlike sequence-flow conditions:
+
+- Write `_context.` explicitly. Bare names and `${…}` are **not** rewritten here.
+- `_context._nroftoken` is the number of tokens that have arrived at the join so far (this one
+  included). Workflow variables are visible as `_context.<name>`.
+- It is a C# boolean expression, compiled at deploy. A condition that throws at run time fails the
+  gateway.
+
+Two of three approvals:
+
+```xml
+<parallelGateway id="askAll" />
+<complexGateway id="twoOfThree">
+  <activationCondition>_context._nroftoken &gt;= 2</activationCondition>
+</complexGateway>
+
+<sequenceFlow id="toA" sourceRef="askAll" targetRef="approveA" />
+<sequenceFlow id="toB" sourceRef="askAll" targetRef="approveB" />
+<sequenceFlow id="toC" sourceRef="askAll" targetRef="approveC" />
+<sequenceFlow id="aDone" sourceRef="approveA" targetRef="twoOfThree" />
+<sequenceFlow id="bDone" sourceRef="approveB" targetRef="twoOfThree" />
+<sequenceFlow id="cDone" sourceRef="approveC" targetRef="twoOfThree" />
+<sequenceFlow id="go" sourceRef="twoOfThree" targetRef="ship" />
+```
+
+The third branch is not cancelled when the gateway fires: it runs to the join, and its token is
+discarded there. If the third task must stop, put the approvals in a sub-process and end it with
+a terminate end event, or use a [multi-instance](/fleans/guides/multi-instance-activities/#completion-condition)
+task with a `completionCondition`, which cancels the remaining iterations.
+
 ## Writing conditions
 
 A `<conditionExpression>` is a C# boolean expression, evaluated with
@@ -114,10 +152,13 @@ token's scope:
 - Every condition is compiled at deploy; one that does not compile rejects the deploy and names the
   sequence flow.
 
-The same syntax applies to [conditional events](/fleans/concepts/bpmn-support/#conditional-events)
-and to a complex gateway's `activationCondition`. A multi-instance `completionCondition` is
-different: it sees only the `nrOf*` counters and needs explicit `_context.` — see
+The same syntax applies to [conditional events](/fleans/concepts/bpmn-support/#conditional-events).
+A complex gateway's `activationCondition` is different: it needs explicit `_context.` and reads the
+arrived-token count as `_context._nroftoken` — see
+[Complex gateway](#complex-gateway--continue-after-n-of-m). A multi-instance `completionCondition`
+also needs explicit `_context.` and sees only the `nrOf*` counters — see
 [Multi-Instance Activities](/fleans/guides/multi-instance-activities/#completion-condition).
+
 
 ## Timers
 

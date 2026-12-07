@@ -61,7 +61,11 @@ start with `{role}-`. Three silo values are accepted (case-insensitive), plus `A
 | `Combined` | `fleans-api` | Both. Single-silo topology for small deployments and dev. |
 | `Api` | — | Nothing: `fleans-api` runs as an Orleans client, not a silo, and serves only the REST API and the gRPC external-task endpoint. Needs at least one `Core` or `Combined` silo in the cluster. |
 
-Invalid values throw at startup. The simplest production topology is one `Combined` silo on a single PostgreSQL — see [Simplest start: one PostgreSQL](/fleans/guides/topology-single-postgres/); split into `Api` + `Core` + `Worker` when you need to scale or isolate them — see [Recommended for scale](/fleans/guides/topology-scalable/).
+The silo role `Worker` is unrelated to the token role `worker`, which lets an external-task worker
+process connect over gRPC (see [Authorization](/fleans/reference/authorization/#external-task-workers)).
+
+Invalid values throw at startup. The simplest production topology
+ is one `Combined` silo on a single PostgreSQL — see [Simplest start: one PostgreSQL](/fleans/guides/topology-single-postgres/); split into `Api` + `Core` + `Worker` when you need to scale or isolate them — see [Recommended for scale](/fleans/guides/topology-scalable/).
 
 ## Path 1 — Docker Compose
 
@@ -89,15 +93,19 @@ helm template fleans ./fleans-1.0.1-beta.tgz -n fleans -f values-prod.yaml > out
 
 With the defaults the output holds the `core-fleans` silo Deployment, the `fleans-web` and
 `fleans-mcp` Deployments, a `Service` for each of them (`fleans-core`, `fleans-web`,
-`fleans-mcp`), the `fleans-postgres` and `fleans-redis` StatefulSets with their Services, a
-generated Postgres password `Secret`, and the `fleans-silo` ServiceAccount, Role and RoleBinding
-for Kubernetes hosting. [What the chart deploys](/fleans/guides/self-host-helm/#what-the-chart-deploys)
+`fleans-mcp`), the `fleans-postgres` and `fleans-redis` StatefulSets with their Services,
+generated Postgres and Redis password `Secret`s, NetworkPolicies for Redis, PostgreSQL and the
+silos, and the `fleans-silo` ServiceAccount, Role and RoleBinding for Kubernetes hosting. [What the chart deploys](/fleans/guides/self-host-helm/#what-the-chart-deploys)
 lists every object and the values that turn it on. Render again for every new chart version.
 
 :::caution
-`helm template` cannot look up an existing `Secret`, so every render generates a new random
-Postgres password. Set `postgres.password` or `postgres.existingSecret` in your values, or the
-password changes each time you apply a new render.
+`helm template` cannot look up an existing `Secret`, so every render generates new random
+Postgres **and Redis** passwords. Set `postgres.password` or `postgres.existingSecret`, and
+`redis.password` or `redis.existingSecret`, in your values. Otherwise the passwords change each
+time you apply a new render (Argo CD, Flux or any GitOps re-apply): the running database keeps the
+old password while restarted pods read the new `Secret`, and clustering, reminders and streams fail
+to authenticate.
+
 :::
 
 ### Apply
@@ -262,9 +270,12 @@ docker run -d --name fleans-worker --restart on-failure --network host \
   --env-file fleans.env \
   ghcr.io/nightbaker/fleans-worker:1.0.1-beta
 
-# Host C (10.0.0.23): admin UI on :8080
+# Host C (10.0.0.23): admin UI on :8080 — needs its OIDC client next to the shared authority,
+# or it fails at startup
 docker run -d --name fleans-web --restart on-failure --network host \
   --env-file fleans.env \
+  -e Authentication__ClientId=fleans-web -e Authentication__ClientSecret=change-me \
+
   ghcr.io/nightbaker/fleans-web:1.0.1-beta
 ```
 
@@ -399,7 +410,7 @@ running workflows, how long failover takes, and what clients must retry:
 
 ### New releases
 
-Until 1.0.0 a new release starts on fresh, empty stores: schemas, journal events and stream
+Until the 1.0.0 GA release a new release starts on fresh, empty stores: schemas, journal events and stream
 payloads change in place, and nothing converts the old data. Rolling the new image over an existing
 database is not supported. Stand up the new release next to the old one — a **different**
 `ClusterId` and its **own** Redis / Kafka and databases — move new traffic to it, and remove the

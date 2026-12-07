@@ -289,7 +289,7 @@ The Orleans Dashboard is served by the Web admin UI (`fleans-web`; the service i
 
 **It is only mapped in two cases**, because without authentication it would expose cluster internals to anyone who can reach the UI:
 
-- **Web authentication is on** — both `Authentication__Authority` and `Authentication__ClientId` are set on `fleans-web` (see [Authentication](/fleans/reference/authentication/)). The dashboard then sits behind the same OIDC login as the rest of the UI.
+- **Web authentication is on** — both `Authentication__Authority` and `Authentication__ClientId` are set on `fleans-web` (see [Authentication](/fleans/reference/authentication/)). The dashboard then sits behind the same OIDC login as the rest of the UI, and only callers with the `admin` role get in; everyone else gets `403`.
 - **The environment is `Development`** (`ASPNETCORE_ENVIRONMENT=Development` on `fleans-web`). The dashboard is then open to anyone, and the host logs a warning at startup.
 
 Neither the Compose bundle nor the Helm chart sets either by default, so on a default install `/dashboard` returns 404. Use the [OTLP metrics](#metrics-opentelemetry) instead, or enable Web authentication.
@@ -320,6 +320,8 @@ When `Authentication:Authority` and `Authentication:ClientId` are both configure
 1. Anonymous request → 302 → IdP login.
 2. IdP callback → cookie issued.
 3. Bounce to `/dashboard?<original-querystring>`.
+4. A signed-in caller without the `admin` role → 403.
+
 
 See [Authentication § Behaviour when enabled](/fleans/reference/authentication/#behaviour-when-enabled) for the full guard.
 

@@ -129,6 +129,53 @@ for membership and timers in production, prefer Postgres. Details per layout are
 Run **at least two Core silos** (three is better: a silo is declared dead by votes of the others),
 and spread them over nodes or availability zones.
 
+### Spreading Core silos with the Helm chart
+
+The chart has no topology spread constraints and no PodDisruptionBudget of its own, but each
+workload takes an `affinity` block. Prefer a different zone (and node) for each Core pod:
+
+```yaml
+# values-ha.yaml
+core:
+  replicas: 3
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: topology.kubernetes.io/zone
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/instance: fleans      # your release name
+                app.kubernetes.io/component: core
+        - weight: 50
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/instance: fleans
+                app.kubernetes.io/component: core
+```
+
+Use `requiredDuringSchedulingIgnoredDuringExecution` instead when you have at least as many zones
+as Core replicas and would rather leave a pod pending than co-locate it.
+
+Until the chart ships one, create a PodDisruptionBudget yourself, so a `kubectl drain` or a node
+upgrade evicts one Core pod at a time:
+
+```yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: fleans-core
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: fleans      # your release name
+      app.kubernetes.io/component: core
+```
+
 ## Detect and respond
 
 One row per failure an operator has to handle. The EventIds are in
@@ -144,7 +191,8 @@ the images log at Warning by default, which keeps every signal below.
 | Membership store unreachable | No silo can join; Warnings 11411 repeat; new pods stay unready | Running silos keep serving | Restore it before restarting or scaling silos — nothing can join or be declared dead until it is back |
 | Reminder store unreachable or empty | Timers fire late (`fleans.timer.lag`); arming a timer fails its activity; after an empty restart timers never fire, with no error | Unreachable: timers fire once it is back. Empty: **every pending timer is lost** | Unreachable: restore it. Empty: restore the reminders from a backup taken with the database ([Backup and restore](/fleans/guides/backup-restore/)); otherwise move each waiting instance on through the API |
 | Redis failover (replica promoted) | Redis client reconnect errors; `/health` fails briefly on hosts that use Redis | Writes acknowledged by the old primary but not yet replicated are lost: possibly a timer armed or a stream entry published in the last moments | Running silos carry on against the new primary; a silo that finds itself declared dead in the promoted copy shuts down and, with a restart policy, joins again. Check instances that armed a timer or started a custom task around the failover. Prefer Postgres for membership and reminders in production |
-| Kafka unreachable | `fleans.kafka.consumer.lag` stops moving or grows; Warnings 11108 / 11109, Error 11114; Error 1169 — custom tasks that start fail | Records already in Kafka are kept and delivered when it is back; custom tasks started during the outage failed | Restore the brokers. Instances whose custom task failed with 1169 are failed (or caught by an error boundary); start them again. Watch the dead-letter topic (Warning 12000) if enabled |
+| Kafka unreachable | `fleans.kafka.consumer.lag` stops moving or grows; Warnings 11108 / 11109, Error 11114; Error 1169 — custom tasks that start fail | Expected, not yet drill-tested: records already in Kafka are kept and delivered when it is back (the Kafka provider's failure modes are [not tested yet](/fleans/reference/streaming/#production-readiness-gaps)); custom tasks started during the outage failed |
+ Restore the brokers. Instances whose custom task failed with 1169 are failed (or caught by an error boundary); start them again. Watch the dead-letter topic (Warning 12000) if enabled |
 | A stream event keeps failing | Skipped after `Fleans:Streaming:MaxEventDeliveryTime` without a log line; a custom task stays executing, a list stays behind | The event | [A stream event was skipped](/fleans/reference/troubleshooting-common-issues/#a-stream-event-was-skipped-a-custom-task-never-runs-or-a-list-never-updates) |
 
 ## Health endpoints
@@ -178,7 +226,7 @@ unavailable, 25 % surge), which replaces a three-replica Deployment one pod at a
 [Deployment → Update strategy](/fleans/reference/deployment/#update-strategy) has the commands for
 Kubernetes, Compose and your own containers.
 
-A new release is not a rolling restart. Until 1.0.0 it starts on fresh, empty stores and cannot
+A new release is not a rolling restart. Until the 1.0.0 GA release it starts on fresh, empty stores and cannot
 run next to the previous one in the same cluster — see [Upgrading](/fleans/guides/upgrading/).
 
 ## Run the drill yourself

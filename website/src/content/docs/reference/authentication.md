@@ -189,12 +189,13 @@ Browser users don't hold raw JWTs. The canonical pattern for server-side web app
 }
 ```
 
-Auth on iff **both** `Authority` AND `ClientId` are non-empty (single source of truth — same key namespace as the API). The shipped `appsettings.json` carries no `Authentication` block; a documented copy lives at [`src/Fleans/Fleans.Web/appsettings.example.jsonc`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.Web/appsettings.example.jsonc) and is not loaded at runtime.
+Sign-in is on when **both** `Authority` and `ClientId` are set (same key namespace as the API). An `Authority` without a `ClientId` is a half-configured sign-in, so `Fleans.Web` **fails at startup** with "Authentication:Authority is set but Authentication:ClientId is not". With no `Authority` at all the admin UI starts only in `Development` or with `Authentication:AllowAnonymous=true` (see [Running without authentication](#running-without-authentication)). The shipped `appsettings.json` carries no `Authentication` block; a documented copy lives at [`src/Fleans/Fleans.Web/appsettings.example.jsonc`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.Web/appsettings.example.jsonc) and is not loaded at runtime.
 
 | Key | Required | Default | Description |
 |-----|----------|---------|-------------|
-| `Authority` | Yes (to enable auth) | *(absent — auth disabled)* | OIDC issuer URL. |
-| `ClientId` | Yes (to enable auth) | *(absent)* | OAuth client id registered with the IdP. Must be a confidential client. |
+| `Authority` | Yes (to enable auth) | *(absent — starts only in `Development` or with `AllowAnonymous=true`)* | OIDC issuer URL. |
+| `ClientId` | Yes when `Authority` is set | *(absent)* | OAuth client id registered with the IdP. Must be a confidential client. An `Authority` without it fails startup. |
+
 | `ClientSecret` | Yes when auth on | — | Confidential-client secret. Use `dotnet user-secrets` in dev; env var `Authentication__ClientSecret` (or a Secret/Key Vault binding) in prod. **Never commit.** |
 | `RequireHttpsMetadata` | No | `true` | Set to `false` only for local Keycloak dev mode (HTTP). |
 | `CookieExpireMinutes` | No | `60` | Sliding session cookie lifetime. Mirror the IdP's access-token / management-page session lifetime so admin sessions in the UI and tokens used against the API don't drift apart. |
