@@ -94,9 +94,10 @@ Every Fleans package you install from nuget.org carries nuget.org's **repository
 
 ```bash
 # Resolve the package, then verify the signature on the restored .nupkg in your global packages cache.
-dotnet add package Fleans.ExternalTasks.Sdk
+dotnet add package Fleans.ExternalTasks.Sdk --version 1.0.1-beta
 dotnet nuget verify --all \
-  ~/.nuget/packages/fleans.externaltasks.sdk/<version>/fleans.externaltasks.sdk.<version>.nupkg
+  ~/.nuget/packages/fleans.externaltasks.sdk/1.0.1-beta/fleans.externaltasks.sdk.1.0.1-beta.nupkg
+
 ```
 
 `verify --all` exits `0` and reports a valid **repository** signature; it fails (`NU3004`) if the package is unsigned or has been tampered with after nuget.org signed it.

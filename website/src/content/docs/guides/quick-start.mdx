@@ -18,7 +18,11 @@ sample workflow through the admin UI, and starts an instance via the REST API.
 - **Docker Engine 24+** with the Compose v2 plugin (`docker compose version`).
 - **`unzip`**, and either the **`gh` CLI** signed in to GitHub (`gh auth status`) or `curl` — see
   the two tabs below.
+- **A POSIX shell** for `./init-env.sh` (it uses `bash`, `grep`, `awk`, `od` and `head`): Linux or
+  macOS, or WSL2 / Git Bash on Windows. If the script lost its execute bit (for example when the zip
+  was extracted with Windows Explorer), run it as `bash init-env.sh`.
 - **~2 GB free disk** for images and the Postgres data volume.
+
 
 No .NET SDK, no source checkout — the bundle pulls signed container images from
 `ghcr.io/nightbaker/fleans-*`.

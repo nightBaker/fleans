@@ -75,7 +75,10 @@ docker compose ps
 `init-env.sh` runs once per installation. The bundle is a public download, so it carries no
 passwords: the script writes a random `ORLEANS_REDIS_PASSWORD` and `POSTGRES_PASSWORD` (192 bits
 each) into `.env` on your machine and restricts the file to your user. Without them
-`docker compose up` stops with `required variable POSTGRES_PASSWORD is missing a value`. Running
+`docker compose up` stops with an error that starts with `required variable` and names
+`ORLEANS_REDIS_PASSWORD` or `POSTGRES_PASSWORD` (whichever Compose checks first), followed by the
+bundle's hint `is not set. Run ./init-env.sh once before the first docker compose up`.
+ Running
 the script again keeps the passwords it finds. To choose your own, write them into `.env`
 instead; use letters and digits only, because the same value goes into connection strings and a
 Redis URL.
