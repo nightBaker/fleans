@@ -57,6 +57,42 @@ window.fleansUiTheme = (function () {
     };
 })();
 
+// Side rail collapsed to icons only (MainLayout's toggle). Stored in localStorage and written to
+// <html data-rail="collapsed"> here, before the page paints, so a collapsed rail never flashes wide.
+window.fleansRail = (function () {
+    var STORAGE_KEY = 'fleans.railCollapsed';
+
+    function apply(collapsed) {
+        if (collapsed) document.documentElement.dataset.rail = 'collapsed';
+        else delete document.documentElement.dataset.rail;
+    }
+
+    function isCollapsed() {
+        try {
+            return window.localStorage.getItem(STORAGE_KEY) === 'true';
+        } catch (e) {
+            return false;
+        }
+    }
+
+    apply(isCollapsed());
+
+    return {
+        isCollapsed: function () {
+            return document.documentElement.dataset.rail === 'collapsed';
+        },
+        // Applies at once; storage failures only lose the choice for the next page load.
+        set: function (collapsed) {
+            apply(collapsed);
+            try {
+                window.localStorage.setItem(STORAGE_KEY, collapsed ? 'true' : 'false');
+            } catch (e) {
+                // Private mode / storage disabled: the rail still changes for this page.
+            }
+        }
+    };
+})();
+
 window.fleansOrbit = {
     // Fluent writes the resolved theme ("dark", "light", "system-dark", ...) on <body data-theme>.
     isDark: function () {

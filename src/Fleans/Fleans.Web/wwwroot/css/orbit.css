@@ -265,6 +265,66 @@ body[data-theme$="dark"] {
     height: 20px;
 }
 
+.orbit-rail__toggle {
+    flex: none;
+    width: 44px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--o-muted);
+    cursor: pointer;
+}
+
+.orbit-rail__toggle:hover {
+    background: var(--o-accentsoft);
+    color: var(--o-text);
+}
+
+.orbit-rail__toggle svg {
+    width: 18px;
+    height: 18px;
+}
+
+/* Collapsed rail (html[data-rail], js/orbit.js): a 56px column of icons. Labels stay in the
+   accessibility tree, visually hidden, and each item's title shows it on hover. Desktop only:
+   the ≤768px strip ignores it and hides the toggle. */
+@media (min-width: 769px) {
+    html[data-rail="collapsed"] .orbit-rail {
+        flex-basis: 56px;
+    }
+
+    html[data-rail="collapsed"] .orbit-nav a,
+    html[data-rail="collapsed"] .orbit-rail__end a {
+        width: 44px;
+        min-height: 44px;
+    }
+
+    html[data-rail="collapsed"] .orbit-nav a > span,
+    html[data-rail="collapsed"] .orbit-rail__end a > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    html[data-rail="collapsed"] .orbit-nav a.active::before,
+    html[data-rail="collapsed"] .orbit-rail__end a.active::before {
+        top: 10px;
+        bottom: 10px;
+    }
+
+    html[data-rail="collapsed"] .orbit-rail__toggle svg {
+        transform: rotate(180deg);
+    }
+}
+
 /* ---- Top bar --------------------------------------------------------------------------------- */
 
 .orbit-shell {
@@ -1552,6 +1612,10 @@ body[data-theme$="dark"] {
 
     .orbit-nav a.active::before,
     .orbit-rail__end a.active::before {
+        display: none;
+    }
+
+    .orbit-rail__toggle {
         display: none;
     }
 
