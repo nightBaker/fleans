@@ -158,7 +158,7 @@ name: fleans-scalable
 
 x-pg: &pg
   POSTGRES_USER: postgres
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fleans}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
 
 x-fleans-env: &fleans-env
   # No identity provider in this example: say so, or the hosts refuse to start. Remove it once
@@ -168,16 +168,16 @@ x-fleans-env: &fleans-env
   Orleans__ClusterId: fleans
   Persistence__Provider: Postgres
   # Read model and the other grain state: written on the primary, read from the replica.
-  ConnectionStrings__fleans: "Host=postgres;Database=fleans;Username=postgres;Password=${POSTGRES_PASSWORD:-fleans}"
-  ConnectionStrings__fleans-query: "Host=postgres-replica;Database=fleans;Username=postgres;Password=${POSTGRES_PASSWORD:-fleans}"
+  ConnectionStrings__fleans: "Host=postgres;Database=fleans;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+  ConnectionStrings__fleans-query: "Host=postgres-replica;Database=fleans;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
   # Journal and snapshots: Citus, sharded by InstanceId.
   Persistence__Journal__Provider: Citus
-  ConnectionStrings__fleans-journal: "Host=citus-coord;Database=journal;Username=postgres;Password=${POSTGRES_PASSWORD:-fleans}"
+  ConnectionStrings__fleans-journal: "Host=citus-coord;Database=journal;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
   # Membership and reminders: their own small database.
   Fleans__Clustering__Provider: Postgres
-  ConnectionStrings__fleans-cluster: "Host=postgres-ops;Database=ops;Username=postgres;Password=${POSTGRES_PASSWORD:-fleans}"
+  ConnectionStrings__fleans-cluster: "Host=postgres-ops;Database=ops;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
   Fleans__Reminders__Provider: Postgres
-  ConnectionStrings__fleans-reminders: "Host=postgres-ops;Database=ops;Username=postgres;Password=${POSTGRES_PASSWORD:-fleans}"
+  ConnectionStrings__fleans-reminders: "Host=postgres-ops;Database=ops;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
   # Streams: Kafka.
   Fleans__Streaming__Provider: Kafka
   Fleans__Streaming__Kafka__Brokers: "kafka:9092"
@@ -216,7 +216,7 @@ services:
   citus-w2: *citus
   citus-setup:
     image: ${CITUS_IMAGE:-citusdata/citus:12.1}
-    environment: { PGPASSWORD: "${POSTGRES_PASSWORD:-fleans}" }
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}" }
     entrypoint: ["bash", "-c"]
     command:
       - >-
@@ -242,7 +242,7 @@ services:
   postgres-replica:
     image: postgres:16-alpine
     user: postgres
-    environment: { PGPASSWORD: "${POSTGRES_PASSWORD:-fleans}" }
+    environment: { PGPASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}" }
     entrypoint: ["bash", "-c"]
     command:
       - >-
@@ -309,7 +309,7 @@ services:
     image: ${FLEANS_PLUGINS_IMAGE:-ghcr.io/nightbaker/fleans-plugins:1.0.1-beta}
     environment:
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans-core:8080"
-      ConnectionStrings__camunda-external-tasks: "Host=postgres;Database=camunda_external_tasks;Username=postgres;Password=${POSTGRES_PASSWORD:-fleans}"
+      ConnectionStrings__camunda-external-tasks: "Host=postgres;Database=camunda_external_tasks;Username=postgres;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
     restart: on-failure
     depends_on:
       fleans-core: { condition: service_healthy }
@@ -318,7 +318,7 @@ services:
   fleans-api:
     image: ${FLEANS_API_IMAGE:-ghcr.io/nightbaker/fleans-api:1.0.1-beta}
     environment: { <<: *fleans-env, Fleans__Role: Api }
-    ports: ["8081:8080"]
+    ports: ["127.0.0.1:8081:8080"]
     restart: on-failure
     depends_on:
       fleans-core: { condition: service_healthy }
@@ -326,7 +326,7 @@ services:
   fleans-web:
     image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.1-beta}
     environment: *fleans-env
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     restart: on-failure
     depends_on:
       fleans-core: { condition: service_healthy }
@@ -335,12 +335,18 @@ services:
 </details>
 
 ```bash
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 docker compose up -d --wait
 ```
 
 `citusdata/citus` is published for `amd64` only; on an ARM machine it runs under emulation and is
 slow. The admin UI is on <http://localhost:8080>, the REST API on <http://localhost:8081> (the same ports
-as the Compose bundle). Scale a
+as the Compose bundle). Like the bundle, the file runs without authentication, so it publishes those
+ports on `127.0.0.1` only and refuses to start without a generated `POSTGRES_PASSWORD`. To serve
+other machines, turn on [authentication](/fleans/reference/authentication/) first and then drop the
+`127.0.0.1:` prefix — see the bundle's [`FLEANS_BIND_ADDRESS` and `AUTH_ALLOW_ANONYMOUS`](/fleans/guides/self-host-docker-compose/#2-run-the-stack).
+Scale a
+
 silo role with `docker compose up -d --scale fleans-core=3` (the silos publish no host ports).
 
 ## Sizing and scaling

@@ -48,7 +48,7 @@ x-fleans-env: &fleans-env
   # Authentication__Authority is set (see the authentication reference).
   Authentication__AllowAnonymous: "true"
   Persistence__Provider: Postgres
-  ConnectionStrings__fleans: "Host=postgres;Database=fleans;Username=fleans;Password=${POSTGRES_PASSWORD:-fleans}"
+  ConnectionStrings__fleans: "Host=postgres;Database=fleans;Username=fleans;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
   Fleans__Clustering__Provider: Postgres
   Fleans__Reminders__Provider: Postgres
   Fleans__Streaming__Provider: Memory
@@ -69,7 +69,7 @@ services:
     environment:
       POSTGRES_DB: fleans
       POSTGRES_USER: fleans
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fleans}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fleans -d fleans"]
@@ -83,7 +83,7 @@ services:
       Fleans__Role: Combined
       shutdownTimeoutSeconds: "50"
     stop_grace_period: 60s   # leave the membership table before SIGKILL
-    ports: ["8081:8080"]
+    ports: ["127.0.0.1:8081:8080"]
     healthcheck: *http-health
     depends_on:
       postgres: { condition: service_healthy }
@@ -92,7 +92,7 @@ services:
   fleans-web:
     image: ${FLEANS_WEB_IMAGE:-ghcr.io/nightbaker/fleans-web:1.0.1-beta}
     environment: *fleans-env
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
     depends_on:
       fleans: { condition: service_healthy }
     restart: unless-stopped
@@ -102,8 +102,8 @@ services:
     environment:
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans:8080"
       # The Camunda external-task plugin's table, in its own database on the same server.
-      ConnectionStrings__camunda-external-tasks: "Host=postgres;Database=camunda_external_tasks;Username=fleans;Password=${POSTGRES_PASSWORD:-fleans}"
-    ports: ["8082:8080"]
+      ConnectionStrings__camunda-external-tasks: "Host=postgres;Database=camunda_external_tasks;Username=fleans;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+    ports: ["127.0.0.1:8082:8080"]
     depends_on:
       fleans: { condition: service_healthy }
     restart: unless-stopped
@@ -120,6 +120,13 @@ docker compose up -d --wait
 The admin UI is on <http://localhost:8080>, the REST API on
 <http://localhost:8081> (the same ports as the Compose bundle), and the plugin worker serves the Camunda `/engine-rest` API on
 <http://localhost:8082>. Drop the `fleans-plugins` service if you don't use the plugins.
+
+Like the Compose bundle, this file runs without authentication, so it publishes its ports on
+`127.0.0.1` only and refuses to start without a generated `POSTGRES_PASSWORD`. To serve other
+machines, turn on [authentication](/fleans/reference/authentication/) first and then drop the
+`127.0.0.1:` prefix, as the bundle's [`FLEANS_BIND_ADDRESS` and `AUTH_ALLOW_ANONYMOUS`](/fleans/guides/self-host-docker-compose/#2-run-the-stack)
+explanation describes.
+
 
 To use a PostgreSQL server you already have, delete the `postgres` service and point
 `ConnectionStrings__fleans` (and the Camunda plugin's connection string) at it.
