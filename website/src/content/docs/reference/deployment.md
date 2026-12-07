@@ -89,15 +89,19 @@ helm template fleans ./fleans-1.0.1-beta.tgz -n fleans -f values-prod.yaml > out
 
 With the defaults the output holds the `core-fleans` silo Deployment, the `fleans-web` and
 `fleans-mcp` Deployments, a `Service` for each of them (`fleans-core`, `fleans-web`,
-`fleans-mcp`), the `fleans-postgres` and `fleans-redis` StatefulSets with their Services, a
-generated Postgres password `Secret`, and the `fleans-silo` ServiceAccount, Role and RoleBinding
-for Kubernetes hosting. [What the chart deploys](/fleans/guides/self-host-helm/#what-the-chart-deploys)
+`fleans-mcp`), the `fleans-postgres` and `fleans-redis` StatefulSets with their Services,
+generated Postgres and Redis password `Secret`s, NetworkPolicies for Redis, PostgreSQL and the
+silos, and the `fleans-silo` ServiceAccount, Role and RoleBinding for Kubernetes hosting. [What the chart deploys](/fleans/guides/self-host-helm/#what-the-chart-deploys)
 lists every object and the values that turn it on. Render again for every new chart version.
 
 :::caution
-`helm template` cannot look up an existing `Secret`, so every render generates a new random
-Postgres password. Set `postgres.password` or `postgres.existingSecret` in your values, or the
-password changes each time you apply a new render.
+`helm template` cannot look up an existing `Secret`, so every render generates new random
+Postgres **and Redis** passwords. Set `postgres.password` or `postgres.existingSecret`, and
+`redis.password` or `redis.existingSecret`, in your values. Otherwise the passwords change each
+time you apply a new render (Argo CD, Flux or any GitOps re-apply): the running database keeps the
+old password while restarted pods read the new `Secret`, and clustering, reminders and streams fail
+to authenticate.
+
 :::
 
 ### Apply
@@ -262,9 +266,12 @@ docker run -d --name fleans-worker --restart on-failure --network host \
   --env-file fleans.env \
   ghcr.io/nightbaker/fleans-worker:1.0.1-beta
 
-# Host C (10.0.0.23): admin UI on :8080
+# Host C (10.0.0.23): admin UI on :8080 — needs its OIDC client next to the shared authority,
+# or it fails at startup
 docker run -d --name fleans-web --restart on-failure --network host \
   --env-file fleans.env \
+  -e Authentication__ClientId=fleans-web -e Authentication__ClientSecret=change-me \
+
   ghcr.io/nightbaker/fleans-web:1.0.1-beta
 ```
 

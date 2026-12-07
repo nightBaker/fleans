@@ -275,7 +275,7 @@ Auth keys are **per-host** — the API and the Web admin UI use different OIDC f
 | Env var | Config key | Read at | Applies to |
 | --- | --- | --- | --- |
 | `Authentication__AllowAnonymous` | `Authentication:AllowAnonymous` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | `true` lets a host without `Authentication:Authority` start outside the `Development` environment. Default `false`: such a host fails at startup. See [Running without authentication](/fleans/reference/authentication/#running-without-authentication). |
-| `Authentication__Authority` | `Authentication:Authority` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | **All HTTP hosts.** OIDC issuer URL. Setting this enables JWT enforcement on every API and MCP endpoint and OIDC sign-in on the admin UI. Auth disabled when missing. |
+| `Authentication__Authority` | `Authentication:Authority` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | **All HTTP hosts.** OIDC issuer URL. Setting this enables JWT enforcement on every API and MCP endpoint and OIDC sign-in on the admin UI. When missing, a host starts only in `Development` or with `Authentication__AllowAnonymous=true`. On `Fleans.Web` it requires `Authentication__ClientId` too, or the admin UI fails at startup. |
 | `Authentication__Audience` | `Authentication:Audience` | `Fleans.Api`, `Fleans.Mcp` | JWT `aud` claim the host requires. Default: `"fleans-api"` (API), `"fleans-mcp"` (MCP). Setting it on the Web host has no effect. |
 | `Authentication__RequireHttpsMetadata` | `Authentication:RequireHttpsMetadata` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | Default `true`: the IdP's metadata must be served over HTTPS. Set `false` only for a local IdP on plain HTTP. |
 | `Authentication__RoleClaim` | `Authentication:RoleClaim` | `Fleans.Api`, `Fleans.Web` | Claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker`). Default: `"roles"`. Set the same value on both hosts. See [Authorization (roles)](/fleans/reference/authorization/). |
@@ -288,7 +288,8 @@ Auth keys are **per-host** — the API and the Web admin UI use different OIDC f
 | `Authentication__KnownProxies__N` | `Authentication:KnownProxies:N` | `Fleans.Web` | **Web only.** IP addresses of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are honoured, e.g. `Authentication__KnownProxies__0=10.0.0.5`. Default: none, so the headers are ignored. |
 | `Authentication__KnownNetworks__N` | `Authentication:KnownNetworks:N` | `Fleans.Web` | **Web only.** The same as CIDR ranges, e.g. `Authentication__KnownNetworks__0=10.0.0.0/8`. Behind a TLS-terminating proxy or Kubernetes Ingress set one of the two, or the admin UI builds an `http://` OIDC redirect URI. |
 
-With `Authentication:Authority` unset, the REST API, the gRPC external-task endpoint, the MCP server and the admin UI accept anonymous requests, and every role check allows everyone. The admin UI turns sign-in on only when `ClientId` is set as well.
+With `Authentication:Authority` unset, a host fails at startup outside `Development` unless `Authentication:AllowAnonymous=true`. When it does start that way, the REST API, the gRPC external-task endpoint, the MCP server and the admin UI accept anonymous requests, and every role check allows everyone. The admin UI needs `ClientId` as well as `Authority`: with an `Authority` and no `ClientId` it fails at startup instead of running open.
+
 
 See [Authentication](/fleans/reference/authentication/) for the full role-claim plan and reverse-proxy guidance.
 

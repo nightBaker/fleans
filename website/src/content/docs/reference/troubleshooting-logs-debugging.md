@@ -48,8 +48,9 @@ Ranges are allocated per component. Numbers inside a range that are not listed a
 | 6000–6006, 6050 | `ProcessDefinitionGrain` — deploy, enable, disable; 6006 hosts not told that start events changed (Warning); 6050 definition loaded into a silo's cache (Debug) |
 | 7000–7023 | `WorkflowCommandService` — 7020 deployment request submitted; 7021 completing / 7022 failing an activity instance through the API; 7023 a start outlasted the call timeout and may still be running, the API answered `202` with its id (Warning) |
 | 8000–8003, 8011–8013 | `TimerStartEventSchedulerGrain` — timer start events (8011 cycle re-armed, 8012 fire skipped because the process is disabled, 8013 fire skipped because the latest version has no timer start event — the scheduler stops, Warning) |
-| 8004–8010 | `/UserTasks/*` — 8009 body `UserId` differs from the token, 8010 token without a user-id claim (Warning) |
-| 8100 | Unhandled exception in the API request pipeline (Error) |
+| 8004–8010, 8014 | `/UserTasks/*` — 8009 body `UserId` differs from the token, 8010 token without a user-id claim, 8014 unclaim or fail by a caller who neither holds the claim nor is an operator (Warning) |
+| 8015 | `Authentication:UserIdClaim` left at its default `preferred_username`, logged once at API startup (Warning) |
+| 8100–8101 | API request pipeline — 8100 unhandled exception (Error); 8101 a request failed with a 4xx whose exception text was not returned to the caller (Warning) |
 | 8200–8201 | `/Deployments/*` — body `UserId` differs from the token (8200), token without a user-id claim (8201) (Warning) |
 | 8300–8302 | [Admission control](/fleans/reference/configuration/#admission-control) (`fleans-api`): 8300 limit lowered (Warning), 8301 limit raised, 8302 request rejected with 429 (both Debug) |
 | 9000–9009 | `MessageCorrelationGrain` — message subscriptions registered / removed and deliveries; 9003 the subscription was stale — its instance no longer waits, the message is reported undelivered (Warning) |
@@ -76,7 +77,9 @@ Ranges are allocated per component. Numbers inside a range that are not listed a
 | 14400–14405 | Messages sent with an `IdempotencyKey` — 14400 a repeat answered with the first outcome; 14404 an interrupted send resumed with its recorded instance ids (Warning) |
 | 14500–14599 | [External workers](/fleans/guides/external-workers/) over gRPC — 14500 dispatching; 14502 no worker took the task, 14504 worker disconnected, 14505 execution timeout (Warning); 14510 task failed (Error); 14511 reporting the failure to the instance failed (Critical); 14530/14531 worker joined / left a pool, 14532 lease expired, 14533 worker refused (Warning); 14520 report from a worker identity the task was not dispatched to (Warning); 14517 a task lost its claim while its worker ran it, cancelled on the worker (Warning); 14518 renewing or releasing a claim failed, the lease runs out on its own (Warning); 14540/14541 worker connected / disconnected, 14546 subscription refused: task type not granted (Warning), 14547 worker endpoint unauthenticated at startup (Warning); 14570–14599 are logged by the worker SDK in your worker process |
 | 14600–14602 | Instance migration batches — 14600 started, 14601 finished with counts, 14602 an instance failed (Warning) |
-| 14900–14904 | [Expression processes](/fleans/reference/configuration/#expression-isolation) — 14900 a process started (Debug); 14901 a script, condition or mapping ran past `Fleans:Expressions:Timeout` and its process was killed (Warning); 14902 a process ended during an evaluation — out of stack or memory (Warning); 14903 an expression ran out of memory, its process is replaced (Warning); 14904 a line the process wrote to stderr (Debug) |
+| 14800 | `{Host} runs WITHOUT authentication` — a host started without `Authentication:Authority`, in `Development` or with `Authentication:AllowAnonymous=true` (Warning) |
+| 14900–14904 |
+ [Expression processes](/fleans/reference/configuration/#expression-isolation) — 14900 a process started (Debug); 14901 a script, condition or mapping ran past `Fleans:Expressions:Timeout` and its process was killed (Warning); 14902 a process ended during an evaluation — out of stack or memory (Warning); 14903 an expression ran out of memory, its process is replaced (Warning); 14904 a line the process wrote to stderr (Debug) |
 
 ## Log-scope fields
 

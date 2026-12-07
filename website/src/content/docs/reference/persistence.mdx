@@ -72,7 +72,9 @@ extraEnv:
 ```bash
 kubectl create secret generic my-external-pg-secret \
   --from-literal=connection-string='Host=my-external-pg.example.com;Port=5432;Database=fleans;Username=fleans;Password=...'
-helm install fleans ./fleans-1.0.1-beta.tgz -f values-external-pg.yaml
+helm install fleans ./fleans-1.0.1-beta.tgz -f values-external-pg.yaml \
+  --set auth.allowAnonymous=true   # or auth.authority=… (see Authentication)
+
 ```
 
 `extraEnv` accepts either `value: "..."` (literal — convenient for `--set` one-liners) or `valueFrom.secretKeyRef` (GitOps-friendly — recommended for production credentials). Both shapes reach the `core`, `worker`, `api`, `web` and `mcp` pods; the `plugins` worker takes `plugins.env` instead.

@@ -38,8 +38,9 @@ The lifecycle states are `Created → Claimed ⇆ Created → Claimed → Comple
 | Claimed | `POST /UserTasks/{id}/unclaim` | Created | with authentication on: the user holding the claim, or an operator; see [Who can unclaim?](#who-can-unclaim) |
 | Claimed | `POST /UserTasks/{id}/complete` (with `expectedOutputs`) | Completed | yes — caller must equal `claimedBy` |
 | Completed | (terminal) | — | — |
-| Created / Claimed | `POST /UserTasks/{id}/fail`, or an error boundary on the task | Failed (terminal) | — |
-| Created / Claimed | `POST /UserTasks/{id}/cancel`, an interrupting boundary, an event sub-process, or the end of its enclosing scope | Cancelled (terminal) | — |
+| Created / Claimed | `POST /UserTasks/{id}/fail`, or an error boundary on the task | Failed (terminal) | with authentication on: the user holding the claim, or an operator |
+| Created / Claimed | `POST /UserTasks/{id}/cancel`, an interrupting boundary, an event sub-process, or the end of its enclosing scope | Cancelled (terminal) | with authentication on: the `operator` role (the REST call only) |
+
 
 > The stored task keeps the state it ended in, so history tells a cancelled task from a completed one. After a task reaches `Completed`, `Failed` or `Cancelled`, `claim`, `unclaim`, `complete` and `GET /UserTasks/{id}` return **404** — the task is no longer in the active-task registry. `fail` and `cancel` on a finished task return **200** and change nothing.
 

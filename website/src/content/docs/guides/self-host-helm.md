@@ -111,7 +111,9 @@ objects are `core-fleans`, `fleans-core`, `fleans-web` and so on.
 | MCP server — Deployment + Service | `<fullname>-mcp` | `fleans-mcp` · 5200 | `mcp.enabled=true` |
 | Custom-task worker — Deployment (no Service) | `<fullname>-plugins` | `fleans-plugins` · 8080 | `plugins.enabled=false` |
 | PostgreSQL — StatefulSet + Service + password Secret | `<fullname>-postgres` | `postgres:16` · 5432 | `postgres.enabled=true` |
-| Redis — StatefulSet + Service | `<fullname>-redis` | `redis:7-alpine` · 6379 | `redis.enabled=true` |
+| Redis — StatefulSet + Service + password Secret | `<fullname>-redis` | `redis:7-alpine` · 6379 | `redis.enabled=true` |
+| NetworkPolicies — Redis, PostgreSQL, Core and Worker pods | `<fullname>-redis`, `-postgres`, `-core`, `-worker` | — | `networkPolicy.enabled=true` |
+
 | Silo ServiceAccount + Role + RoleBinding | `<fullname>-silo` | — | `clustering.kubernetes.enabled=true` |
 | Ingress (to the admin UI only) | `<fullname>` | — | `ingress.enabled=false` |
 | HorizontalPodAutoscaler / KEDA `ScaledObject` | per silo Deployment | — | `*.autoscaling.enabled=false` |
