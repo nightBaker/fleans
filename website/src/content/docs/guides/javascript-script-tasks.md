@@ -55,7 +55,7 @@ With the [Docker Compose bundle](/fleans/guides/self-host-docker-compose/), add 
 ```yaml
 services:
   fleans-javascript:
-    image: ghcr.io/nightbaker/fleans-plugins:1.0.1-beta
+    image: ghcr.io/nightbaker/fleans-plugins:1.0.2-beta
     networks: [aspire]
     environment:
       Plugins__Enabled: "javascript"

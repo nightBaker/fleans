@@ -86,9 +86,9 @@ artifact, so you stay on a maintained chart version.
 The chart is a GitHub Release asset; there is no Helm repository to add.
 
 ```bash
-gh release download v1.0.1-beta --repo nightBaker/fleans -p 'fleans-1.0.1-beta.tgz'
+gh release download v1.0.2-beta --repo nightBaker/fleans -p 'fleans-1.0.2-beta.tgz'
 mkdir -p out/k8s
-helm template fleans ./fleans-1.0.1-beta.tgz -n fleans -f values-prod.yaml > out/k8s/manifests.yaml
+helm template fleans ./fleans-1.0.2-beta.tgz -n fleans -f values-prod.yaml > out/k8s/manifests.yaml
 ```
 
 With the defaults the output holds the `core-fleans` silo Deployment, the `fleans-web` and
@@ -262,13 +262,13 @@ comments on their own lines, as above, and don't quote values.
 docker run -d --name fleans-core --restart on-failure --network host \
   --stop-timeout 60 -e shutdownTimeoutSeconds=50 \
   --env-file fleans.env -e Fleans__Role=Core \
-  ghcr.io/nightbaker/fleans-api:1.0.1-beta
+  ghcr.io/nightbaker/fleans-api:1.0.2-beta
 
 # Host B (10.0.0.22): Worker silo — silo :11111, gateway :30000
 docker run -d --name fleans-worker --restart on-failure --network host \
   --stop-timeout 60 -e shutdownTimeoutSeconds=50 \
   --env-file fleans.env \
-  ghcr.io/nightbaker/fleans-worker:1.0.1-beta
+  ghcr.io/nightbaker/fleans-worker:1.0.2-beta
 
 # Host C (10.0.0.23): admin UI on :8080 — needs its OIDC client next to the shared authority,
 # or it fails at startup
@@ -276,7 +276,7 @@ docker run -d --name fleans-web --restart on-failure --network host \
   --env-file fleans.env \
   -e Authentication__ClientId=fleans-web -e Authentication__ClientSecret=change-me \
 
-  ghcr.io/nightbaker/fleans-web:1.0.1-beta
+  ghcr.io/nightbaker/fleans-web:1.0.2-beta
 ```
 
 Firewall: `11111` between A and B; `30000` on A and B from C; `8080` on A from your clients and on

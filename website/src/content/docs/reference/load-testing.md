@@ -98,8 +98,8 @@ cluster's `fleans` database (the results come from the read model), and the scri
 you run:
 
 ```bash
-curl -fsSL https://github.com/nightBaker/fleans/archive/refs/tags/v1.0.1-beta.tar.gz \
-  | tar -xz --strip-components=2 fleans-1.0.1-beta/tests/load
+curl -fsSL https://github.com/nightBaker/fleans/archive/refs/tags/v1.0.2-beta.tar.gz \
+  | tar -xz --strip-components=2 fleans-1.0.2-beta/tests/load
 cd load
 export K6_TARGET_URL=http://fleans.internal:8080   # the REST API (Compose: fleans-core, Helm: <release>-core or -api)
 ```
@@ -293,10 +293,10 @@ For the Azure run specifically, you'll need:
   `cosign verify` first (see [Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/)
   for the canonical command).
 
-  Image tags carry no `v` prefix (the release `v1.0.1-beta` publishes `fleans-api:1.0.1-beta`):
+  Image tags carry no `v` prefix (the release `v1.0.2-beta` publishes `fleans-api:1.0.2-beta`):
 
   ```bash
-  VERSION=1.0.1-beta
+  VERSION=1.0.2-beta
   ACR=myacr.azurecr.io
   docker pull ghcr.io/nightbaker/fleans-api:$VERSION
   docker tag ghcr.io/nightbaker/fleans-api:$VERSION $ACR/fleans-api:$VERSION

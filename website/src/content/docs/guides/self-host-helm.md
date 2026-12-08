@@ -29,13 +29,13 @@ render plain manifests for GitOps instead, see
 ## 1. Download the chart
 
 ```bash
-gh release download v1.0.1-beta --repo nightBaker/fleans -p 'fleans-*.tgz'
+gh release download v1.0.2-beta --repo nightBaker/fleans -p 'fleans-*.tgz'
 ```
 
 Or via curl:
 
 ```bash
-curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.1-beta/fleans-1.0.1-beta.tgz
+curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.2-beta/fleans-1.0.2-beta.tgz
 ```
 
 :::note[OCI publishing is deferred]
@@ -48,15 +48,15 @@ then, the GitHub-Release-asset path is the supported install vector.
 
 The release pipeline signs both the chart tarball (as a blob) and every container image (by manifest digest). Run two checks before `helm install`:
 
-**1. Verify the helm chart tarball.** Download `fleans-1.0.1-beta.tgz`, `fleans-1.0.1-beta.tgz.sig`, and `fleans-1.0.1-beta.tgz.crt` from the same GitHub Release, then:
+**1. Verify the helm chart tarball.** Download `fleans-1.0.2-beta.tgz`, `fleans-1.0.2-beta.tgz.sig`, and `fleans-1.0.2-beta.tgz.crt` from the same GitHub Release, then:
 
 ```bash
 cosign verify-blob \
-  --certificate fleans-1.0.1-beta.tgz.crt \
-  --signature   fleans-1.0.1-beta.tgz.sig \
+  --certificate fleans-1.0.2-beta.tgz.crt \
+  --signature   fleans-1.0.2-beta.tgz.sig \
   --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  fleans-1.0.1-beta.tgz
+  fleans-1.0.2-beta.tgz
 ```
 
 **2. Verify each container image.** The chart pulls `fleans-api` (for the `core`, `worker` and `api` Deployments), `fleans-web` and `fleans-mcp`, plus `ghcr.io/nightbaker/fleans-plugins` when `plugins.enabled=true` (released from the separate [fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository). The loop also checks `fleans-worker`, which the chart does not use but the Compose bundle does:
@@ -66,7 +66,7 @@ for SVC in api web worker mcp; do
   cosign verify \
     --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    ghcr.io/nightbaker/fleans-$SVC:1.0.1-beta
+    ghcr.io/nightbaker/fleans-$SVC:1.0.2-beta
 done
 ```
 
@@ -75,7 +75,7 @@ For production Kubernetes installs, the recommended enforcement is the Sigstore 
 ## 2. Quick install
 
 ```bash
-helm install fleans ./fleans-1.0.1-beta.tgz \
+helm install fleans ./fleans-1.0.2-beta.tgz \
   --namespace fleans \
   --create-namespace \
   --set auth.allowAnonymous=true
@@ -428,7 +428,10 @@ The chart wires the Web pods' env from this `Secret`. The core, `api` and `mcp` 
 `auth.authority` must be reachable from the pods **and** equal to the tokens' `iss` claim — an IdP
 known by a public URL outside the cluster and an internal one inside is the most common reason for
 `401 invalid_token`; see [Issuer and reachability](/fleans/reference/authentication/#issuer-and-reachability). With auth on, the `plugins` worker needs a
-token as well: set `Fleans__ExternalTaskWorker__AccessToken` in `plugins.env`.
+token as well: set `Fleans__ExternalTaskWorker__ClientCredentials__TokenEndpoint`, `__ClientId` and
+`__ClientSecret` in `plugins.env` so it gets and renews the token from your IdP itself (see
+[Reach the API](/fleans/guides/external-workers/#1-reach-the-api); plugins 1.0.1-beta and earlier
+take only a fixed `Fleans__ExternalTaskWorker__AccessToken`).
 
 The admin UI honours forwarded headers only from the addresses in
 `Authentication:KnownProxies` / `Authentication:KnownNetworks`, and its session cookie is

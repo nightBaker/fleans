@@ -62,7 +62,7 @@ Your handler reads `name` (`String`) and `excitement` (`Boolean`), and returns `
 dotnet new worker -o my-worker -n MyWorker -f net11.0
 cd my-worker
 rm Worker.cs
-dotnet add package Fleans.ExternalTasks.Sdk --version 1.0.1-beta
+dotnet add package Fleans.ExternalTasks.Sdk --version 1.0.2-beta
 ```
 
 **Pin rule.** Use the same `<X.Y.Z>` as the engine images you pulled when you start. Workers talk to the engine over a versioned protocol, so you don't have to rebuild them with every engine release.
@@ -284,7 +284,7 @@ The variable projection includes `greeting: "Hello, alice!!"`. Tail your worker'
 
 **The task type doesn't appear in the catalog.**
 
-Check the worker's log. It retries on a failed connection, so a wrong `EngineUrl` shows up as repeated connection errors, not a crash. A `401` means the API has authentication on: set `Fleans__ExternalTaskWorker__AccessToken`. A `403` means that token has no `operator` or `admin` [role](/fleans/reference/authorization/). A registration the engine refuses (for example a public task with allowed processes) is logged and retried.
+Check the worker's log. It retries on a failed connection, so a wrong `EngineUrl` shows up as repeated connection errors, not a crash. A `401` means the API has authentication on: set `Fleans__ExternalTaskWorker__ClientCredentials__*` (or a fixed `Fleans__ExternalTaskWorker__AccessToken`), see [Reach the API](/fleans/guides/external-workers/#1-reach-the-api). A `403` means that token has no `operator` or `admin` [role](/fleans/reference/authorization/). A registration the engine refuses (for example a public task with allowed processes) is logged and retried.
 
 **`<serviceTask type="hello">` deploys but the activity stays active.**
 

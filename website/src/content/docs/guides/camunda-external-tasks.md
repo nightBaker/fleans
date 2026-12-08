@@ -15,7 +15,7 @@ It subscribes to `camunda:*`, stores waiting tasks in its own table,
 [defers](/fleans/guides/external-workers/#tasks-that-finish-later) them, and reports workers' results
 back through the REST API.
 
-Plugin 1.0.1-beta requires **Fleans 1.0.1-beta or later**.
+Plugin 1.0.2-beta requires **Fleans 1.0.2-beta or later**.
 
 Upgrading from 0.9.x: the engine now evaluates the input/output mappings, and the plugin's
 `camunda_external_tasks` table changed shape. Drain the waiting tasks, drop the table (the plugin
@@ -81,7 +81,7 @@ the bundle's own `aspire` network:
 ```yaml
 services:
   fleans-plugins:
-    image: ghcr.io/nightbaker/fleans-plugins:1.0.1-beta
+    image: ghcr.io/nightbaker/fleans-plugins:1.0.2-beta
     networks: [aspire]
     ports: ["8090:8080"]
     environment:
