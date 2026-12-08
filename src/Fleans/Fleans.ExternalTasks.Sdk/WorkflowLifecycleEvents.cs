@@ -108,10 +108,19 @@ public sealed class WorkflowLifecycleSubscriberOptions
     /// </summary>
     public bool UseGrpcWeb { get; set; } = true;
 
-    /// <summary>Bearer token sent with every call. <see cref="AccessTokenProvider"/> wins when both are set.</summary>
+    /// <summary>
+    /// Bearer token sent with every call. <see cref="AccessTokenProvider"/> wins when both are set.
+    /// Not together with <see cref="ClientCredentials"/>.
+    /// </summary>
     public string? AccessToken { get; set; }
 
-    /// <summary>Supplies a (fresh) bearer token per call.</summary>
+    /// <summary>
+    /// Gets the bearer token with a client-credentials grant, as
+    /// <see cref="ExternalTaskWorkerOptions.ClientCredentials"/>. Not together with <see cref="AccessToken"/>.
+    /// </summary>
+    public ClientCredentialsOptions? ClientCredentials { get; set; }
+
+    /// <summary>Supplies a (fresh) bearer token per call. Set from <see cref="ClientCredentials"/> when that is configured; one set in code wins.</summary>
     public Func<CancellationToken, ValueTask<string?>>? AccessTokenProvider { get; set; }
 
     /// <summary>Pause before re-subscribing after the connection to the engine drops. Default 5 s.</summary>

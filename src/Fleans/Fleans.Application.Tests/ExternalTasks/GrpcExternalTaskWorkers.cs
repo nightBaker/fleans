@@ -22,7 +22,7 @@ internal sealed class GrpcExternalTaskWorkers(IClusterClient client, TimeSpan he
     private WebApplication? _engine;
 
     public async Task<IHost> StartAsync(string workerName, Action<IServiceCollection> handlers, bool grpcWeb = false,
-        string? accessToken = null)
+        string? accessToken = null, Action<ExternalTaskWorkerOptions>? configure = null)
     {
         var handler = await GetEngineHandlerAsync();
         var builder = Host.CreateApplicationBuilder();
@@ -34,6 +34,7 @@ internal sealed class GrpcExternalTaskWorkers(IClusterClient client, TimeSpan he
             o.HttpHandler = handler;
             o.ReconnectDelay = TimeSpan.FromMilliseconds(200);
             o.AccessToken = accessToken;
+            configure?.Invoke(o);
         });
         handlers(builder.Services);
         var host = builder.Build();

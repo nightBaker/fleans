@@ -33,6 +33,11 @@ public static class WorkflowLifecycleSubscriberServiceCollectionExtensions
         options
             .Validate(o => o.EngineUrl is { IsAbsoluteUri: true },
                 "Fleans:LifecycleEventSubscriber:EngineUrl must be an absolute URL of the Fleans API.")
+            .Validate(o => o.ClientCredentials is null || o.ClientCredentials.IsComplete,
+                "Fleans:LifecycleEventSubscriber:ClientCredentials needs TokenEndpoint (an absolute URL), ClientId and ClientSecret.")
+            .Validate(o => o.ClientCredentials is null || string.IsNullOrEmpty(o.AccessToken),
+                "Fleans:LifecycleEventSubscriber: set AccessToken or ClientCredentials, not both.")
+            .PostConfigure(o => o.AccessTokenProvider ??= ClientCredentialsTokenSource.ProviderFor(o.ClientCredentials))
             .ValidateOnStart();
 
         services.TryAddScoped<WorkflowLifecycleEventHandler, THandler>();
