@@ -43,7 +43,7 @@ see [Stored chats](#stored-chats-optional).
   ],
   "state": { "bpmnXml": "<?xml version=\"1.0\"?><bpmn:definitions …>…</bpmn:definitions>" },
   "context": [
-    { "description": "fleans.engineVersion", "value": "1.0.1-beta" },
+    { "description": "fleans.engineVersion", "value": "1.0.2-beta" },
     { "description": "fleans.plugins", "value": "[{\"taskType\":\"rest-call\",\"displayName\":\"REST call\",\"parameterSchemaJson\":\"{…}\"}]" }
   ],
   "tools": [

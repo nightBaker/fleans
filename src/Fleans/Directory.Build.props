@@ -11,7 +11,7 @@
       mechanism: when MSBuild is invoked with /p:Version=X, $(Version) wins over $(VersionPrefix)
       and SdkContainerSupport stamps the image accordingly.
     -->
-    <VersionPrefix>1.0.1-beta</VersionPrefix>
+    <VersionPrefix>1.0.2-beta</VersionPrefix>
     <ContainerImageTag>$(Version)</ContainerImageTag>
 
     <!--
