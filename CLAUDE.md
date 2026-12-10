@@ -24,6 +24,7 @@ Test logs are huge — load them only at the verification step.
 ## Git
 
 Work on `feature/<desc>` or `fix/<desc>` branches off `main`, then open a PR (CI: build + unit + E2E).
+GitHub Actions in `.github/workflows/` are pinned by commit SHA with a `# vX.Y.Z` comment (Dependabot bumps them), and each workflow sets a least-privilege `permissions` block (#1189).
 
 ## Docs are part of "done"
 

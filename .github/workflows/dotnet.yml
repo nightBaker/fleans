@@ -23,9 +23,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       with:
         dotnet-version: 11.0.x
     - name: Restore dependencies
@@ -47,9 +47,9 @@ jobs:
     needs: build
     timeout-minutes: 25
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       with:
         dotnet-version: 11.0.x
     - name: Build E2E project
@@ -57,7 +57,7 @@ jobs:
     # The JavaScript script-task worker (#1105) lives in nightBaker/fleans-plugins; the AppHost runs
     # its host as fleans-javascript-worker (JavaScriptScriptTaskTests).
     - name: Check out fleans-plugins
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         repository: nightBaker/fleans-plugins
         path: fleans-plugins
@@ -76,7 +76,7 @@ jobs:
       run: dotnet test Fleans.E2E.Tests/Fleans.E2E.Tests.csproj --no-build --filter "TestCategory=E2E&TestCategory!=E2E-SplitRoles&TestCategory!=E2E-Auth" --logger "trx;LogFileName=e2e.trx" --results-directory TestResults
     - name: Upload Playwright artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: e2e-failure-artifacts
         path: |
@@ -106,9 +106,9 @@ jobs:
             env_value: AzureQueue
     name: e2e-providers (${{ matrix.leg }})
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       with:
         dotnet-version: 11.0.x
     - name: Build E2E project
@@ -143,7 +143,7 @@ jobs:
         fi
     - name: Upload artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: e2e-providers-${{ matrix.leg }}-failure-artifacts
         path: |
@@ -163,9 +163,9 @@ jobs:
         streaming: [Redis, Kafka]
     name: e2e-split-roles (${{ matrix.streaming }})
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       with:
         dotnet-version: 11.0.x
     - name: Build E2E project
@@ -201,7 +201,7 @@ jobs:
         fi
     - name: Upload artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: e2e-split-roles-${{ matrix.streaming }}-failure-artifacts
         path: |
@@ -217,9 +217,9 @@ jobs:
     needs: build
     timeout-minutes: 25
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
       with:
         dotnet-version: 11.0.x
     - name: Build E2E project
@@ -255,7 +255,7 @@ jobs:
         fi
     - name: Upload artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: e2e-auth-failure-artifacts
         path: |
