@@ -1,0 +1,13 @@
+# Keeps the SHA-pinned GitHub Actions current (#1189).
+# Minor and patch bumps come as one grouped PR a week. A major bump comes as its own PR: the
+# release workflows never run on a pull request, so its CI does not exercise them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
