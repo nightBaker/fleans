@@ -341,11 +341,14 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
     {
         Random.Shared.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(workers));
 
+        var processVersion = ProcessDefinition.TryExtractVersionFromId(item.ProcessDefinitionId);
+        using var span = FleansDiagnostics.StartTaskDispatch(
+            item.WorkflowId, processVersion, item.TaskType, item.ActivityId, item.WorkflowInstanceId);
         var taskToken = ExternalTaskToken.Format(item.ActivityInstanceId, dispatchId);
         var assignment = new ExternalTaskAssignment(
             taskToken, item.TaskType, item.WorkflowInstanceId, item.WorkflowId, item.ProcessDefinitionId,
             item.ActivityInstanceId, item.ActivityId, item.BusinessId,
-            inputsJson, VariablesJson: string.Empty);
+            inputsJson, VariablesJson: string.Empty, processVersion, span?.Id);
         var pending = new TaskCompletionSource<Outcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[dispatchId] = pending;
         try
@@ -403,6 +406,11 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
                 LogWorkerLost(item.ActivityId, item.TaskType);
                 throw;
             }
+        }
+        catch (Exception ex)
+        {
+            span?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, ex.GetType().Name);
+            throw;
         }
         finally
         {

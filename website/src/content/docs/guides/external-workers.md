@@ -346,3 +346,37 @@ has no version or contract: a pinned version on the task is ignored and its inpu
 | 9326 / 9327 | Information | A worker's task type entered / left the custom-task catalog |
 
 `GET /custom-tasks/{taskType}` lists the connected workers of a type under `siloNames`.
+
+### Traces
+
+Each task gets two spans with the same attributes, so a trace backend can tell which process,
+version and BPMN task a call came from:
+
+| Span | Where | Kind |
+|---|---|---|
+| `fleans.task.dispatch` | engine, activity source `Fleans` | Client — from assigning the task until its outcome |
+| `fleans.task.execute` | .NET worker, activity source `Fleans.ExternalTasks` | Server — the handler run; calls it makes are its children |
+
+| Attribute | Example |
+|---|---|
+| `fleans.process_id` | `payment_v3` (the process definition key) |
+| `fleans.process_version` | `4` (absent for an instance started without a deployed definition) |
+| `fleans.task_type` | `payment.charge` |
+| `fleans.activity_id` | `Activity_Charge` |
+| `fleans.process_instance_id` | the instance id |
+
+The engine sends its span's W3C trace context in `TaskAssignment.traceparent`, so the worker's
+span continues the engine's trace. A failed handler marks `fleans.task.execute` as an error. The
+attributes hold identifiers only, never variables or inputs. To export the worker's spans, add
+its source to the worker's OpenTelemetry tracing:
+
+```csharp
+builder.Services.AddOpenTelemetry().WithTracing(t => t
+    .AddSource(ExternalTaskDiagnostics.ActivitySourceName)
+    .AddHttpClientInstrumentation()
+    .AddOtlpExporter());
+```
+
+`fleans.process_id`, `fleans.process_version` and `fleans.task_type` are low-cardinality: add them as
+span-metrics dimensions (Tempo's metrics generator: `span_metrics.dimensions`) to count calls per
+task type and process version.

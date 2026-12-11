@@ -2,6 +2,8 @@ extern alias sdk;
 
 using Fleans.Application.CustomTasks;
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using Span = System.Diagnostics.Activity;
 using System.Dynamic;
 using Fleans.Application.ExternalTasks;
 using Fleans.Application.Events;
@@ -80,6 +82,73 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
         Assert.AreEqual(instance.GetPrimaryKey(), execution.Context.WorkflowInstanceId);
         Assert.AreEqual("ct1", execution.Context.ActivityId);
         Assert.AreEqual("grpc-echo", execution.Context.TaskType);
+    }
+
+    [TestMethod]
+    public async Task Dispatch_and_execute_spans_carry_the_process_and_task_attributes_after_completion()
+    {
+        // Arrange
+        using var spans = new TaskSpanCollector();
+        await StartWorkerAsync("worker-a", s => s.AddExternalTaskHandler<EchoHandler>("grpc-traced"));
+        await WaitForCatalogWorkers("grpc-traced", "worker-a");
+        var workflow = SingleCustomTaskWorkflow("grpc-traced", "grpc-traced")
+            with { ProcessDefinitionId = "grpc-traced:4:20261211T101010.0000000Z" };
+        var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+
+        // Act
+        await instance.StartWorkflow(workflow);
+
+        // Assert — state after completion
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted);
+        Assert.IsFalse(snapshot.IsFailed);
+        Assert.AreEqual(4, TestHandlers.Executions.Single().Context.ProcessVersion);
+        var (dispatch, execute) = await spans.WaitForPair(instance.GetPrimaryKey());
+        foreach (var span in new[] { dispatch, execute })
+        {
+            Assert.AreEqual("grpc-traced", span.GetTagItem(ExternalTaskDiagnostics.ProcessIdTag));
+            Assert.AreEqual(4, span.GetTagItem(ExternalTaskDiagnostics.ProcessVersionTag));
+            Assert.AreEqual("grpc-traced", span.GetTagItem(ExternalTaskDiagnostics.TaskTypeTag));
+            Assert.AreEqual("ct1", span.GetTagItem(ExternalTaskDiagnostics.ActivityIdTag));
+        }
+        Assert.AreEqual(ActivityKind.Client, dispatch.Kind);
+        Assert.AreEqual(ActivityKind.Server, execute.Kind);
+        Assert.AreEqual(dispatch.TraceId, execute.TraceId, "The worker's span continues the engine's trace.");
+        Assert.AreEqual(dispatch.SpanId, execute.ParentSpanId);
+        Assert.AreEqual(ActivityStatusCode.Unset, execute.Status);
+    }
+
+    [TestMethod]
+    public async Task Execute_span_is_marked_as_error_after_the_handler_fails()
+    {
+        // Arrange
+        using var spans = new TaskSpanCollector();
+        await StartWorkerAsync("worker-a", s => s.AddExternalTaskHandler<ThrowingHandler>("grpc-traced-throwing"));
+        await WaitForCatalogWorkers("grpc-traced-throwing", "worker-a");
+        var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+
+        // Act
+        await instance.StartWorkflow(SingleCustomTaskWorkflow("grpc-traced-throwing", "grpc-traced-throwing"));
+
+        // Assert — state after failure
+        var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsFailed);
+        Assert.AreEqual("500", snapshot.CompletedActivities.Single(a => a.ActivityId == "ct1").ErrorState?.Code);
+        var (dispatch, execute) = await spans.WaitForPair(instance.GetPrimaryKey());
+        Assert.AreEqual(ActivityStatusCode.Error, execute.Status);
+        Assert.AreEqual(nameof(InvalidOperationException), execute.StatusDescription);
+        Assert.AreEqual("grpc-traced-throwing", execute.GetTagItem(ExternalTaskDiagnostics.TaskTypeTag));
+        Assert.IsNull(execute.GetTagItem(ExternalTaskDiagnostics.ProcessVersionTag), "No process definition: no version.");
+        Assert.IsNull(dispatch.GetTagItem(ExternalTaskDiagnostics.ProcessVersionTag));
+    }
+
+    [TestMethod]
+    public void Worker_span_attribute_names_match_the_engine_ones()
+    {
+        // Arrange / Act / Assert
+        Assert.AreEqual(Observability.FleansDiagnostics.TaskTags.ProcessId, ExternalTaskDiagnostics.ProcessIdTag);
+        Assert.AreEqual(Observability.FleansDiagnostics.TaskTags.ProcessVersion, ExternalTaskDiagnostics.ProcessVersionTag);
+        Assert.AreEqual(Observability.FleansDiagnostics.TaskTags.TaskType, ExternalTaskDiagnostics.TaskTypeTag);
+        Assert.AreEqual(Observability.FleansDiagnostics.TaskTags.ActivityId, ExternalTaskDiagnostics.ActivityIdTag);
+        Assert.AreEqual(Observability.FleansDiagnostics.TaskTags.ProcessInstanceId, ExternalTaskDiagnostics.ProcessInstanceIdTag);
     }
 
     [TestMethod]
@@ -1454,6 +1523,45 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
             BusinessId: null));
 
     /// <summary>What the test handlers saw, across every worker host of a test.</summary>
+    /// <summary>Collects the engine's dispatch spans and the worker's execute spans as they end.</summary>
+    private sealed class TaskSpanCollector : IDisposable
+    {
+        private readonly ConcurrentQueue<Span> _stopped = new();
+        private readonly ActivityListener _listener;
+
+        public TaskSpanCollector()
+        {
+            _listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name is Observability.FleansDiagnostics.ActivitySourceName
+                    or ExternalTaskDiagnostics.ActivitySourceName,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                ActivityStopped = _stopped.Enqueue,
+            };
+            ActivitySource.AddActivityListener(_listener);
+        }
+
+        public async Task<(Span Dispatch, Span Execute)> WaitForPair(Guid instanceId)
+        {
+            var id = instanceId.ToString("D");
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (true)
+            {
+                var ofInstance = _stopped
+                    .Where(a => Equals(a.GetTagItem(ExternalTaskDiagnostics.ProcessInstanceIdTag), id)).ToList();
+                var dispatch = ofInstance.FirstOrDefault(a => a.OperationName == "fleans.task.dispatch");
+                var execute = ofInstance.FirstOrDefault(a => a.OperationName == "fleans.task.execute");
+                if (dispatch is not null && execute is not null)
+                    return (dispatch, execute);
+                if (DateTime.UtcNow > deadline)
+                    Assert.Fail($"Spans of instance {id}: dispatch {dispatch is not null}, execute {execute is not null}.");
+                await Task.Delay(50);
+            }
+        }
+
+        public void Dispose() => _listener.Dispose();
+    }
+
     private static class TestHandlers
     {
         public static ConcurrentQueue<(string Worker, ExternalTaskContext Context)> Executions { get; private set; } = new();

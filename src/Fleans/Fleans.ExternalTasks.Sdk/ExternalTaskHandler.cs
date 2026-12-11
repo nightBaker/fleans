@@ -62,6 +62,8 @@ public class ExternalTaskFailedException(string code, string message) : Exceptio
 /// <see cref="ActivityInstanceId"/> stays the same when a task is delivered again.
 /// <see cref="BusinessId"/> is the instance's business identifier set at start (an order
 /// number, a contract id), or <c>null</c> when the instance was started without one (#824).
+/// <see cref="ProcessVersion"/> is the version of the process definition the instance runs, or
+/// <c>null</c> when the engine did not send one.
 /// </summary>
 public sealed record ExternalTaskContext(
     Guid WorkflowInstanceId,
@@ -70,4 +72,5 @@ public sealed record ExternalTaskContext(
     Guid ActivityInstanceId,
     string ActivityId,
     string TaskType,
-    string? BusinessId = null);
+    string? BusinessId = null,
+    int? ProcessVersion = null);
