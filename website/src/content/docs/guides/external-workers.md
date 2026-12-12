@@ -22,7 +22,7 @@ Fleans engine ── TaskAssignment ──▶ worker (Subscribe: one server stre
 
 | | Workers (gRPC) | [REST completion only](/fleans/guides/service-tasks/) |
 |---|---|---|
-| Worker language | any gRPC client; .NET SDK | any |
+| Worker language | any gRPC client; .NET SDK, [Go example](#example-a-worker-in-go) | any |
 | How the worker finds work | Fleans streams it to the worker | your own channel |
 | Typed parameters in the editor | yes, announced by the worker | no |
 | Listed in the custom-task catalog | yes, while connected | no |
@@ -285,6 +285,30 @@ Limits the engine enforces on this loop:
 - With authentication on, `CompleteTask`, `FailTask` and `DeferTask` from an identity other than
   the one the task was dispatched to answer `PermissionDenied`; the task stays with its worker.
   `Subscribe` answers `PermissionDenied` for task types the token does not grant.
+
+### Example: a worker in Go
+
+[`examples/go-worker`](https://github.com/nightBaker/fleans-plugins/tree/main/examples/go-worker)
+in fleans-plugins is a runnable worker built from the protocol file with grpc-go, as a starting
+point to copy (there is no Go SDK). It implements the task type `go-greet`: it reads the `name`
+input, returns `{"greeting": "Hello, <name>!"}`, and fails with the BPMN error `GREET_REFUSED` for
+`nobody`. It follows the loop above: one `Subscribe` stream, tasks run concurrently up to a limit,
+exactly one report per task (a panic or plain error fails it with code `500`), a cancellation or a
+dropped stream leaves the task unreported, and it subscribes again after a pause. It ships a BPMN
+process with an error boundary for `GREET_REFUSED`.
+
+Against the Compose bundle, it connects to the h2c port (Next release; on 1.0.2-beta and earlier,
+add the override above first):
+
+```bash
+git clone https://github.com/nightBaker/fleans-plugins
+cd fleans-plugins/examples/go-worker
+FLEANS_ENGINE_URL=http://localhost:8082 go run .
+```
+
+`go-greet` then appears in the custom-task catalog with a typed `Name` input. Deploying and
+starting the example process, the bearer token and the other settings are in its
+[README](https://github.com/nightBaker/fleans-plugins/blob/main/examples/go-worker/README.md).
 
 
 ## Delivery contract
