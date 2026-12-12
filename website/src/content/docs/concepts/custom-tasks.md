@@ -22,7 +22,7 @@ This is the pattern for anything Fleans doesn't ship in the box: REST calls, ema
 
 ## Authoring a handler
 
-In .NET, reference the [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans.ExternalTasks.Sdk) package, derive from `ExternalTaskHandler`, and override `ExecuteAsync`. Register it with `services.AddExternalTaskHandler<THandler>(taskType, displayName?, parameterSchema?, variables: …)` next to `services.AddFleansExternalTaskWorker()`. In any other language, generate a client from the protocol file: see [External Workers](/fleans/guides/external-workers/#other-languages).
+In .NET, reference the [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans.ExternalTasks.Sdk) package, derive from `ExternalTaskHandler`, and override `ExecuteAsync`. Register it with `services.AddExternalTaskHandler<THandler>(taskType, displayName?, parameterSchema?, variables: …)` next to `services.AddFleansExternalTaskWorker()`. In any other language, generate a client from the protocol file: see [External Workers](/fleans/guides/external-workers/#other-languages), and the [Go example](/fleans/guides/external-workers/#example-a-worker-in-go) to start from.
 
 For a step-by-step tutorial, see [Writing custom tasks](/fleans/guides/writing-custom-tasks/). To run workers in production, see [Hosting workers](/fleans/guides/custom-worker-host/).
 
