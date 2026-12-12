@@ -35,8 +35,8 @@ Grab the latest:
 <Tabs syncKey="release-download-tool">
   <TabItem label="gh CLI">
     ```bash
-    gh release download v1.0.2-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
-    unzip docker-compose-v1.0.2-beta.zip -d fleans
+    gh release download v1.0.3-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
+    unzip docker-compose-v1.0.3-beta.zip -d fleans
     cd fleans
     ./init-env.sh          # once: generates this installation's Redis and Postgres passwords
     docker compose up -d
@@ -44,8 +44,8 @@ Grab the latest:
   </TabItem>
   <TabItem label="curl">
     ```bash
-    curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.2-beta/docker-compose-v1.0.2-beta.zip
-    unzip docker-compose-v1.0.2-beta.zip -d fleans
+    curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.3-beta/docker-compose-v1.0.3-beta.zip
+    unzip docker-compose-v1.0.3-beta.zip -d fleans
     cd fleans
     ./init-env.sh          # once: generates this installation's Redis and Postgres passwords
     docker compose up -d
@@ -59,7 +59,7 @@ ship with passwords and have no `init-env.sh`: skip that line there.
 
 :::tip[Pick the latest tag]
 Substitute the current release tag (see
-[Releases](https://github.com/nightBaker/fleans/releases)) for `v1.0.2-beta`. For
+[Releases](https://github.com/nightBaker/fleans/releases)) for `v1.0.3-beta`. For
 production installs and full configuration reference, see [Self-host with Docker
 Compose](/fleans/guides/self-host-docker-compose/).
 :::

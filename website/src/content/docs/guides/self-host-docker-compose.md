@@ -25,17 +25,17 @@ The release workflow attaches `docker-compose-v<VER>.zip` to every GitHub
 Release. Download it via the `gh` CLI:
 
 ```bash
-gh release download v1.0.2-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
+gh release download v1.0.3-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
 ```
 
 Or, without the `gh` CLI, fetch the asset directly:
 
 ```bash
-curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.2-beta/docker-compose-v1.0.2-beta.zip
+curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.3-beta/docker-compose-v1.0.3-beta.zip
 ```
 
 :::note[Future-tag references]
-The literal `v1.0.2-beta` above is the release this guide was written for. Substitute the
+The literal `v1.0.3-beta` above is the release this guide was written for. Substitute the
 current release tag from the [releases page](https://github.com/nightBaker/fleans/releases) when
 you run these commands.
 :::
@@ -49,7 +49,7 @@ for SVC in api web worker mcp; do
   cosign verify \
     --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    ghcr.io/nightbaker/fleans-$SVC:1.0.2-beta
+    ghcr.io/nightbaker/fleans-$SVC:1.0.3-beta
 done
 ```
 
@@ -65,7 +65,7 @@ Each `cosign verify` exits 0 and prints a JSON object containing a `Bundle` bloc
 </figure>
 
 ```bash
-unzip docker-compose-v1.0.2-beta.zip -d fleans
+unzip docker-compose-v1.0.3-beta.zip -d fleans
 cd fleans
 ./init-env.sh
 docker compose up -d
@@ -94,7 +94,7 @@ that are the same for everyone who downloaded that release. Replace both before 
 | --- | --- | --- | --- |
 | `fleans-management` | 8080 | 8080 | Blazor Server admin UI |
 | `fleans-core` | 8080 | 8081 | Orleans silo in the `Core` role + REST API (`/Definitions`, `/Execution`, `/Instances`, …) |
-| `fleans-core` | 8082 | 8082 | Cleartext HTTP/2 (h2c) for native gRPC [custom-task workers](/fleans/guides/external-workers/#other-languages) Next release. |
+| `fleans-core` | 8082 | 8082 | Cleartext HTTP/2 (h2c) for native gRPC [custom-task workers](/fleans/guides/external-workers/#other-languages). Since v1.0.3-beta. |
 | `fleans-mcp` | 8080 | (internal) | MCP server for AI-agent integration |
 | `fleans-worker` | (none) | (internal) | Worker silo: script tasks and the read-model projector |
 | `orleans-redis` | 6379 | (internal) | Orleans clustering, reminders and stream queues |
