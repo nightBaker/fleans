@@ -37,6 +37,10 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            # Cleartext HTTP/2 (h2c) for native gRPC clients; the image sets Fleans__Grpc__H2cPort=8082.
+            - name: grpc
+              containerPort: 8082
+              protocol: TCP
           env:
             - name: ASPNETCORE_URLS
               value: "http://+:8080"

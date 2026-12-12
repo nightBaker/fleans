@@ -9,6 +9,14 @@
     <ContainerRepository>fleans-api</ContainerRepository>
   </PropertyGroup>
 
+  <!-- Image ports (#1215): 8080 is the base image's HTTP_PORTS (REST, gRPC-Web, health); 8082 is
+       the cleartext HTTP/2 (h2c) endpoint native gRPC clients connect to. -->
+  <ItemGroup>
+    <ContainerPort Include="8080" Type="tcp" />
+    <ContainerPort Include="8082" Type="tcp" />
+    <ContainerEnvironmentVariable Include="Fleans__Grpc__H2cPort" Value="8082" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" Version="2.76.0" />
     <PackageReference Include="Grpc.AspNetCore.Web" Version="2.76.0" />

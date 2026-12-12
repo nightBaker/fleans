@@ -94,13 +94,14 @@ that are the same for everyone who downloaded that release. Replace both before 
 | --- | --- | --- | --- |
 | `fleans-management` | 8080 | 8080 | Blazor Server admin UI |
 | `fleans-core` | 8080 | 8081 | Orleans silo in the `Core` role + REST API (`/Definitions`, `/Execution`, `/Instances`, …) |
+| `fleans-core` | 8082 | 8082 | Cleartext HTTP/2 (h2c) for native gRPC [custom-task workers](/fleans/guides/external-workers/#other-languages) (since v1.0.2-beta) |
 | `fleans-mcp` | 8080 | (internal) | MCP server for AI-agent integration |
 | `fleans-worker` | (none) | (internal) | Worker silo: script tasks and the read-model projector |
 | `orleans-redis` | 6379 | (internal) | Orleans clustering, reminders and stream queues |
 | `postgres` | 5432 | (internal) | Workflow event store + read model |
 | `compose-dashboard` | 18888 | (random) | Aspire dashboard: the logs, traces and metrics of every Fleans container |
 
-The two host ports are published on `127.0.0.1` only: the bundle starts without
+The host ports are published on `127.0.0.1` only: the bundle starts without
 authentication, so the admin UI and the API are reachable from this machine and nowhere else.
 To serve other machines, turn on [authentication](/fleans/reference/authentication/) (the
 `AUTH_*` variables below) and set `FLEANS_BIND_ADDRESS=0.0.0.0` in `.env`, or keep the loopback

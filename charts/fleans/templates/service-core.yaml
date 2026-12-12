@@ -14,3 +14,8 @@ spec:
       port: {{ .Values.core.service.port }}
       targetPort: http
       protocol: TCP
+    - name: grpc
+      port: {{ .Values.core.service.grpcPort }}
+      targetPort: grpc
+      protocol: TCP
+      appProtocol: kubernetes.io/h2c

@@ -74,6 +74,17 @@ sed -i.bak \
   -e 's|^      - "${FLEANS_CORE_PORT}"$|      - "${FLEANS_BIND_ADDRESS:-127.0.0.1}:8081:${FLEANS_CORE_PORT}"|' \
   "$yaml_file"
 rm -f "$yaml_file.bak"
+#    The API image also serves cleartext HTTP/2 (h2c) on 8082 for native gRPC clients (#1215,
+#    Fleans__Grpc__H2cPort in the image). Aspire doesn't know that port, so publish it here on
+#    host 8082, next to the API's 8081.
+h2c_line='      - "${FLEANS_BIND_ADDRESS:-127.0.0.1}:8082:8082"'
+if ! grep -qF "$h2c_line" "$yaml_file"; then
+  awk -v add="$h2c_line" '
+    { print }
+    $0 == "      - \"${FLEANS_BIND_ADDRESS:-127.0.0.1}:8081:${FLEANS_CORE_PORT}\"" { print add }
+  ' "$yaml_file" > "$yaml_file.tmp" && mv "$yaml_file.tmp" "$yaml_file"
+fi
+grep -qF "$h2c_line" "$yaml_file" || { echo "::error::fleans-core h2c port 8082 not published in $yaml_file"; exit 1; }
 
 # 2b) Required passwords: on the two services that own a password, `${VAR}` becomes
 #     `${VAR:?message}`, so `docker compose up` stops with the message instead of starting

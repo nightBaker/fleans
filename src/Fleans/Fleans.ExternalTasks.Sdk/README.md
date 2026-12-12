@@ -47,7 +47,7 @@ enforces, and to let authors pin a version. See
 |---|---|---|
 | `EngineUrl` | — (required) | The Fleans API base URL. |
 | `WorkerName` | `{machine}-{pid}` | Shown in the custom-task catalog; unique per process. |
-| `UseGrpcWeb` | `true` | gRPC-Web over HTTP/1.1 works against any API endpoint and proxy. Set `false` for native gRPC when the endpoint speaks HTTP/2 (TLS, or Kestrel `Protocols=Http2`). |
+| `UseGrpcWeb` | `true` | gRPC-Web over HTTP/1.1 works against any API endpoint and proxy. Set `false` for native gRPC when the endpoint speaks HTTP/2 (TLS, or the API image's h2c port `8082`). |
 | `AccessToken` | — | Bearer token for an API with `Authentication:Authority` set (or set `AccessTokenProvider` in code). |
 | `ClientCredentials:TokenEndpoint`, `:ClientId`, `:ClientSecret`, `:Scope` | — | Instead of `AccessToken`: get the token from an identity provider (Keycloak, for example) with a client-credentials grant, renewed before it expires. `Fleans:LifecycleEventSubscriber` takes the same keys. |
 | `MaxConcurrentTasks` | `32` | Tasks run at once; further assignments wait in-process. |

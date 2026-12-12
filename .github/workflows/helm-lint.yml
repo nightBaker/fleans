@@ -95,6 +95,14 @@ jobs:
           if helm template fleans charts/fleans/ $ANON --set 'redis.password=a\,b' > /dev/null 2>&1; then
             echo "a Redis password with a comma must fail the render"; exit 1
           fi
+      - name: h2c gRPC port for native clients (#1215)
+        run: |
+          set -e
+          helm template fleans charts/fleans/ $ANON --set api.enabled=true > /tmp/render-h2c.yaml
+          # core + api: a container port and a Service port each, open past the NetworkPolicy on core.
+          test "$(grep -c 'containerPort: 8082$' /tmp/render-h2c.yaml)" = 2
+          test "$(grep -c 'appProtocol: kubernetes.io/h2c$' /tmp/render-h2c.yaml)" = 2
+          test "$(grep -c -- '- port: grpc$' /tmp/render-h2c.yaml)" = 1
       - name: Postgres connection budget (#910)
         run: |
           set -e
