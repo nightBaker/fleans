@@ -366,7 +366,7 @@ version and BPMN task a call came from:
 | `fleans.process_instance_id` | the instance id |
 
 The engine sends its span's W3C trace context in `TaskAssignment.traceparent`, so the worker's
-span continues the engine's trace. A failed handler marks `fleans.task.execute` as an error. The
+span continues the engine's trace. A failed handler marks both spans as errors. The
 attributes hold identifiers only, never variables or inputs. To export the worker's spans, add
 its source to the worker's OpenTelemetry tracing:
 
