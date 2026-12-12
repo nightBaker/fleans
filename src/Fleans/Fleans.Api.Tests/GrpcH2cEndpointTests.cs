@@ -90,6 +90,22 @@ public class GrpcH2cEndpointTests
     }
 
     [TestMethod]
+    [DataRow("HTTP_PORTS", "8082")]
+    [DataRow("URLS", "http://+:8080;http://[::]:8082/")]
+    public void H2cPortThatIsAlsoAnHttpPort_FailsFast(string key, string value)
+    {
+        // Arrange
+        var configuration = Config((key, value), (GrpcH2cEndpoint.PortKey, "8082"));
+
+        // Act
+        var ex = Assert.ThrowsExactly<InvalidOperationException>(
+            () => GrpcH2cEndpoint.BuildKestrelSettings(configuration));
+
+        // Assert
+        StringAssert.Contains(ex.Message, GrpcH2cEndpoint.PortKey);
+    }
+
+    [TestMethod]
     [DataRow("0")]
     [DataRow("65536")]
     [DataRow("grpc")]
@@ -114,7 +130,8 @@ public class GrpcH2cEndpointTests
         var h2cPort = FreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
-            Args = [$"--HTTP_PORTS={httpPort}", $"--{GrpcH2cEndpoint.PortKey}={h2cPort}"],
+            // --URLS on the command line wins over an ASPNETCORE_URLS the machine may set.
+            Args = [$"--URLS=http://127.0.0.1:{httpPort}", $"--{GrpcH2cEndpoint.PortKey}={h2cPort}"],
         });
         builder.AddGrpcH2cEndpoint();
         await using var app = builder.Build();

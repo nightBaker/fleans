@@ -39,6 +39,12 @@ public static class GrpcH2cEndpoint
         if (configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
             return null;
 
+        var urls = HostingUrls(configuration);
+        if (urls.Any(u => UsesPort(u, port)))
+            throw new InvalidOperationException(
+                $"{PortKey} ({port}) is also an HTTP port (URLS / HTTP_PORTS / HTTPS_PORTS: {string.Join(";", urls)}). " +
+                $"Pick another port for one of them, or set {PortKey} empty to turn the h2c endpoint off.");
+
         var settings = new Dictionary<string, string?>
         {
             // The hosting addresses move into Kestrel:Endpoints below; left set, Kestrel would log
@@ -49,7 +55,6 @@ public static class GrpcH2cEndpoint
             ["Kestrel:Endpoints:Grpc:Url"] = $"http://*:{port}",
             ["Kestrel:Endpoints:Grpc:Protocols"] = "Http2",
         };
-        var urls = HostingUrls(configuration);
         for (var i = 0; i < urls.Count; i++)
             settings[$"Kestrel:Endpoints:Http{i}:Url"] = urls[i];
         return settings;
@@ -67,6 +72,15 @@ public static class GrpcH2cEndpoint
         if (urls.Count == 0)
             urls.Add("http://localhost:5000");
         return urls;
+    }
+
+    // Kestrel URLs may use * / + hosts, which Uri doesn't parse; only the port matters here.
+    private static bool UsesPort(string url, int port)
+    {
+        var authority = url.Split("://", 2) is [_, var rest] ? rest.Split('/')[0] : url;
+        var colon = authority.LastIndexOf(':');
+        return colon >= 0 && colon > authority.LastIndexOf(']')
+            && int.TryParse(authority[(colon + 1)..], out var p) && p == port;
     }
 
     private static List<string> Split(string? value) =>

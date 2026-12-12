@@ -9,13 +9,13 @@ Deploy the [Fleans](https://nightbaker.github.io/fleans/) BPMN workflow engine o
 | `core-<fullname>` Deployment | `ghcr.io/nightbaker/fleans-api:<tag>` | Orleans silo (`Fleans__Role=Core`). Hosts coordinator grains. |
 | `worker-<fullname>` Deployment (optional) | `ghcr.io/nightbaker/fleans-api:<tag>` | Orleans silo (`Fleans__Role=Worker`). Hosts `[StatelessWorker]` script/condition grains. Same image as `core` — different role env var. |
 | `<fullname>-api` Deployment + Service (optional, `api.enabled`) | `ghcr.io/nightbaker/fleans-api:<tag>` | REST only (`Fleans__Role=Api`): an Orleans client with no grains, scaled apart from the silos. |
-
-The `core` and `api` Services expose two ports: `http` (`service.port`, 8080: REST, gRPC-Web, the .NET SDK) and `grpc` (`service.grpcPort`, 8082: cleartext HTTP/2 for native gRPC clients such as grpc-go, grpcio or grpc-java). The NetworkPolicy lets both through.
 | `web` Deployment (optional, default on) | `ghcr.io/nightbaker/fleans-web:<tag>` | Blazor Server admin UI. |
 | `mcp` Deployment (optional, default on) | `ghcr.io/nightbaker/fleans-mcp:<tag>` | MCP server (port 5200) for AI-agent integration. |
 | `redis` StatefulSet | `redis:7-alpine` | Orleans clustering, reminders and streams when their provider is Redis (the defaults). `redis.enabled=false` once none of them is. |
 | `<fullname>-silo` ServiceAccount + Role + RoleBinding | — | Orleans Kubernetes hosting (`clustering.kubernetes.enabled`, default on): pods `get`/`list`/`watch`/`patch`. |
 | `postgres` StatefulSet (optional) | `postgres:16` | Workflow persistence when `persistence.provider=Postgres`. |
+
+The `core` and `api` Services expose two ports: `http` (`service.port`, 8080: REST, gRPC-Web, the .NET SDK) and `grpc` (`service.grpcPort`, 8082: cleartext HTTP/2 for native gRPC clients such as grpc-go, grpcio or grpc-java). The NetworkPolicy lets both through.
 
 > **Note on the worker.** `Fleans.Worker` is a class library hosted by `Fleans.Api`, not a separate executable. Both Core and Worker silos run the same `fleans-api` image and differ only by the `Fleans__Role` env var. There is no separate `fleans-worker` image.
 

@@ -31,9 +31,9 @@ For a .NET tutorial, see [Writing custom tasks](/fleans/guides/writing-custom-ta
 
 ## 1. Reach the API
 
-There is nothing to turn on. The gRPC service is served by `Fleans.Api` as gRPC-Web (HTTP/1.1,
-which passes any proxy) on its HTTP port 8080, and as plain gRPC on the cleartext HTTP/2 port 8082
-(see [Other languages](#other-languages)). When the API has
+There is nothing to turn on. The gRPC service is served by `Fleans.Api` on its HTTP endpoint, as
+plain gRPC (HTTP/2) and as gRPC-Web (HTTP/1.1, which passes any proxy); for plain gRPC over
+cleartext see [Other languages](#other-languages). When the API has
 `Authentication:Authority` set, workers send a bearer token like any other API client. Give each
 worker host its own client with the `worker` role and only the task types it runs; see
 [External-task workers](/fleans/reference/authorization/#external-task-workers). A worker that
@@ -224,18 +224,42 @@ picked at random.
 
 ## Other languages
 
-:::caution[Native gRPC uses port 8082]
+:::caution[Plain gRPC needs HTTP/2]
 Port 8080 of the API image (the Compose bundle publishes it as `8081`) serves cleartext
-HTTP/1.1: REST, and gRPC-Web, which is why the .NET SDK defaults to `UseGrpcWeb=true`. A native
-gRPC client (grpcio, grpc-js, grpc-go, grpc-java) needs HTTP/2, so since v1.0.2-beta the image
-also serves cleartext HTTP/2 (h2c) on port **8082**: the Compose bundle publishes it as
-`localhost:8082`, the Helm chart as the `grpc` port of the `fleans-core` (and `fleans-api`)
-Service. Point the client at it without TLS, e.g. `grpc.insecure_channel("localhost:8082")` or
-`grpc.NewClient("localhost:8082", grpc.WithTransportCredentials(insecure.NewCredentials()))`.
+HTTP/1.1. gRPC-Web works there, which is why the .NET SDK defaults to `UseGrpcWeb=true`, but a
+native gRPC client (grpcio, grpc-js, grpc-go, grpc-java) against `http://localhost:8081` fails,
+because cleartext native gRPC needs an HTTP/2 endpoint. Pick one:
 
-The port comes from `Fleans__Grpc__H2cPort` (see
-[Configuration](/fleans/reference/configuration/#external-tasks)). With TLS on the API (Kestrel with
-a certificate, or a TLS-terminating proxy) native clients can use the TLS endpoint instead.
+- **gRPC-Web** from the client, where your gRPC library offers it;
+- **TLS** on the API (Kestrel with a certificate negotiates HTTP/2), or a TLS-terminating proxy
+  that forwards to the HTTP/2 endpoint below;
+- **a second, HTTP/2-only Kestrel endpoint** on the API host. Kestrel endpoints from configuration
+  replace `HTTP_PORTS`, so name both:
+
+  ```yaml
+  # docker-compose.override.yaml next to the bundle
+  services:
+    fleans-core:
+      environment:
+        Kestrel__Endpoints__http__Url: "http://+:8080"
+        Kestrel__Endpoints__grpc__Url: "http://+:8082"
+        Kestrel__Endpoints__grpc__Protocols: "Http2"
+      ports:
+        - "8082:8082"
+  ```
+
+  Native clients then connect to `localhost:8082` without TLS (h2c).
+:::
+
+:::note[Next release]
+The API image serves cleartext HTTP/2 (h2c) on port **8082** by itself (`Fleans__Grpc__H2cPort`,
+see [Configuration](/fleans/reference/configuration/#external-tasks)), so the override above is no
+longer needed. The Compose bundle publishes it as `localhost:8082`; the Helm chart as the `grpc`
+port of the `fleans-core` (and `fleans-api`) Service. Point the client at it without TLS, e.g.
+`grpc.insecure_channel("localhost:8082")` or
+`grpc.NewClient("localhost:8082", grpc.WithTransportCredentials(insecure.NewCredentials()))`.
+**Delete the override when you upgrade**: its `8082:8082` mapping and the bundle's own collide, and
+`docker compose up` fails with "port is already allocated".
 :::
 
 Generate a client from
