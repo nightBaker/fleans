@@ -70,7 +70,7 @@ API instead: this stream is built for live notification.
 The gRPC service `fleans.lifecycle.v1.WorkflowLifecycleEvents` is served by the Fleans API on its
 HTTP endpoint, as plain gRPC and as gRPC-Web, next to the [external-task worker protocol](/fleans/guides/external-workers/).
 The default endpoint is cleartext HTTP/1.1, so a native (non-gRPC-Web) client needs TLS or an
-HTTP/2 endpoint (Next release: the image's h2c port 8082) — see
+HTTP/2 endpoint (since v1.0.3-beta, the image's h2c port 8082) — see
 [Plain gRPC needs HTTP/2](/fleans/guides/external-workers/#other-languages).
 A subscriber needs the **Operator** role when the API has `Authentication:Authority` set, because
 the events show every instance's user tasks. The timings are in the

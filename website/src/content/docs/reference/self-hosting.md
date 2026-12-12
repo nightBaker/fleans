@@ -64,8 +64,8 @@ The **[`fleans-custom-worker-example`](https://github.com/nightBaker/fleans-cust
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Fleans.ExternalTasks.Sdk" Version="1.0.2-beta" />
-    <PackageReference Include="Fleans.Plugins.RestCaller" Version="1.0.2-beta" />
+    <PackageReference Include="Fleans.ExternalTasks.Sdk" Version="1.0.3-beta" />
+    <PackageReference Include="Fleans.Plugins.RestCaller" Version="1.0.3-beta" />
   </ItemGroup>
 </Project>
 ```
@@ -94,9 +94,9 @@ Every Fleans package you install from nuget.org carries nuget.org's **repository
 
 ```bash
 # Resolve the package, then verify the signature on the restored .nupkg in your global packages cache.
-dotnet add package Fleans.ExternalTasks.Sdk --version 1.0.2-beta
+dotnet add package Fleans.ExternalTasks.Sdk --version 1.0.3-beta
 dotnet nuget verify --all \
-  ~/.nuget/packages/fleans.externaltasks.sdk/1.0.2-beta/fleans.externaltasks.sdk.1.0.2-beta.nupkg
+  ~/.nuget/packages/fleans.externaltasks.sdk/1.0.3-beta/fleans.externaltasks.sdk.1.0.3-beta.nupkg
 
 ```
 

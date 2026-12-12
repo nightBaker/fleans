@@ -165,11 +165,11 @@ Set on the engine silos, the same value on each. Every custom task goes to a wor
 | `Fleans__ExternalTasks__HeartbeatInterval` | `Fleans:ExternalTasks:HeartbeatInterval` | `Fleans.Application` | `00:00:15` |
 | `Fleans__ExternalTasks__WorkerTimeout` | `Fleans:ExternalTasks:WorkerTimeout` | `Fleans.Application` | `00:00:45` |
 | `Fleans__ExternalTasks__ExecutionTimeout` | `Fleans:ExternalTasks:ExecutionTimeout` | `Fleans.Application` | `00:05:00` |
-| `Fleans__Grpc__H2cPort` | `Fleans:Grpc:H2cPort` | `Fleans.Api` | `8082` in the `fleans-api` image (unset outside it). Next release. |
+| `Fleans__Grpc__H2cPort` | `Fleans:Grpc:H2cPort` | `Fleans.Api` | `8082` in the `fleans-api` image (unset outside it). Since v1.0.3-beta. |
 
 `HeartbeatInterval` is how often a connected worker is renewed (and sent a heartbeat); a worker not renewed for `WorkerTimeout` (must be longer) is no longer picked and leaves the catalog. `WorkerTimeout` is also how long a delivery holds a task without renewing it, so the longest wait before a task held by a silo that died is offered again. `ExecutionTimeout` is how long the engine waits for one delivery's outcome before it cancels the task on the worker and delivers it again; keep it below `MaxEventDeliveryTime` above. Invalid values fail at startup.
 
-Next release: `H2cPort` adds a cleartext HTTP/2-only (h2c) endpoint for native gRPC clients next to the HTTP
+Since v1.0.3-beta, `H2cPort` adds a cleartext HTTP/2-only (h2c) endpoint for native gRPC clients next to the HTTP
 port, which keeps serving REST and gRPC-Web from `HTTP_PORTS` / `ASPNETCORE_URLS`. Set it empty to
 turn it off; a value outside 1–65535, or one that is also an HTTP port, fails at startup. A host that configures `Kestrel__Endpoints__*`
 itself owns its endpoints, and the setting is ignored there.
