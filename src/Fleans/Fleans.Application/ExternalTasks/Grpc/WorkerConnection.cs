@@ -51,6 +51,10 @@ internal sealed class WorkerConnection(string workerName, string? owner, TimePro
             command.Task.ProcessDefinitionId = assignment.ProcessDefinitionId;
         if (assignment.BusinessId is not null)
             command.Task.BusinessId = assignment.BusinessId;
+        if (assignment.ProcessVersion is { } processVersion)
+            command.Task.ProcessVersion = processVersion;
+        if (assignment.TraceParent is not null)
+            command.Task.Traceparent = assignment.TraceParent;
 
         _inFlight[assignment.TaskToken] = timeProvider.GetUtcNow();
         if (_commands.Writer.TryWrite(command))

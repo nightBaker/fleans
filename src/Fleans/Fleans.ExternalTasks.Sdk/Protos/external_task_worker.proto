@@ -124,6 +124,11 @@ message TaskAssignment {
   // JSON object: the visible variables this worker's TaskTypeRegistration asked for (all_variables,
   // variable_names); empty when it asked for none.
   string variables_json = 10;
+  // The version of the process definition (process_definition_id's version part).
+  optional int32 process_version = 11;
+  // W3C trace context of the engine's fleans.task.dispatch span: the worker's fleans.task.execute
+  // span is its child. Absent when the engine does not trace.
+  optional string traceparent = 12;
 }
 
 // The engine no longer waits for this task (it is shutting down, the task timed out, or the

@@ -27,7 +27,19 @@ public sealed partial class ProcessDefinition
         return processDefinitionId[..match.Index];
     }
 
-    [GeneratedRegex(@":\d+:\d{8}T\d{6}\.\d{7}Z(-\d+)?$")]
+    /// <summary>
+    /// The version part of a composite ProcessDefinitionId (format above), or <c>null</c> when
+    /// <paramref name="processDefinitionId"/> is absent or not in that format.
+    /// </summary>
+    public static int? TryExtractVersionFromId(string? processDefinitionId)
+    {
+        if (string.IsNullOrWhiteSpace(processDefinitionId))
+            return null;
+        var match = IdSuffixPattern().Match(processDefinitionId);
+        return match.Success && int.TryParse(match.Groups["version"].ValueSpan, out var version) ? version : null;
+    }
+
+    [GeneratedRegex(@":(?<version>\d+):\d{8}T\d{6}\.\d{7}Z(-\d+)?$")]
     private static partial Regex IdSuffixPattern();
     /// <summary>
     /// Unique identifier for a deployed definition (e.g. "&lt;key&gt;:&lt;version&gt;:&lt;timestamp&gt;").

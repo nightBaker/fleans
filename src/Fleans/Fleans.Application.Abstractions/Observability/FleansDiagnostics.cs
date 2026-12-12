@@ -21,6 +21,41 @@ public static class FleansDiagnostics
     public static readonly Meter Meter = new(MeterName, InstrumentationVersion);
     public static readonly ActivitySource ActivitySource = new(ActivitySourceName, InstrumentationVersion);
 
+    /// <summary>
+    /// Span attributes of a custom task (#1072): set on the engine's <c>fleans.task.dispatch</c> span
+    /// and, with the same names, on the worker's <c>fleans.task.execute</c> span
+    /// (<c>Fleans.ExternalTasks.Sdk.ExternalTaskDiagnostics</c>). Identifiers only — no variables or
+    /// business data. <see cref="ProcessId"/>, <see cref="ProcessVersion"/> and <see cref="TaskType"/>
+    /// are low-cardinality and fit as span-metrics dimensions.
+    /// </summary>
+    public static class TaskTags
+    {
+        public const string ProcessId = "fleans.process_id";
+        public const string ProcessVersion = "fleans.process_version";
+        public const string TaskType = "fleans.task_type";
+        public const string ActivityId = "fleans.activity_id";
+        public const string ProcessInstanceId = "fleans.process_instance_id";
+    }
+
+    /// <summary>
+    /// Starts the engine's span for dispatching a custom task to a worker and waiting for its
+    /// outcome; <c>null</c> when nothing listens to <see cref="ActivitySourceName"/>.
+    /// </summary>
+    public static Activity? StartTaskDispatch(
+        string processId, int? processVersion, string taskType, string activityId, Guid processInstanceId)
+    {
+        var activity = ActivitySource.StartActivity("fleans.task.dispatch", ActivityKind.Client);
+        if (activity is null)
+            return null;
+        activity.SetTag(TaskTags.ProcessId, processId);
+        if (processVersion is { } version)
+            activity.SetTag(TaskTags.ProcessVersion, version);
+        activity.SetTag(TaskTags.TaskType, taskType);
+        activity.SetTag(TaskTags.ActivityId, activityId);
+        activity.SetTag(TaskTags.ProcessInstanceId, processInstanceId.ToString("D"));
+        return activity;
+    }
+
     public static readonly Counter<long> WorkflowsStarted = Meter.CreateCounter<long>(
         "fleans.workflow.started",
         unit: "{instances}",

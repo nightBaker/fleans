@@ -34,4 +34,6 @@ public sealed record ExternalTaskAssignment(
     [property: Id(6)] string ActivityId,
     [property: Id(7)] string? BusinessId,
     [property: Id(8)] string InputsJson,
-    [property: Id(9)] string VariablesJson);
+    [property: Id(9)] string VariablesJson,
+    [property: Id(10)] int? ProcessVersion = null,
+    [property: Id(11)] string? TraceParent = null);

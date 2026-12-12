@@ -80,6 +80,11 @@ enforces, and to let authors pin a version. See
   `variables: ExternalTaskVariables.Names("orderId", "amount")` or `ExternalTaskVariables.All`.
   Input mappings always arrive in `resolvedInputs`.
 - Inputs, variables and the result cross the wire as JSON.
+- **Tracing.** Each handler run is a `fleans.task.execute` span on the `Fleans.ExternalTasks`
+  source (`ExternalTaskDiagnostics.ActivitySourceName`), a child of the engine's
+  `fleans.task.dispatch` span, tagged `fleans.process_id`, `fleans.process_version`,
+  `fleans.task_type`, `fleans.activity_id` and `fleans.process_instance_id`. Add the source to your
+  OpenTelemetry tracing to export it. `context.ProcessVersion` holds the process version.
 
 Other languages: generate a client from `protos/external_task_worker.proto`, shipped in this
 package (`src/Fleans/Fleans.ExternalTasks.Sdk/Protos/`).

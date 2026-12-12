@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Dynamic;
 using Fleans.Application.ExternalTasks.Protocol;
@@ -176,9 +177,15 @@ internal sealed partial class ExternalTaskWorkerService : BackgroundService
             ["ActivityInstanceId"] = task.ActivityInstanceId,
         });
 
+        // Started before anything can fail, so every reported failure has its span.
+        using var span = ExternalTaskDiagnostics.StartExecute(
+            task.WorkflowId, task.HasProcessVersion ? task.ProcessVersion : null, task.TaskType, task.ActivityId,
+            task.WorkflowInstanceId, task.HasTraceparent ? task.Traceparent : null);
+
         if (!TryGetHandler(task.TaskType, out var descriptor))
         {
             LogUnknownTaskType(task.TaskType);
+            span?.SetStatus(ActivityStatusCode.Error, "500");
             return Failure(task, "500", $"Worker '{_options.WorkerName}' has no handler for task type '{task.TaskType}'.");
         }
 
@@ -194,7 +201,8 @@ internal sealed partial class ExternalTaskWorkerService : BackgroundService
                 Guid.Parse(task.ActivityInstanceId),
                 task.ActivityId,
                 task.TaskType,
-                task.HasBusinessId ? task.BusinessId : null);
+                task.HasBusinessId ? task.BusinessId : null,
+                task.HasProcessVersion ? task.ProcessVersion : null);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var handler = (ExternalTaskHandler)scope.ServiceProvider.GetRequiredService(descriptor.HandlerType);
@@ -220,11 +228,13 @@ internal sealed partial class ExternalTaskWorkerService : BackgroundService
         catch (ExternalTaskFailedException ex)
         {
             LogTaskFailed(ex, task.ActivityId, task.TaskType, ex.Code);
+            span?.SetStatus(ActivityStatusCode.Error, ex.Code);
             return Failure(task, ex.Code, ex.Message);
         }
         catch (Exception ex)
         {
             LogTaskFailed(ex, task.ActivityId, task.TaskType, "500");
+            span?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
             return Failure(task, "500", ex.Message);
         }
     }
