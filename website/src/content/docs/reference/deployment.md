@@ -171,7 +171,8 @@ kubectl -n fleans scale deployment core-fleans --replicas=3
 With an autoscaler enabled (`core.autoscaling.enabled`) the HPA owns the replica count instead.
 The chart's optional Ingress (`--set ingress.enabled=true`) routes only to the `fleans-web`
 Service on port 8080. To expose the REST API, add your own Ingress rule to `fleans-core` (or
-`fleans-api` with `api.enabled=true`) on port 8080.
+`fleans-api` with `api.enabled=true`) on port 8080. Next release: native gRPC workers
+inside the cluster connect to the same Services' `grpc` port, 8082 (h2c).
 
 ### When to prefer the chart directly
 
@@ -187,12 +188,12 @@ for example from a systemd unit.
 
 | Process | Image · `Fleans__Role` | HTTP port (container) | Orleans ports | Opens connections to |
 | --- | --- | --- | --- | --- |
-| Core silo | `fleans-api` · `Core` (unset = `Combined`) | 8080: REST, gRPC external tasks, `/health` | silo `11111`, gateway `30000` | other silos' silo port; PostgreSQL; Redis / Kafka |
+| Core silo | `fleans-api` · `Core` (unset = `Combined`) | 8080: REST, gRPC-Web, `/health`; 8082: native gRPC (h2c; Next release) | silo `11111`, gateway `30000` | other silos' silo port; PostgreSQL; Redis / Kafka |
 | Worker silo | `fleans-worker` (role defaults to `Worker`) | 8080: `/health`, `/alive` only | silo `11111`, gateway `30000` | other silos' silo port; PostgreSQL; Redis / Kafka |
-| REST-only API | `fleans-api` · `Api` | 8080: REST, gRPC external tasks | none (Orleans client) | silos' gateway port; PostgreSQL; Redis while clustering is on Redis |
+| REST-only API | `fleans-api` · `Api` | 8080: REST, gRPC-Web; 8082: native gRPC (h2c; Next release) | none (Orleans client) | silos' gateway port; PostgreSQL; Redis while clustering is on Redis |
 | Admin UI | `fleans-web` | 8080 | none (Orleans client) | silos' gateway port; PostgreSQL; Redis while clustering is on Redis; your OIDC provider |
 | MCP server | `fleans-mcp` | 8080 | none (Orleans client) | silos' gateway port; PostgreSQL; Redis while clustering is on Redis |
-| Custom-task worker | `fleans-plugins` or your image | its own | none | the REST host's HTTP port (gRPC) |
+| Custom-task worker | `fleans-plugins` or your image | its own | none | the REST host's 8080 (.NET SDK, gRPC-Web) or 8082 (native gRPC; Next release) |
 
 What to open between hosts:
 
@@ -202,6 +203,8 @@ What to open between hosts:
   silos included — from every Orleans client (REST-only API, admin UI, MCP).
 - **HTTP 8080**: on the REST hosts (Core / Combined / Api) from your services, load balancer and
   custom-task workers; on the admin UI from operators.
+- **h2c 8082** (Next release): on the REST hosts from custom-task workers built on a native gRPC library
+  (`Fleans__Grpc__H2cPort`).
 - **PostgreSQL, Redis, Kafka**: from every Fleans process except the custom-task workers, which need
   only their own databases. Every process applies the schema at startup and the read model creates
   and drops monthly partitions while it runs, so its database user needs DDL rights (ownership of
@@ -211,7 +214,8 @@ Each silo writes its address and ports into the membership table, and the others
 address. A container on a Docker bridge network advertises its container IP, which other hosts
 cannot reach, so on more than one host run the silos with host networking (`--network host`). On
 a host with several interfaces, set `Orleans__Endpoints__AdvertisedIPAddress` to the address the
-other hosts reach. The HTTP port is `8080` in every image; change it with `HTTP_PORTS`.
+other hosts reach. The HTTP port is `8080` in every image; change it with `HTTP_PORTS`. Next release: the
+`fleans-api` image also listens on `8082` (h2c); change it with `Fleans__Grpc__H2cPort`.
 
 ### Minimum settings
 

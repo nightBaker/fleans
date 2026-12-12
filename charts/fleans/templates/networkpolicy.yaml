@@ -49,10 +49,14 @@ spec:
         - podSelector:
             matchLabels:
               {{- toYaml $release | nindent 14 }}
-    # Everyone else: HTTP only.
+    # Everyone else: HTTP only (and, on core, the h2c gRPC port).
     - ports:
         - port: http
           protocol: TCP
+        {{- if eq $component "core" }}
+        - port: grpc
+          protocol: TCP
+        {{- end }}
 ---
 {{- end }}
 {{- end }}

@@ -12,7 +12,7 @@ The release pipeline runs `src/Fleans/scripts/postprocess-compose-bundle.sh out/
 ## What the script does
 
 1. Fills `.env` with sensible defaults (version-pinned ghcr.io image refs, container ports `8080`, cluster id `fleans`). It does **not** fill `ORLEANS_REDIS_PASSWORD` and `POSTGRES_PASSWORD`: a secret generated at release time sits in a public asset and is the same for every download (#1184). Instead it copies `scripts/compose-bundle/init-env.sh` into the bundle, which generates both on the operator's machine, and marks the two variables required (`${VAR:?…}`) on the `orleans-redis` and `postgres` services so `docker compose up` stops with a pointer to the script while either is empty.
-2. Rewrites `ports:` to fixed host bindings (Web on `8080`, API on `8081`), bound to `${FLEANS_BIND_ADDRESS:-127.0.0.1}`, and writes `AUTH_ALLOW_ANONYMOUS=true` and `FLEANS_BIND_ADDRESS=127.0.0.1` into `.env`: the bundle starts without authentication, so it says so and stays on loopback.
+2. Rewrites `ports:` to fixed host bindings (Web on `8080`, API on `8081`, and the API image's h2c gRPC port on `8082`, which Aspire doesn't know about, #1215), bound to `${FLEANS_BIND_ADDRESS:-127.0.0.1}`, and writes `AUTH_ALLOW_ANONYMOUS=true` and `FLEANS_BIND_ADDRESS=127.0.0.1` into `.env`: the bundle starts without authentication, so it says so and stays on loopback.
 3. Injects `POSTGRES_DB: fleans` on the postgres service.
 4. Adds a `pg_isready -U postgres -d fleans` healthcheck on postgres.
 5. Upgrades Aspire's `depends_on { postgres: condition: service_started }` to `condition: service_healthy` so the healthcheck is actually consulted.

@@ -15,6 +15,8 @@ Deploy the [Fleans](https://nightbaker.github.io/fleans/) BPMN workflow engine o
 | `<fullname>-silo` ServiceAccount + Role + RoleBinding | — | Orleans Kubernetes hosting (`clustering.kubernetes.enabled`, default on): pods `get`/`list`/`watch`/`patch`. |
 | `postgres` StatefulSet (optional) | `postgres:16` | Workflow persistence when `persistence.provider=Postgres`. |
 
+The `core` and `api` Services expose two ports: `http` (`service.port`, 8080: REST, gRPC-Web, the .NET SDK) and `grpc` (`service.grpcPort`, 8082: cleartext HTTP/2 for native gRPC clients such as grpc-go, grpcio or grpc-java). The NetworkPolicy lets both through.
+
 > **Note on the worker.** `Fleans.Worker` is a class library hosted by `Fleans.Api`, not a separate executable. Both Core and Worker silos run the same `fleans-api` image and differ only by the `Fleans__Role` env var. There is no separate `fleans-worker` image.
 
 ## Prerequisites

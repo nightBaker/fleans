@@ -17,7 +17,7 @@ public sealed class ExternalTaskWorkerOptions
     /// <summary>
     /// Speak gRPC-Web (HTTP/1.1) instead of gRPC (HTTP/2). Default <c>true</c>: it works against
     /// any Fleans API endpoint and through HTTP/1.1 proxies. Set <c>false</c> when the endpoint
-    /// speaks HTTP/2 — TLS, or a Kestrel endpoint configured with <c>Protocols=Http2</c>.
+    /// speaks HTTP/2 — TLS, or the API image's cleartext HTTP/2 port 8082.
     /// </summary>
     public bool UseGrpcWeb { get; set; } = true;
 

@@ -53,6 +53,9 @@ core:
   service:
     type: ClusterIP
     port: 8080
+    # Cleartext HTTP/2 (h2c) for native gRPC clients (grpc-go, grpcio, grpc-java); REST, gRPC-Web
+    # and the .NET SDK stay on `port`.
+    grpcPort: 8082
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
@@ -74,6 +77,9 @@ api:
   service:
     type: ClusterIP
     port: 8080
+    # Cleartext HTTP/2 (h2c) for native gRPC clients (grpc-go, grpcio, grpc-java); REST, gRPC-Web
+    # and the .NET SDK stay on `port`.
+    grpcPort: 8082
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []

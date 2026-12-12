@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using Fleans.Api;
 using Fleans.Api.Admission;
 using Fleans.Api.Authorization;
+using Fleans.Api.Hosting;
 using Fleans.Application;
 using Fleans.Application.ExternalTasks.Grpc;
 using Fleans.Application.LifecycleEvents.Grpc;
@@ -23,6 +24,10 @@ using Orleans.EventSourcing.CustomStorage;
 using Orleans.Runtime.Placement;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Native gRPC clients over cleartext need an HTTP/2-only endpoint (#1215): the image sets
+// Fleans:Grpc:H2cPort=8082 next to its HTTP port 8080.
+builder.AddGrpcH2cEndpoint();
 
 // Add service defaults & Aspire components first
 // This must be called before UseOrleans when running through Aspire
@@ -144,7 +149,7 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddControllers();
 // External-task workers connect over gRPC (external_task_worker.proto), served on the same HTTP
 // endpoint as REST: gRPC-Web over HTTP/1.1 everywhere, native gRPC where the endpoint speaks
-// HTTP/2 (TLS, or a Kestrel endpoint with Protocols=Http2). A message carries at most one
+// HTTP/2 (TLS, or the h2c endpoint from Fleans:Grpc:H2cPort). A message carries at most one
 // variables document, so its size follows Fleans:Variables:MaxSizeBytes (twice it, for JSON
 // escaping and the envelope) and never drops below gRPC's 4 MB default.
 var maxVariablesBytes = builder.Configuration.GetValue<int?>($"{WorkflowVariablesOptions.SectionName}:MaxSizeBytes") ?? 1024 * 1024;
