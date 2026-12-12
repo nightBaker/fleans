@@ -251,7 +251,7 @@ because cleartext native gRPC needs an HTTP/2 endpoint. Pick one:
   Native clients then connect to `localhost:8082` without TLS (h2c).
 :::
 
-:::note[Next release]
+:::note[Since v1.0.3-beta]
 The API image serves cleartext HTTP/2 (h2c) on port **8082** by itself (`Fleans__Grpc__H2cPort`,
 see [Configuration](/fleans/reference/configuration/#external-tasks)), so the override above is no
 longer needed. The Compose bundle publishes it as `localhost:8082`; the Helm chart as the `grpc`
@@ -297,7 +297,7 @@ exactly one report per task (a panic or plain error fails it with code `500`), a
 dropped stream leaves the task unreported, and it subscribes again after a pause. It ships a BPMN
 process with an error boundary for `GREET_REFUSED`.
 
-Against the Compose bundle, it connects to the h2c port (Next release; on 1.0.2-beta and earlier,
+Against the Compose bundle, it connects to the h2c port (since v1.0.3-beta; on v1.0.2-beta and earlier,
 add the override above first):
 
 ```bash
