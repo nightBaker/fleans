@@ -177,14 +177,19 @@ internal sealed partial class ExternalTaskWorkerService : BackgroundService
             ["ActivityInstanceId"] = task.ActivityInstanceId,
         });
 
+        // Started before anything can fail, so every reported failure has its span.
+        using var span = ExternalTaskDiagnostics.StartExecute(
+            task.WorkflowId, task.HasProcessVersion ? task.ProcessVersion : null, task.TaskType, task.ActivityId,
+            task.WorkflowInstanceId, task.HasTraceparent ? task.Traceparent : null);
+
         if (!TryGetHandler(task.TaskType, out var descriptor))
         {
             LogUnknownTaskType(task.TaskType);
+            span?.SetStatus(ActivityStatusCode.Error, "500");
             return Failure(task, "500", $"Worker '{_options.WorkerName}' has no handler for task type '{task.TaskType}'.");
         }
 
         LogTaskStarted(task.ActivityId, task.TaskType);
-        Activity? span = null;
         try
         {
             var inputs = new Dictionary<string, object?>(ParseObject(task.InputsJson), StringComparer.Ordinal);
@@ -198,7 +203,6 @@ internal sealed partial class ExternalTaskWorkerService : BackgroundService
                 task.TaskType,
                 task.HasBusinessId ? task.BusinessId : null,
                 task.HasProcessVersion ? task.ProcessVersion : null);
-            span = ExternalTaskDiagnostics.StartExecute(context, task.HasTraceparent ? task.Traceparent : null);
 
             await using var scope = _scopeFactory.CreateAsyncScope();
             var handler = (ExternalTaskHandler)scope.ServiceProvider.GetRequiredService(descriptor.HandlerType);
@@ -232,10 +236,6 @@ internal sealed partial class ExternalTaskWorkerService : BackgroundService
             LogTaskFailed(ex, task.ActivityId, task.TaskType, "500");
             span?.SetStatus(ActivityStatusCode.Error, ex.GetType().Name);
             return Failure(task, "500", ex.Message);
-        }
-        finally
-        {
-            span?.Dispose();
         }
     }
 

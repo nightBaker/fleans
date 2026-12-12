@@ -348,7 +348,8 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
         var assignment = new ExternalTaskAssignment(
             taskToken, item.TaskType, item.WorkflowInstanceId, item.WorkflowId, item.ProcessDefinitionId,
             item.ActivityInstanceId, item.ActivityId, item.BusinessId,
-            inputsJson, VariablesJson: string.Empty, processVersion, span?.Id);
+            inputsJson, VariablesJson: string.Empty, processVersion,
+            span?.IdFormat == System.Diagnostics.ActivityIdFormat.W3C ? span.Id : null);
         var pending = new TaskCompletionSource<Outcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[dispatchId] = pending;
         try
@@ -384,6 +385,8 @@ public sealed partial class ExternalTaskDispatcherGrain : Grain, IExternalTaskDi
             try
             {
                 var outcome = await WaitForOutcomeAsync(pending.Task, item, workflowInstance, dispatchId);
+                if (outcome.ErrorCode is not null)
+                    span?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, outcome.ErrorCode);
                 if (ReferenceEquals(outcome, Outcome.ClaimLost) || ReferenceEquals(outcome, Outcome.ClaimHeld)
                     || ReferenceEquals(outcome, Outcome.Cancelled))
                     await CancelAsync(assignedTo, taskToken);

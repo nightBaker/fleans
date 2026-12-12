@@ -135,6 +135,8 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
         var (dispatch, execute) = await spans.WaitForPair(instance.GetPrimaryKey());
         Assert.AreEqual(ActivityStatusCode.Error, execute.Status);
         Assert.AreEqual(nameof(InvalidOperationException), execute.StatusDescription);
+        Assert.AreEqual(ActivityStatusCode.Error, dispatch.Status, "The engine's span shows the reported failure too.");
+        Assert.AreEqual("500", dispatch.StatusDescription);
         Assert.AreEqual("grpc-traced-throwing", execute.GetTagItem(ExternalTaskDiagnostics.TaskTypeTag));
         Assert.IsNull(execute.GetTagItem(ExternalTaskDiagnostics.ProcessVersionTag), "No process definition: no version.");
         Assert.IsNull(dispatch.GetTagItem(ExternalTaskDiagnostics.ProcessVersionTag));
@@ -1522,7 +1524,6 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
             VariablesId: variablesId,
             BusinessId: null));
 
-    /// <summary>What the test handlers saw, across every worker host of a test.</summary>
     /// <summary>Collects the engine's dispatch spans and the worker's execute spans as they end.</summary>
     private sealed class TaskSpanCollector : IDisposable
     {
@@ -1535,7 +1536,11 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
             {
                 ShouldListenTo = source => source.Name is Observability.FleansDiagnostics.ActivitySourceName
                     or ExternalTaskDiagnostics.ActivitySourceName,
-                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+                // Only the two task spans: other Fleans spans stay unsampled, as without a listener.
+                Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
+                    options.Name is "fleans.task.dispatch" or "fleans.task.execute"
+                        ? ActivitySamplingResult.AllDataAndRecorded
+                        : ActivitySamplingResult.None,
                 ActivityStopped = _stopped.Enqueue,
             };
             ActivitySource.AddActivityListener(_listener);
@@ -1562,6 +1567,7 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
         public void Dispose() => _listener.Dispose();
     }
 
+    /// <summary>What the test handlers saw, across every worker host of a test.</summary>
     private static class TestHandlers
     {
         public static ConcurrentQueue<(string Worker, ExternalTaskContext Context)> Executions { get; private set; } = new();

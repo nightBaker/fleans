@@ -31,19 +31,37 @@ public static class ExternalTaskDiagnostics
     internal static readonly ActivitySource ActivitySource = new(
         ActivitySourceName, typeof(ExternalTaskDiagnostics).Assembly.GetName().Version?.ToString());
 
-    /// <summary><c>null</c> when nothing listens to <see cref="ActivitySourceName"/>.</summary>
-    internal static Activity? StartExecute(ExternalTaskContext context, string? traceParent)
+    /// <summary>
+    /// <c>null</c> when nothing listens to <see cref="ActivitySourceName"/>. The span is a child of
+    /// the engine's span when <paramref name="traceParent"/> holds its W3C context, else a root: never
+    /// of whatever is ambient in the worker (the long-lived Subscribe call, for example).
+    /// </summary>
+    internal static Activity? StartExecute(
+        string processId, int? processVersion, string taskType, string activityId, string processInstanceId,
+        string? traceParent)
     {
-        ActivityContext.TryParse(traceParent, traceState: null, out var parent);
-        var activity = ActivitySource.StartActivity("fleans.task.execute", ActivityKind.Server, parent);
+        ActivityContext.TryParse(traceParent, traceState: null, isRemote: true, out var parent);
+        var ambient = Activity.Current;
+        Activity.Current = null;
+        Activity? activity;
+        try
+        {
+            activity = ActivitySource.StartActivity("fleans.task.execute", ActivityKind.Server, parent);
+        }
+        finally
+        {
+            // StartActivity made the new span current; without one, keep the ambient context as it was.
+            if (Activity.Current is null)
+                Activity.Current = ambient;
+        }
         if (activity is null)
             return null;
-        activity.SetTag(ProcessIdTag, context.WorkflowId);
-        if (context.ProcessVersion is { } version)
+        activity.SetTag(ProcessIdTag, processId);
+        if (processVersion is { } version)
             activity.SetTag(ProcessVersionTag, version);
-        activity.SetTag(TaskTypeTag, context.TaskType);
-        activity.SetTag(ActivityIdTag, context.ActivityId);
-        activity.SetTag(ProcessInstanceIdTag, context.WorkflowInstanceId.ToString("D"));
+        activity.SetTag(TaskTypeTag, taskType);
+        activity.SetTag(ActivityIdTag, activityId);
+        activity.SetTag(ProcessInstanceIdTag, processInstanceId);
         return activity;
     }
 }
