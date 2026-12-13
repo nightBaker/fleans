@@ -22,6 +22,7 @@ using Orleans.TestingHost;
 namespace Fleans.Application.Tests
 {
     [TestClass]
+    [DoNotParallelize] // StubProcessDefinitionRepository's store is static
     public class ProcessDefinitionGrainTests
     {
         private TestCluster _cluster = null!;
@@ -29,6 +30,7 @@ namespace Fleans.Application.Tests
         [TestInitialize]
         public void Setup()
         {
+            StubProcessDefinitionRepository.Clear();
             var builder = new TestClusterBuilder();
             builder.AddSiloBuilderConfigurator<SiloConfigurator>();
             _cluster = builder.Build();
@@ -356,7 +358,12 @@ namespace Fleans.Application.Tests
 
         private class StubProcessDefinitionRepository : IProcessDefinitionRepository
         {
-            private readonly Dictionary<string, ProcessDefinition> _store = new(StringComparer.Ordinal);
+            // Shared by the cluster's silos, as a database is: a grain that reactivates on the other
+            // silo must find the versions it saved. Cleared before each test.
+            private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ProcessDefinition> _store =
+                new(StringComparer.Ordinal);
+
+            public static void Clear() => _store.Clear();
 
             public Task<ProcessDefinition?> GetByIdAsync(string processDefinitionId)
             {
@@ -416,7 +423,7 @@ namespace Fleans.Application.Tests
 
             public Task DeleteAsync(string processDefinitionId)
             {
-                _store.Remove(processDefinitionId);
+                _store.TryRemove(processDefinitionId, out _);
                 return Task.CompletedTask;
             }
         }
