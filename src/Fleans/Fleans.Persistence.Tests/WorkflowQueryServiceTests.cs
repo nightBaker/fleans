@@ -1196,7 +1196,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     /// #1222. The AddUserTaskInboxIndexes migration creates the live-task inbox indexes, and
     /// Postgres can serve the candidate filter's jsonb containment from the partial GIN index
     /// (the expression and the <c>TaskState</c> predicate both have to match for that).
-    /// Sequential scans are disabled so the tiny test table does not hide the plan.
+    /// The table is seeded and analyzed first: on an empty table the planner rightly prefers
+    /// scanning one of the (empty) partial b-tree indexes, which says nothing about the GIN one.
     /// </summary>
     [DataTestMethod]
     [DataRow(PersistenceProvider.Postgres)]
@@ -1220,10 +1221,18 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
 
         var connection = db.Database.GetDbConnection();
         await connection.OpenAsync();
-        await using (var off = connection.CreateCommand())
+        await using (var setup = connection.CreateCommand())
         {
-            off.CommandText = "SET enable_seqscan = off";
-            await off.ExecuteNonQueryAsync();
+            setup.CommandText = """
+                INSERT INTO "UserTasks" ("ActivityInstanceId", "WorkflowInstanceId", "ActivityId",
+                    "CandidateGroups", "CandidateUsers", "CreatedAt", "ETag", "TaskState")
+                SELECT gen_random_uuid(), gen_random_uuid(), 'task',
+                    '["group' || i || '"]', '["user' || i || '"]', now(), 'etag', i % 2
+                FROM generate_series(1, 5000) AS i;
+                ANALYZE "UserTasks";
+                SET enable_seqscan = off;
+                """;
+            await setup.ExecuteNonQueryAsync();
         }
 
         foreach (var (column, index) in new[]
