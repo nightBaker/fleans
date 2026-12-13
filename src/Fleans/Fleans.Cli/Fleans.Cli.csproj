@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>15</LangVersion>
+    <!-- GitOps for BPMN (#1230): `fleans validate | plan | apply` deploys the .bpmn files of a
+         repository to a Fleans API, from a CI job or a Kubernetes CronJob. A dotnet tool over the
+         public REST API only: no reference to the engine's projects and no third-party packages. -->
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>fleans</ToolCommandName>
+    <PackageId>Fleans.Cli</PackageId>
+    <Description>Command-line GitOps for Fleans: validate, plan and apply the BPMN files of a repository against a Fleans API.</Description>
+    <PackageTags>fleans;workflow;bpmn;gitops;cli;dotnet-tool</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fleans.Cli.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

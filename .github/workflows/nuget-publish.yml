@@ -111,7 +111,8 @@ jobs:
           mkdir -p artifacts/nuget
           for proj in \
             Fleans.ExternalTasks.Sdk/Fleans.ExternalTasks.Sdk.csproj \
-            Fleans.Assistant.Contracts/Fleans.Assistant.Contracts.csproj
+            Fleans.Assistant.Contracts/Fleans.Assistant.Contracts.csproj \
+            Fleans.Cli/Fleans.Cli.csproj
           do
             dotnet pack "$proj" \
               --configuration Release \
