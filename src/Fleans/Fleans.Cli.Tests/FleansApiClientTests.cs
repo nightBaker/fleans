@@ -18,7 +18,7 @@ public class FleansApiClientTests
     }
 
     [TestMethod]
-    public void RetryDelay_TakesRetryAfter_ButWaitsAtMostAMinute()
+    public void RetryDelay_TakesRetryAfter_NeverLessThanTheBackoff_AndAtMostAMinute()
     {
         using var shortWait = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         shortWait.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(7));
@@ -26,9 +26,12 @@ public class FleansApiClientTests
         longWait.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromHours(1));
         using var pastDate = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
         pastDate.Headers.RetryAfter = new RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddMinutes(-1));
+        using var zero = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        zero.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.Zero);
 
         Assert.AreEqual(TimeSpan.FromSeconds(7), FleansApiClient.RetryDelay(shortWait, 0));
         Assert.AreEqual(FleansApiClient.MaxRetryDelay, FleansApiClient.RetryDelay(longWait, 0));
-        Assert.AreEqual(TimeSpan.Zero, FleansApiClient.RetryDelay(pastDate, 0));
+        Assert.AreEqual(TimeSpan.FromSeconds(1), FleansApiClient.RetryDelay(pastDate, 0));
+        Assert.AreEqual(TimeSpan.FromSeconds(4), FleansApiClient.RetryDelay(zero, 2));
     }
 }

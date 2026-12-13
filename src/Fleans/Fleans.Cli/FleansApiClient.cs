@@ -101,10 +101,13 @@ internal sealed class FleansApiClient(HttpClient http, ApiAuth auth, Func<TimeSp
 
     internal static TimeSpan RetryDelay(HttpResponseMessage response, int attempt)
     {
+        // Never less than the backoff: a limiter rounds a wait under a second down to Retry-After: 0.
+        var backoff = TimeSpan.FromSeconds(1 << attempt);
         var retryAfter = response.Headers.RetryAfter;
-        var wait = retryAfter?.Delta
-            ?? (retryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : TimeSpan.FromSeconds(1 << attempt));
-        return wait < TimeSpan.Zero ? TimeSpan.Zero : wait > MaxRetryDelay ? MaxRetryDelay : wait;
+        var asked = retryAfter?.Delta
+            ?? (retryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : TimeSpan.Zero);
+        var wait = asked > backoff ? asked : backoff;
+        return wait > MaxRetryDelay ? MaxRetryDelay : wait;
     }
 
     private sealed record ApiError(string? Error, string? Code);
@@ -143,7 +146,7 @@ internal sealed class FleansApiClient(HttpClient http, ApiAuth auth, Func<TimeSp
             form["scope"] = auth.Scope;
         using var response = await http.PostAsync(auth.TokenUrl, new FormUrlEncodedContent(form), ct);
         if (!response.IsSuccessStatusCode)
-            throw new FleansApiException(response.StatusCode, "the token endpoint refused the client credentials");
+            throw new FleansApiException(response.StatusCode, "the token endpoint gave no token");
         var token = await response.Content.ReadFromJsonAsync<TokenResponse>(ct);
         if (string.IsNullOrEmpty(token?.AccessToken))
             throw new FleansApiException(response.StatusCode, "the token endpoint returned no access_token");

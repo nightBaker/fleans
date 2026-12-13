@@ -29,9 +29,9 @@ current directory is used. Exit codes: `0` success, `1` a file or a deploy faile
 pending (`plan --detailed-exitcode`), `64` wrong arguments.
 
 When the API answers `429` (rate limit) or `503` (overloaded), the CLI waits and sends the call
-again, up to 4 times: as long as the `Retry-After` header asks, at most a minute, and otherwise
-1, 2, 4 and 8 seconds. A first `apply` of many files can therefore run past the API's
-rate limit without failing.
+again, up to 4 times. It waits 1, 2, 4 and 8 seconds, or longer when the `Retry-After` header
+asks, but at most a minute per try. A first `apply` of many files therefore gets past a rate
+limit whose window is a minute or less; with a longer window, run `apply` again once it resets.
 
 **One process per file.** Fleans deploys one process per BPMN file: the one marked
 `isExecutable="true"`, else the first with a start event. A file with two executable processes
