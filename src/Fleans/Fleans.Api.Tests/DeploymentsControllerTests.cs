@@ -13,6 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using NSubstitute.Extensions;
 
 namespace Fleans.Api.Tests;
 
@@ -52,7 +53,8 @@ public class DeploymentsControllerTests
     [TestMethod]
     public async Task Submit_WhenAnOpenRequestHoldsTheSameXml_Returns200WithThatRequest()
     {
-        _commands.SubmitDeployment(default!, default!, default, default)
+        // Configure(): re-stubbing through a plain call would run Setup's callback with null arguments.
+        _commands.Configure().SubmitDeployment(default!, default!, default, default)
             .ReturnsForAnyArgs(_ => new DeploymentSubmission(Request(requestedBy: "ci-bot"), AlreadyOpen: true));
         var controller = JwtController(tokenUser: "alice");
 
