@@ -580,13 +580,13 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
-                    b.Property<string>("CandidateGroups")
+                    b.Property<string[]>("CandidateGroups")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasColumnType("text[]");
 
-                    b.Property<string>("CandidateUsers")
+                    b.Property<string[]>("CandidateUsers")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasColumnType("text[]");
 
                     b.Property<DateTimeOffset?>("ClaimedAt")
                         .HasColumnType("timestamp with time zone");
@@ -616,6 +616,16 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
                     b.HasIndex("Assignee")
                         .HasFilter("\"TaskState\" IN (0, 1)");
+
+                    b.HasIndex("CandidateGroups")
+                        .HasFilter("\"TaskState\" IN (0, 1)");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("CandidateGroups"), "gin");
+
+                    b.HasIndex("CandidateUsers")
+                        .HasFilter("\"TaskState\" IN (0, 1)");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("CandidateUsers"), "gin");
 
                     b.HasIndex("ClaimedBy")
                         .HasFilter("\"TaskState\" IN (0, 1)");

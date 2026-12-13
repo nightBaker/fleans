@@ -280,8 +280,8 @@ internal static class FleanModelConfiguration
             // Inbox (#1222): GetPendingUserTasks reads live tasks only (Created = 0, Claimed = 1),
             // newest first, filtered by assignee / claimant. Finished tasks stay until their
             // instance is purged, so these indexes cover live rows only and stay small.
-            // The candidate-user/group GIN indexes are Postgres-only expression indexes,
-            // created in raw SQL by the AddUserTaskInboxIndexes migration.
+            // Postgres also stores CandidateUsers/CandidateGroups as text[] with partial GIN
+            // indexes (PostgresModelCustomizer); SQLite filters those in memory.
             const string liveTasks = "\"TaskState\" IN (0, 1)";
             entity.HasIndex(e => e.CreatedAt).IsDescending().HasFilter(liveTasks);
             entity.HasIndex(e => e.Assignee).HasFilter(liveTasks);

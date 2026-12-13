@@ -1146,9 +1146,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     // ─────────────────────────────────────────────────
 
     /// <summary>
-    /// #415 / #1222. Verifies the Postgres strategy filters CandidateUsers with a jsonb
-    /// containment on <c>"CandidateUsers"::jsonb</c> — the exact expression the partial GIN
-    /// index is built on. White-box test on the strategy itself — uses ToQueryString()
+    /// #415 / #1222. Verifies the Postgres strategy filters the text[] CandidateUsers column
+    /// with array containment (<c>@&gt;</c>), the operator its partial GIN index serves. White-box test on the strategy itself — uses ToQueryString()
     /// (EF Core 5+) to inspect the generated SQL without executing it. Requires
     /// FLEANS_PG_TESTS=1 because ToQueryString needs an Npgsql provider configured on the DbContext.
     /// </summary>
@@ -1167,8 +1166,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var sql = query.ToQueryString();
         Console.WriteLine($"Path C captured SQL:\n{sql}\n");
 
-        Assert.IsTrue(sql.Contains("\"CandidateUsers\"::jsonb @> jsonb_build_array("),
-            $"Expected SQL to filter with the indexed jsonb expression on CandidateUsers; got:\n{sql}");
+        Assert.IsTrue(sql.Contains("\"CandidateUsers\" @> ARRAY["),
+            $"Expected SQL to filter CandidateUsers with array containment; got:\n{sql}");
     }
 
     /// <summary>
@@ -1188,14 +1187,14 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var query = strategy.GetFilteredBase(db, null, "managers");
         var sql = query.ToQueryString();
 
-        Assert.IsTrue(sql.Contains("\"CandidateGroups\"::jsonb @> jsonb_build_array("),
-            $"Expected SQL to filter with the indexed jsonb expression on CandidateGroups; got:\n{sql}");
+        Assert.IsTrue(sql.Contains("\"CandidateGroups\" @> ARRAY["),
+            $"Expected SQL to filter CandidateGroups with array containment; got:\n{sql}");
     }
 
     /// <summary>
     /// #1222. The AddUserTaskInboxIndexes migration creates the live-task inbox indexes, and
-    /// Postgres can serve the candidate filter's jsonb containment from the partial GIN index
-    /// (the expression and the <c>TaskState</c> predicate both have to match for that).
+    /// Postgres can serve the candidate filter's array containment from the partial GIN index
+    /// (the query has to keep the live-task <c>TaskState</c> predicate for that).
     /// The table is seeded and analyzed first: on an empty table the planner rightly prefers
     /// scanning one of the (empty) partial b-tree indexes, which says nothing about the GIN one.
     /// </summary>
@@ -1227,7 +1226,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
                 INSERT INTO "UserTasks" ("ActivityInstanceId", "WorkflowInstanceId", "ActivityId",
                     "CandidateGroups", "CandidateUsers", "CreatedAt", "ETag", "TaskState")
                 SELECT gen_random_uuid(), gen_random_uuid(), 'task',
-                    '["group' || i || '"]', '["user' || i || '"]', now(), 'etag', i % 2
+                    ARRAY['group' || i], ARRAY['user' || i], now(), 'etag', i % 2
                 FROM generate_series(1, 5000) AS i;
                 ANALYZE "UserTasks";
                 SET enable_seqscan = off;
@@ -1243,7 +1242,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         {
             await using var explain = connection.CreateCommand();
             explain.CommandText =
-                $"EXPLAIN SELECT * FROM \"UserTasks\" WHERE \"{column}\"::jsonb @> jsonb_build_array('alice'::text) AND \"TaskState\" IN (0, 1)";
+                $"EXPLAIN SELECT * FROM \"UserTasks\" WHERE \"{column}\" @> ARRAY['alice']::text[] AND \"TaskState\" IN (0, 1)";
             var plan = new List<string>();
             await using (var reader = await explain.ExecuteReaderAsync())
             {
