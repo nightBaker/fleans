@@ -63,7 +63,7 @@ Redis streaming (the default provider) uses a third-party Orleans stream-provide
 
 ### User-task list query
 
-The user-task list query is paginated via [Sieve](https://github.com/Biarity/Sieve) and applies the assignee/candidate-group filter at the SQL level on PostgreSQL (via `FromSqlInterpolated` + JSON-text LIKE). The PostgreSQL path (`PostgresUserTaskFilterStrategy`) avoids materializing the full table. SQLite users with similar-scale workloads should switch to PostgreSQL (`Persistence__Provider=Postgres` plus a `ConnectionStrings__fleans` connection string — see [Persistence](/fleans/reference/persistence/)).
+The user-task list query is paginated via [Sieve](https://github.com/Biarity/Sieve) and applies the assignee/candidate-group filter at the SQL level on PostgreSQL (via `FromSqlInterpolated` + an array containment match on the candidate columns). On PostgreSQL the filter, sort and count are served by partial indexes over live (created or claimed) tasks only, so finished tasks kept until their instance is purged do not slow the inbox down; the PostgreSQL path (`PostgresUserTaskFilterStrategy`) avoids materializing the full table. SQLite users with similar-scale workloads should switch to PostgreSQL (`Persistence__Provider=Postgres` plus a `ConnectionStrings__fleans` connection string — see [Persistence](/fleans/reference/persistence/)).
 
 ### Event store reads
 

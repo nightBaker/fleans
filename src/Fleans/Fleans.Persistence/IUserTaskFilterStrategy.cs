@@ -7,7 +7,7 @@ namespace Fleans.Persistence;
 /// query. SQLite cannot push the JSON-array filter to SQL (CandidateUsers/CandidateGroups
 /// are stored as JSON-serialized strings), so the default implementation is a no-op and
 /// callers fall back to in-memory filtering. PostgreSQL implementations push the filter
-/// to SQL via JSON-encoded LIKE so the silo materializes only matching rows.
+/// to SQL via an array containment match so the silo materializes only matching rows.
 ///
 /// Selecting between strategies is a DI-time concern: each Add&lt;Provider&gt;Persistence
 /// extension registers the appropriate implementation. See #415.
@@ -24,8 +24,8 @@ public interface IUserTaskFilterStrategy
 
     /// <summary>
     /// Returns the base <see cref="IQueryable{UserTaskState}"/> for the paged overload.
-    /// PostgreSQL implementations use <c>FromSqlInterpolated</c> to inject a JSON-text
-    /// LIKE filter directly into SQL. SQLite returns <c>db.UserTasks.AsQueryable()</c>
+    /// PostgreSQL implementations use <c>FromSqlInterpolated</c> to inject an array
+    /// containment filter directly into SQL. SQLite returns <c>db.UserTasks.AsQueryable()</c>
     /// unchanged and the caller falls back to in-memory filtering after materialisation.
     /// </summary>
     IQueryable<UserTaskState> GetFilteredBase(FleanQueryDbContext db, string? assignee, string? candidateGroup);

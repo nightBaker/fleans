@@ -276,6 +276,16 @@ internal static class FleanModelConfiguration
             // asynchronously (#861), and a user task registers in the turn that starts its
             // instance — before the row exists. Grain storage must not depend on the read model.
             entity.HasIndex(e => e.WorkflowInstanceId);
+
+            // Inbox (#1222): GetPendingUserTasks reads live tasks only (Created = 0, Claimed = 1),
+            // newest first, filtered by assignee / claimant. Finished tasks stay until their
+            // instance is purged, so these indexes cover live rows only and stay small.
+            // Postgres also stores CandidateUsers/CandidateGroups as text[] with partial GIN
+            // indexes (PostgresModelCustomizer); SQLite filters those in memory.
+            const string liveTasks = "\"TaskState\" IN (0, 1)";
+            entity.HasIndex(e => e.CreatedAt).IsDescending().HasFilter(liveTasks);
+            entity.HasIndex(e => e.Assignee).HasFilter(liveTasks);
+            entity.HasIndex(e => e.ClaimedBy).HasFilter(liveTasks);
         });
 
         modelBuilder.Entity<DeploymentRequestState>(entity =>

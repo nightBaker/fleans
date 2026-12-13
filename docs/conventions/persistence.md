@@ -164,7 +164,9 @@ The journal and snapshots have their own context, `FleanJournalDbContext` (#879)
 
 ## User-task list filter pushdown (audit #415)
 
-`GetPendingUserTasks(assignee, candidateGroup, page)` pushes the assignee/candidateGroup filter to SQL on PostgreSQL via JSON-encoded `LIKE` patterns in raw SQL (`FromSqlInterpolated`); SQLite retains the existing in-memory filter.
+`GetPendingUserTasks(assignee, candidateGroup, page)` pushes the assignee/candidateGroup filter to SQL on PostgreSQL in raw SQL (`FromSqlInterpolated`): `"CandidateUsers" @> ARRAY[@user]::text[]` (same for `CandidateGroups`); SQLite retains the existing in-memory filter. On Postgres the two candidate columns are `text[]` (`PostgresModelCustomizer`, value converter from `IReadOnlyList<string>`); SQLite keeps them as JSON text.
+
+Indexes (#1222): the inbox reads live tasks only (`TaskState IN (0, 1)` — Created, Claimed), and finished tasks stay until their instance is purged, so `UserTasks` has partial indexes over live rows only: `CreatedAt DESC` (the default sort), `Assignee` and `ClaimedBy` in the shared model, plus Postgres-only GIN indexes on `CandidateUsers` / `CandidateGroups` in `PostgresModelCustomizer` (migration `AddUserTaskInboxIndexes`). GIN serves `@>`, not `= ANY(...)`, and a query only uses these indexes while it keeps the live-task predicate; a new inbox filter on another column adds its own partial index.
 
 Listing pending user tasks requires a `PageRequest` and returns a `PagedResult<UserTaskResponse>`.
 The unused two-argument overload was removed (#749): it loaded every pending task before filtering.

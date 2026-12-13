@@ -1146,11 +1146,11 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     // ─────────────────────────────────────────────────
 
     /// <summary>
-    /// #415 prototype gate. Verifies the Postgres strategy emits a SQL LIKE clause
-    /// against the CandidateUsers column. White-box test on the strategy itself —
-    /// uses ToQueryString() (EF Core 5+) to inspect the generated SQL without
-    /// executing it. Requires FLEANS_PG_TESTS=1 because ToQueryString needs an
-    /// Npgsql provider configured on the DbContext.
+    /// #415 / #1222. Verifies the Postgres strategy filters the text[] CandidateUsers column
+    /// with array containment (<c>@&gt;</c>), the operator its partial GIN index serves.
+    /// White-box test on the strategy itself — uses ToQueryString() (EF Core 5+) to inspect
+    /// the generated SQL without executing it. Requires FLEANS_PG_TESTS=1 because
+    /// ToQueryString needs an Npgsql provider configured on the DbContext.
     /// </summary>
     [DataTestMethod]
     [DataRow(PersistenceProvider.Postgres)]
@@ -1162,15 +1162,13 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var strategy = new Fleans.Persistence.PostgreSql.PostgresUserTaskFilterStrategy();
         await using var db = await fixture.QueryFactory.CreateDbContextAsync();
 
-        // Path C: GetFilteredBase returns a FromSqlInterpolated query — verify LIKE is in the SQL.
+        // Path C: GetFilteredBase returns a FromSqlInterpolated query — verify the indexed @> filter is in the SQL.
         var query = strategy.GetFilteredBase(db, "alice", null);
         var sql = query.ToQueryString();
         Console.WriteLine($"Path C captured SQL:\n{sql}\n");
 
-        Assert.IsTrue(sql.Contains("LIKE", StringComparison.OrdinalIgnoreCase),
-            $"Expected SQL to contain LIKE clause; got:\n{sql}");
-        Assert.IsTrue(sql.Contains("CandidateUsers"),
-            $"Expected SQL to reference CandidateUsers column; got:\n{sql}");
+        Assert.IsTrue(sql.Contains("\"CandidateUsers\" @> ARRAY["),
+            $"Expected SQL to filter CandidateUsers with array containment; got:\n{sql}");
     }
 
     /// <summary>
@@ -1190,10 +1188,72 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var query = strategy.GetFilteredBase(db, null, "managers");
         var sql = query.ToQueryString();
 
-        Assert.IsTrue(sql.Contains("LIKE", StringComparison.OrdinalIgnoreCase),
-            $"Expected SQL to contain LIKE clause; got:\n{sql}");
-        Assert.IsTrue(sql.Contains("CandidateGroups"),
-            $"Expected SQL to reference CandidateGroups column; got:\n{sql}");
+        Assert.IsTrue(sql.Contains("\"CandidateGroups\" @> ARRAY["),
+            $"Expected SQL to filter CandidateGroups with array containment; got:\n{sql}");
+    }
+
+    /// <summary>
+    /// #1222. The AddUserTaskInboxIndexes migration creates the live-task inbox indexes, and
+    /// Postgres can serve the candidate filter's array containment from the partial GIN index
+    /// (the query has to keep the live-task <c>TaskState</c> predicate for that).
+    /// The table is seeded and analyzed first: on an empty table the planner rightly prefers
+    /// scanning one of the (empty) partial b-tree indexes, which says nothing about the GIN one.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task UserTaskInboxIndexes_ExistAndServeTheCandidateFilter_OnPostgres(PersistenceProvider provider)
+    {
+        Skip.IfPostgresUnavailable(provider);
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+
+        var indexes = await db.Database
+            .SqlQueryRaw<string>("SELECT indexname AS \"Value\" FROM pg_indexes WHERE tablename = 'UserTasks'")
+            .ToListAsync();
+        foreach (var name in new[]
+                 {
+                     "IX_UserTasks_CreatedAt", "IX_UserTasks_Assignee", "IX_UserTasks_ClaimedBy",
+                     "IX_UserTasks_CandidateUsers", "IX_UserTasks_CandidateGroups",
+                 })
+        {
+            Assert.IsTrue(indexes.Contains(name), $"Missing index {name}; found: {string.Join(", ", indexes)}");
+        }
+
+        var connection = db.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await using (var setup = connection.CreateCommand())
+        {
+            setup.CommandText = """
+                INSERT INTO "UserTasks" ("ActivityInstanceId", "WorkflowInstanceId", "ActivityId",
+                    "CandidateGroups", "CandidateUsers", "CreatedAt", "ETag", "TaskState")
+                SELECT gen_random_uuid(), gen_random_uuid(), 'task',
+                    ARRAY['group' || i], ARRAY['user' || i], now(), 'etag', i % 2
+                FROM generate_series(1, 5000) AS i;
+                ANALYZE "UserTasks";
+                SET enable_seqscan = off;
+                """;
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        foreach (var (column, index) in new[]
+                 {
+                     ("CandidateUsers", "IX_UserTasks_CandidateUsers"),
+                     ("CandidateGroups", "IX_UserTasks_CandidateGroups"),
+                 })
+        {
+            await using var explain = connection.CreateCommand();
+            explain.CommandText =
+                $"EXPLAIN SELECT * FROM \"UserTasks\" WHERE \"{column}\" @> ARRAY['alice']::text[] AND \"TaskState\" IN (0, 1)";
+            var plan = new List<string>();
+            await using (var reader = await explain.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                    plan.Add(reader.GetString(0));
+            }
+
+            Assert.IsTrue(plan.Any(line => line.Contains(index)),
+                $"Expected the plan to use {index}; got:\n{string.Join("\n", plan)}");
+        }
     }
 
     /// <summary>
