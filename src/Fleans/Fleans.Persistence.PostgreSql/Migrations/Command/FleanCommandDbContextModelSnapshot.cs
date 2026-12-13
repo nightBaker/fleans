@@ -611,6 +611,16 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
                     b.HasKey("ActivityInstanceId");
 
+                    b.HasIndex("Assignee")
+                        .HasFilter("\"TaskState\" IN (0, 1)");
+
+                    b.HasIndex("ClaimedBy")
+                        .HasFilter("\"TaskState\" IN (0, 1)");
+
+                    b.HasIndex("CreatedAt")
+                        .IsDescending()
+                        .HasFilter("\"TaskState\" IN (0, 1)");
+
                     b.HasIndex("WorkflowInstanceId");
 
                     b.ToTable("UserTasks", (string)null);

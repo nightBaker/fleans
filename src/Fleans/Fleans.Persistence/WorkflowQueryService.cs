@@ -345,7 +345,7 @@ public class WorkflowQueryService : IWorkflowQueryService
         page = page.Normalize();
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
-        // Layer 1: provider-specific base query. PG injects JSON-text LIKE conditions via
+        // Layer 1: provider-specific base query. PG injects jsonb containment conditions via
         // raw SQL (FromSqlInterpolated); SQLite returns a plain AsQueryable() and relies on
         // the in-memory filter path below. See IUserTaskFilterStrategy / #415.
         // "Pending" excludes terminal tasks. Completed / failed / cancelled tasks keep their

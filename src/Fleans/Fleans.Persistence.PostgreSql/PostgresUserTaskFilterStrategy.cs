@@ -1,7 +1,6 @@
 using Fleans.Domain.States;
 using Fleans.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Newtonsoft.Json;
 
 namespace Fleans.Persistence.PostgreSql;
 
@@ -9,17 +8,20 @@ namespace Fleans.Persistence.PostgreSql;
 /// PostgreSQL implementation of <see cref="IUserTaskFilterStrategy"/>. Pushes the
 /// assignee/candidateGroup filter to SQL via <c>FromSqlInterpolated</c>.
 ///
-/// EF Core's value converter on <c>CandidateUsers</c>/<c>CandidateGroups</c> (stored as
-/// JSON-serialized text) makes it impossible to use <c>EF.Functions.Like</c> against those
-/// columns via LINQ — EF applies the converter to the LIKE pattern constant and throws
-/// <c>InvalidCastException</c>. Raw SQL bypasses the converter and correctly matches the
-/// underlying <c>text</c> column. (See §6.1 in #415 design plan.)
+/// <c>CandidateUsers</c>/<c>CandidateGroups</c> are JSON arrays stored as <c>text</c> (EF Core
+/// value converter). The filter casts them to <c>jsonb</c> and matches one element with
+/// <c>@&gt;</c>, which the partial GIN expression indexes on <c>("CandidateUsers"::jsonb)</c> /
+/// <c>("CandidateGroups"::jsonb)</c> serve (migration <c>AddUserTaskInboxIndexes</c>, #1222).
+/// The SQL must keep exactly that expression, or Postgres cannot use the indexes. Raw SQL is
+/// needed because LINQ against these columns goes through the value converter (see §6.1 in
+/// #415 design plan). <c>@&gt;</c> compares whole JSON strings, so <c>alice</c> never matches
+/// <c>alice2</c> and <c>%</c> / <c>_</c> / quotes need no escaping.
 /// </summary>
 public sealed class PostgresUserTaskFilterStrategy : IUserTaskFilterStrategy
 {
     public bool PushesToSql => true;
 
-    // Path C: use FromSqlInterpolated to push the JSON-text LIKE filter to PostgreSQL.
+    // Path C: use FromSqlInterpolated to push the jsonb containment filter to PostgreSQL.
     // Sieve sort + additional LINQ WHERE clauses compose correctly on top of FromSqlInterpolated.
     //
     // CQRS carve-out (see #661): parameter type stays FleanQueryDbContext rather than
@@ -31,39 +33,19 @@ public sealed class PostgresUserTaskFilterStrategy : IUserTaskFilterStrategy
     {
         if (assignee is not null && candidateGroup is not null)
         {
-            var ap = BuildJsonValueLikePattern(assignee);
-            var gp = BuildJsonValueLikePattern(candidateGroup);
             return db.UserTasks.FromSqlInterpolated(
-                $"""SELECT * FROM "UserTasks" WHERE ("Assignee" = {assignee} OR "ClaimedBy" = {assignee} OR "CandidateUsers" LIKE {ap} ESCAPE '\') AND "CandidateGroups" LIKE {gp} ESCAPE '\'""");
+                $"""SELECT * FROM "UserTasks" WHERE ("Assignee" = {assignee} OR "ClaimedBy" = {assignee} OR "CandidateUsers"::jsonb @> jsonb_build_array({assignee}::text)) AND "CandidateGroups"::jsonb @> jsonb_build_array({candidateGroup}::text)""");
         }
         if (assignee is not null)
         {
-            var ap = BuildJsonValueLikePattern(assignee);
             return db.UserTasks.FromSqlInterpolated(
-                $"""SELECT * FROM "UserTasks" WHERE "Assignee" = {assignee} OR "ClaimedBy" = {assignee} OR "CandidateUsers" LIKE {ap} ESCAPE '\'""");
+                $"""SELECT * FROM "UserTasks" WHERE "Assignee" = {assignee} OR "ClaimedBy" = {assignee} OR "CandidateUsers"::jsonb @> jsonb_build_array({assignee}::text)""");
         }
         if (candidateGroup is not null)
         {
-            var gp = BuildJsonValueLikePattern(candidateGroup);
             return db.UserTasks.FromSqlInterpolated(
-                $"""SELECT * FROM "UserTasks" WHERE "CandidateGroups" LIKE {gp} ESCAPE '\'""");
+                $"""SELECT * FROM "UserTasks" WHERE "CandidateGroups"::jsonb @> jsonb_build_array({candidateGroup}::text)""");
         }
         return db.UserTasks.AsQueryable();
-    }
-
-    /// <summary>
-    /// Builds a LIKE pattern that matches a single JSON-array element exactly.
-    /// <see cref="JsonConvert.ToString(string)"/> produces the JSON-quoted form (e.g.
-    /// <c>"alice"</c>); LIKE-escape then prefixes backslash to <c>\</c>, <c>%</c>, <c>_</c>.
-    /// The escape character is <c>\</c> (passed as the ESCAPE clause in raw SQL).
-    /// </summary>
-    internal static string BuildJsonValueLikePattern(string value)
-    {
-        var jsonEncoded = JsonConvert.ToString(value);
-        var escaped = jsonEncoded
-            .Replace("\\", "\\\\")
-            .Replace("%", "\\%")
-            .Replace("_", "\\_");
-        return "%" + escaped + "%";
     }
 }
