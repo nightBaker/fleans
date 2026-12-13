@@ -3,7 +3,7 @@
 ## Scenario
 
 Verify that `.github/workflows/nuget-publish.yml` packages and pushes the three
-publishable Fleans packages — `Fleans.ExternalTasks.Sdk` and `Fleans.Assistant.Contracts` — to nuget.org when a maintainer
+publishable Fleans packages — `Fleans.ExternalTasks.Sdk`, `Fleans.Assistant.Contracts` and the `Fleans.Cli` dotnet tool — to nuget.org when a maintainer
 publishes a GitHub Release. Also covers the `workflow_dispatch` dry-run path,
 idempotency, external-consumer install, and `.snupkg` symbol availability.
 
@@ -73,6 +73,8 @@ Expect:
 - All three packages appear at:
   - https://www.nuget.org/packages/Fleans.ExternalTasks.Sdk/0.1.0-beta
   - https://www.nuget.org/packages/Fleans.Assistant.Contracts/0.1.0-beta
+  - https://www.nuget.org/packages/Fleans.Cli/0.1.0-beta
+- `dotnet tool install --global Fleans.Cli --version 0.1.0-beta` installs it, and `fleans --help` prints the usage.
 - Each package page shows: README rendered, License = MIT, repo URL pointing to
   `nightBaker/fleans`.
 

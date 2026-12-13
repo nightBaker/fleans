@@ -1,0 +1,141 @@
+---
+title: "GitOps: deploy BPMN from git"
+description: Keep your BPMN files in a git repository and deploy them with the fleans CLI, from a CI job or a Kubernetes CronJob.
+---
+
+The `fleans` command-line tool treats a git repository as the source of truth for your
+processes. It reads the `.bpmn` files, compares each with the latest version the server runs,
+and deploys only the ones that changed. Running it again on the same commit changes nothing, so
+you can run it on every push or every few minutes.
+
+```bash
+dotnet tool install --global Fleans.Cli
+
+fleans validate processes/
+fleans plan processes/ --server https://fleans.example.com
+fleans apply processes/ --server https://fleans.example.com
+```
+
+## Commands
+
+| Command | What it does | Needs the server |
+|---|---|---|
+| `fleans validate [paths]` | Checks that each file is well-formed BPMN with one deployable process, and that no two files deploy the same process. | No |
+| `fleans plan [paths]` | Lists each process as `+` new, `~` changed (a new version) or `=` unchanged. With `--detailed-exitcode` it exits `2` when something would change. | Yes |
+| `fleans apply [paths]` | Deploys every new or changed file. Unchanged files are skipped. | Yes |
+
+Paths are files or directories; a directory means every `*.bpmn` under it, except in hidden folders, `bin`, `obj` and `node_modules`. With no path, the
+current directory is used. Exit codes: `0` success, `1` a file or a deploy failed, `2` changes
+pending (`plan --detailed-exitcode`), `64` wrong arguments.
+
+**One process per file.** Fleans deploys one process per BPMN file: the one marked
+`isExecutable="true"`, else the first with a start event. A file with two executable processes
+is rejected; split it.
+
+**Same text, same version.** A file is unchanged when its SHA-256 matches the
+`bpmnSha256` of the server's latest version (UTF-8 text without a byte-order mark). Any edit,
+even whitespace, makes a new version. If people on Windows edit the files, add
+`*.bpmn text eol=lf` to `.gitattributes` so line endings don't count as changes.
+
+## Deploy approvals
+
+When the server requires [deploy approvals](/fleans/guides/deployments/), `POST
+/Definitions/deploy` answers `409` and `apply` submits a
+[deployment request](/fleans/reference/api/#deployment-request-endpoints) for each changed file
+instead. The request's note names the file and, when the CI system provides them, the commit and
+the repository, for example `fleans apply: processes/order.bpmn at 3f2c9e1
+(https://github.com/acme/processes)`. Set your own note with `--comment`.
+
+Running `apply` again while the request waits for review does not open a second one: the server
+returns the open request, and `apply` says it is already waiting. After the request deploys,
+the file plans as unchanged.
+
+`--deploy-disabled` deploys new versions disabled (no new instances until someone enables them).
+`apply` sends those through deployment requests too, because only a request carries that flag;
+with no approvals required, the request deploys at once.
+
+## Authentication
+
+| Setting | Option | Environment variable |
+|---|---|---|
+| Server address | `--server` | `FLEANS_SERVER` |
+| Bearer token | — | `FLEANS_TOKEN` |
+| Client credentials | `--token-url`, `--client-id`, `--scope` | `FLEANS_TOKEN_URL`, `FLEANS_CLIENT_ID`, `FLEANS_SCOPE`, and the secret in `FLEANS_CLIENT_SECRET` |
+| Requester (API without auth only; with a token, the token's user is the requester) | `--requested-by` | `FLEANS_REQUESTED_BY` (default `fleans-cli`) |
+
+Secrets are read only from environment variables, never from options, so they don't show up in
+a process list or a CI log. With [authentication](/fleans/reference/authentication/) on, give the
+client the `deployer` role to deploy and `operator` to read the server's versions (or `admin`).
+Under JWT auth the token's user is the requester.
+
+## From a CI pipeline
+
+A GitHub Actions job that deploys on every push to `main`:
+
+```yaml
+name: Deploy processes
+on:
+  push:
+    branches: [main]
+    paths: ['processes/**']
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet tool install --global Fleans.Cli
+      - run: fleans validate processes/
+      - run: fleans apply processes/
+        env:
+          FLEANS_SERVER: https://fleans.example.com
+          FLEANS_TOKEN_URL: https://login.example.com/oauth2/token
+          FLEANS_CLIENT_ID: fleans-gitops
+          FLEANS_CLIENT_SECRET: ${{ secrets.FLEANS_CLIENT_SECRET }}
+```
+
+Run `fleans validate` on pull requests too, and `fleans plan` against each environment to show
+what a merge would deploy.
+
+## From inside the cluster
+
+When CI cannot reach the cluster, pull instead: a Kubernetes CronJob clones the repository and
+runs `apply` every few minutes. Unchanged files cost one read, so the schedule can be short.
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fleans-gitops
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: apply
+              image: mcr.microsoft.com/dotnet/sdk:11.0
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -e
+                  git clone --depth 1 --branch "$BRANCH" "$REPOSITORY" /work
+                  dotnet tool install --tool-path /tools Fleans.Cli
+                  cd /work
+                  FLEANS_COMMIT=$(git rev-parse HEAD) FLEANS_REPOSITORY="$REPOSITORY" /tools/fleans apply processes/
+              env:
+                - { name: REPOSITORY, value: "https://github.com/acme/processes.git" }
+                - { name: BRANCH, value: main }
+                - { name: FLEANS_SERVER, value: "http://fleans-api:8080" }
+                - name: FLEANS_TOKEN
+                  valueFrom: { secretKeyRef: { name: fleans-gitops, key: token } }
+```
+
+`FLEANS_SERVER` points at the Helm chart's API Service, named `<release>-api` (port 8080 by default). `concurrencyPolicy: Forbid` keeps two runs from deploying at the same time. For a private
+repository, mount a deploy key or token for `git clone`.

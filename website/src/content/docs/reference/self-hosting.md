@@ -50,6 +50,8 @@ Fleans publishes [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fle
 
 `Fleans.Worker`, `Fleans.Application.Abstractions` and `Fleans.Domain.Abstractions` are no longer published.
 
+The same releases publish the [`Fleans.Cli`](https://www.nuget.org/packages/Fleans.Cli/) dotnet tool, the `fleans` command that deploys BPMN files from git. See [GitOps: deploy BPMN from git](/fleans/guides/gitops/).
+
 ### Starter template
 
 The **[`fleans-custom-worker-example`](https://github.com/nightBaker/fleans-custom-worker-example)** GitHub template is the supported scaffolding. Click *Use this template* to start your own worker repo.
