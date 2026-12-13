@@ -1147,9 +1147,10 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
 
     /// <summary>
     /// #415 / #1222. Verifies the Postgres strategy filters the text[] CandidateUsers column
-    /// with array containment (<c>@&gt;</c>), the operator its partial GIN index serves. White-box test on the strategy itself — uses ToQueryString()
-    /// (EF Core 5+) to inspect the generated SQL without executing it. Requires
-    /// FLEANS_PG_TESTS=1 because ToQueryString needs an Npgsql provider configured on the DbContext.
+    /// with array containment (<c>@&gt;</c>), the operator its partial GIN index serves.
+    /// White-box test on the strategy itself — uses ToQueryString() (EF Core 5+) to inspect
+    /// the generated SQL without executing it. Requires FLEANS_PG_TESTS=1 because
+    /// ToQueryString needs an Npgsql provider configured on the DbContext.
     /// </summary>
     [DataTestMethod]
     [DataRow(PersistenceProvider.Postgres)]
@@ -1161,7 +1162,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var strategy = new Fleans.Persistence.PostgreSql.PostgresUserTaskFilterStrategy();
         await using var db = await fixture.QueryFactory.CreateDbContextAsync();
 
-        // Path C: GetFilteredBase returns a FromSqlInterpolated query — verify the indexed expression is in the SQL.
+        // Path C: GetFilteredBase returns a FromSqlInterpolated query — verify the indexed @> filter is in the SQL.
         var query = strategy.GetFilteredBase(db, "alice", null);
         var sql = query.ToQueryString();
         Console.WriteLine($"Path C captured SQL:\n{sql}\n");
