@@ -16,6 +16,7 @@ using Fleans.Worker.Placement;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Orleans.EventSourcing.CustomStorage;
+using Orleans.Runtime;
 using Orleans.TestingHost;
 
 namespace Fleans.Application.Tests
@@ -79,6 +80,24 @@ namespace Fleans.Application.Tests
             Assert.AreEqual(2, changed.Version);
             Assert.IsFalse(backToFirst.Unchanged, "only the latest version counts: going back is a new version");
             Assert.AreEqual(3, backToFirst.Version);
+        }
+
+        [TestMethod]
+        public async Task DeployVersion_WithTheLatestVersionsXml_AfterReactivation_CreatesNoVersion()
+        {
+            // Arrange — versions loaded at activation carry no XML (#860), so the comparison
+            // has to read the latest one's from storage.
+            var workflowId = "test-workflow-idempotent-reactivated";
+            var processGrain = _cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflowId);
+            var v1 = await processGrain.DeployVersion(CreateSimpleWorkflow(workflowId), "<bpmn id='kept'/>");
+            await _cluster.GrainFactory.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero);
+
+            // Act
+            var again = await processGrain.DeployVersion(CreateSimpleWorkflow(workflowId), "<bpmn id='kept'/>");
+
+            // Assert
+            Assert.IsTrue(again.Unchanged);
+            Assert.AreEqual(v1.ProcessDefinitionId, again.ProcessDefinitionId);
         }
 
         [TestMethod]
@@ -345,10 +364,29 @@ namespace Fleans.Application.Tests
                 return Task.FromResult(def);
             }
 
+            // Like EfCoreProcessDefinitionRepository, the versions come back without their XML (#860).
             public Task<List<ProcessDefinition>> GetByKeyAsync(string processDefinitionKey) =>
                 Task.FromResult(_store.Values
                     .Where(d => d.ProcessDefinitionKey == processDefinitionKey)
-                    .OrderBy(d => d.Version).ToList());
+                    .OrderBy(d => d.Version)
+                    .Select(WithoutXml)
+                    .ToList());
+
+            private static ProcessDefinition WithoutXml(ProcessDefinition d)
+            {
+                var copy = new ProcessDefinition
+                {
+                    ProcessDefinitionId = d.ProcessDefinitionId,
+                    ProcessDefinitionKey = d.ProcessDefinitionKey,
+                    Version = d.Version,
+                    DeployedAt = d.DeployedAt,
+                    Workflow = d.Workflow,
+                    BpmnXml = string.Empty,
+                    ETag = d.ETag
+                };
+                copy.InheritStateFrom(d);
+                return copy;
+            }
 
             public Task<List<ProcessDefinition>> GetAllAsync() =>
                 Task.FromResult(_store.Values.ToList());
@@ -368,10 +406,11 @@ namespace Fleans.Application.Tests
             {
                 if (FailingKeys.Contains(definition.ProcessDefinitionKey))
                     throw new InvalidOperationException("Simulated update failure");
-                if (!_store.ContainsKey(definition.ProcessDefinitionId))
+                if (!_store.TryGetValue(definition.ProcessDefinitionId, out var existing))
                     throw new InvalidOperationException(
                         $"Process definition '{definition.ProcessDefinitionId}' not found.");
-                _store[definition.ProcessDefinitionId] = definition;
+                // Like the real repository, an update changes only the active flag.
+                if (definition.IsActive) existing.Enable(); else existing.Disable();
                 return Task.CompletedTask;
             }
 

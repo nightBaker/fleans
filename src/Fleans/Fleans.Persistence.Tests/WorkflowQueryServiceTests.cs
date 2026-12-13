@@ -128,7 +128,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
-    public async Task FindOpenDeploymentRequest_ReturnsTheOldestOpenRequestForTheSameXmlAndFlag(PersistenceProvider provider)
+    public async Task FindOpenDeploymentRequest_ReturnsTheOldestPendingRequestForTheSameXmlAndFlag(PersistenceProvider provider)
     {
         // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
@@ -141,9 +141,13 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var otherXml = OpenRequest("<definitions id='open-b'/>", deployDisabled: false, at.AddMinutes(-5));
         var withdrawn = OpenRequest(xml, deployDisabled: false, at.AddMinutes(-10));
         withdrawn.Withdraw("ci-bot", at.AddMinutes(-9));
+        // Approved with a failed deploy: a resubmit tries the deploy again rather than finding it.
+        var approvedFailed = new DeploymentRequestState();
+        approvedFailed.Submit(Guid.NewGuid(), "open-process", xml, "ci-bot", null, 0, false, at.AddMinutes(-20));
+        approvedFailed.MarkDeployFailed("start event registration failed");
         await using (var db = await commandFactory.CreateDbContextAsync())
         {
-            db.DeploymentRequests.AddRange(oldest, newer, disabledFlag, otherXml, withdrawn);
+            db.DeploymentRequests.AddRange(oldest, newer, disabledFlag, otherXml, withdrawn, approvedFailed);
             await db.SaveChangesAsync();
         }
 
@@ -153,7 +157,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
 
         // Assert
         Assert.IsNotNull(found);
-        Assert.AreEqual(oldest.Id, found.Id, "the withdrawn one is closed; the other flag and XML don't match");
+        Assert.AreEqual(oldest.Id, found.Id, "withdrawn and approved ones don't count; the other flag and XML don't match");
         Assert.IsNull(none);
     }
 

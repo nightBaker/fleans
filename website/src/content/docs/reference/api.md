@@ -200,7 +200,7 @@ Content-Type: application/json
 }
 ```
 
-**Response (200)** — instead of `201`, when an open request (`Pending`, or `Approved` with a failed deploy) already holds exactly the same `BpmnXml` and `DeployDisabled`: that request is returned and no new one is created, so submitting the same commit twice leaves one request for reviewers. A request whose XML is already the latest deployed version still goes through review; when it deploys, the deploy reports that version unchanged.
+**Response (200)** — instead of `201`, when a `Pending` request already holds exactly the same `BpmnXml` and `DeployDisabled`: that request is returned and no new one is created, so submitting the same commit twice leaves one request for reviewers. An `Approved` request whose deploy failed does not count: submitting again creates a new request that tries the deploy again. A request whose XML is already the latest deployed version still goes through review; when it deploys, the deploy reports that version unchanged.
 
 `status` is `Pending`, `Approved` (approved; the deploy failed and `deployError` says why — `POST …/retry`), `Deployed` (`deployedVersion` set), `Rejected` or `Withdrawn`.
 

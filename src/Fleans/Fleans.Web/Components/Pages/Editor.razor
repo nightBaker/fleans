@@ -1277,7 +1277,7 @@
             var deployed = await CommandService.DeployWorkflow(pendingWorkflow, pendingBpmnXml);
             deployWarnings = deployed.Warnings ?? [];
             if (deployDisabled)
-                deployed = await CommandService.DisableProcess(deployed.ProcessDefinitionKey);
+                deployed = await CommandService.DisableProcess(deployed.ProcessDefinitionKey) with { Unchanged = deployed.Unchanged };
             deployedResult = deployed;
             deployConflictVersion = null;
             ActiveTab.ProcessKey = deployed.ProcessDefinitionKey;

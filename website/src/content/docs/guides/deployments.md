@@ -68,7 +68,7 @@ shows them on each request and explains why the buttons are disabled for someone
 A request whose conditions or scripts do not compile is rejected when it is submitted, with the
 element and parser message, so reviewers never see a version that could not deploy.
 
-Submitting the same BPMN again while a request for it is still open returns that request (`200`
+Submitting the same BPMN again while a request for it is still pending returns that request (`200`
 instead of `201`) rather than opening a second one, so a CI job that submits on every run leaves
 reviewers one request per change. Deploys are idempotent too: deploying the XML of the latest
 version again returns that version marked unchanged and creates nothing.
