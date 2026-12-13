@@ -15,6 +15,10 @@ internal sealed class FakeApi : HttpMessageHandler
     public bool RequestAlreadyOpen { get; set; }
     /// <summary>Answers every call with this HTML page, as the Web UI or a proxy would.</summary>
     public bool ServesHtml { get; set; }
+    /// <summary>Deploys answer a 409 that is not about approvals.</summary>
+    public bool DeployConflicts { get; set; }
+    /// <summary>How many API calls to answer 429 (with Retry-After: 3) before answering for real.</summary>
+    public int Throttled { get; set; }
     public List<(HttpMethod Method, string PathAndQuery, string? Body, string? Authorization)> Requests { get; } = new();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -28,6 +32,14 @@ internal sealed class FakeApi : HttpMessageHandler
             {
                 Content = new StringContent("<!DOCTYPE html><html></html>", Encoding.UTF8, "text/html"),
             };
+
+        if (Throttled > 0 && path.StartsWith("/api/", StringComparison.Ordinal))
+        {
+            Throttled--;
+            var throttled = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            throttled.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(3));
+            return throttled;
+        }
 
         if (path == "/token")
             return Json(HttpStatusCode.OK, new { access_token = "issued-token", expires_in = 300 });
@@ -46,7 +58,9 @@ internal sealed class FakeApi : HttpMessageHandler
         var key = body is null ? null : ProcessKeyOf(body);
         if (path == "/api/Definitions/deploy")
             return ApprovalsRequired
-                ? Json(HttpStatusCode.Conflict, new { error = "approvals required" })
+                ? Json(HttpStatusCode.Conflict, new { error = "approvals required", code = "approvals-required" })
+                : DeployConflicts
+                ? Json(HttpStatusCode.Conflict, new { error = "The request conflicts with the current state." })
                 : Json(HttpStatusCode.OK, new { processDefinitionKey = key, version = NextVersion(key!), warnings = Array.Empty<string>() });
 
         if (path == "/api/Deployments/requests")

@@ -28,6 +28,11 @@ Paths are files or directories; a directory means every `*.bpmn` under it, excep
 current directory is used. Exit codes: `0` success, `1` a file or a deploy failed, `2` changes
 pending (`plan --detailed-exitcode`), `64` wrong arguments.
 
+When the API answers `429` (rate limit) or `503` (overloaded), the CLI waits and sends the call
+again, up to 4 times: as long as the `Retry-After` header asks, at most a minute, and otherwise
+1, 2, 4 and 8 seconds. A first `apply` of many files can therefore run past the API's
+rate limit without failing.
+
 **One process per file.** Fleans deploys one process per BPMN file: the one marked
 `isExecutable="true"`, else the first with a start event. A file with two executable processes
 is rejected; split it.
@@ -40,7 +45,7 @@ even whitespace, makes a new version. If people on Windows edit the files, add
 ## Deploy approvals
 
 When the server requires [deploy approvals](/fleans/guides/deployments/), `POST
-/Definitions/deploy` answers `409` and `apply` submits a
+/Definitions/deploy` answers `409` with the code `approvals-required`, and `apply` submits a
 [deployment request](/fleans/reference/api/#deployment-request-endpoints) for each changed file
 instead. The request's note names the file and, when the CI system provides them, the commit and
 the repository, for example `fleans apply: processes/order.bpmn at 3f2c9e1

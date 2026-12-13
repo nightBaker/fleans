@@ -139,6 +139,7 @@ public class DeploymentsControllerTests
         var conflict = Assert.IsInstanceOfType<ConflictObjectResult>(result);
         var error = Assert.IsInstanceOfType<ErrorResponse>(conflict.Value);
         StringAssert.Contains(error.Error, "/Deployments/requests");
+        Assert.AreEqual("approvals-required", error.Code);
     }
 
     [TestMethod]
