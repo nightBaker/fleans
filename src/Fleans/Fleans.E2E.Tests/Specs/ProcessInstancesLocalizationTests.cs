@@ -34,7 +34,7 @@ public class ProcessInstancesLocalizationTests : WorkflowE2ETestBase
         await ApiClient.WaitForCompletionAsync(second.WorkflowInstanceId);
         await ApiClient.SendMessageAsync(message, $"first-{suffix}");
         await ApiClient.WaitForCompletionAsync(first.WorkflowInstanceId);
-        var v2 = await ApiClient.DeployAsync(xml);
+        var v2 = await ApiClient.DeployAsync(InlineBpmn.Revision(xml, 2));
         var businessId = $"ORDER-{suffix}";
         var running = await ApiClient.StartAsync(key, new() { ["requestId"] = $"running-{suffix}" }, businessId: businessId);
         await ApiClient.WaitForStateAsync(running.WorkflowInstanceId, s => s.ActiveActivityIds.Contains("waitMessage"));

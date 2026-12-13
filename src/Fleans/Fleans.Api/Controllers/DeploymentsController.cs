@@ -55,7 +55,10 @@ namespace Fleans.Api.Controllers
 
             var submitted = await _commandService.SubmitDeployment(
                 request.BpmnXml, requestedBy, request.Comment, request.DeployDisabled);
-            return CreatedAtRoute("GetDeploymentRequest", new { requestId = submitted.Id }, ToDto(submitted));
+            // 200 with the open request that already holds this XML (#1230); 201 for a new one.
+            if (submitted.AlreadyOpen)
+                return Ok(ToDto(submitted.Request));
+            return CreatedAtRoute("GetDeploymentRequest", new { requestId = submitted.Request.Id }, ToDto(submitted.Request));
         }
 
         [EnableRateLimiting("read")]

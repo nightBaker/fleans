@@ -28,8 +28,8 @@ public class ProcessInstancesPageTests : WorkflowE2ETestBase
         await ApiClient.SendMessageAsync(messageName, $"done-{suffix}");
         await ApiClient.WaitForCompletionAsync(completed.WorkflowInstanceId);
 
-        var v2 = await ApiClient.DeployAsync(xml);
-        Assert.AreEqual(v1.Version + 1, v2.Version, "Redeploying the same key must create a new version.");
+        var v2 = await ApiClient.DeployAsync(InlineBpmn.Revision(xml, 2));
+        Assert.AreEqual(v1.Version + 1, v2.Version, "Redeploying the same key with changed XML must create a new version.");
         var businessId = $"order-{suffix}";
         var runningV2 = await ApiClient.StartAsync(key, new() { ["requestId"] = $"v2-{suffix}" }, businessId: businessId);
         await ApiClient.WaitForStateAsync(runningV2.WorkflowInstanceId, s => s.ActiveActivityIds.Contains("waitMessage"));

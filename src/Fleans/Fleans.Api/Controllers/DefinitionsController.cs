@@ -81,7 +81,7 @@ namespace Fleans.Api.Controllers
             try
             {
                 var summary = await _commandService.DeployWorkflow(workflow, request.BpmnXml);
-                return Ok(new DeployBpmnResponse(summary.ProcessDefinitionKey, summary.Version, summary.Warnings));
+                return Ok(new DeployBpmnResponse(summary.ProcessDefinitionKey, summary.Version, summary.Warnings, summary.Unchanged));
             }
             catch (DeploymentApprovalRequiredException ex)
             {

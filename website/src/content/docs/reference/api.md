@@ -57,7 +57,7 @@ A date without a time, such as `"2026-01-01"`, stays a string. To keep a date-ti
 
 ### `POST /Definitions/deploy`
 
-Deploys a BPMN process definition to the engine. The request body contains the raw BPMN XML as a string. On success the engine parses the XML, registers the process definition, and returns the assigned key and version number. If the same process ID is deployed again, the version is incremented automatically.
+Deploys a BPMN process definition to the engine. The request body contains the raw BPMN XML as a string. On success the engine parses the XML, registers the process definition, and returns the assigned key and version number. If the same process ID is deployed again with different XML, the version is incremented automatically. Deploying exactly the XML of the latest version again creates no version: the response carries that version and `"unchanged": true`, so a CI job or a sync loop can call deploy on every run. Any change to the text, even whitespace or a comment, counts as a new version.
 
 **Why this endpoint exists:** Before any workflow instance can be started, its process definition must be deployed. This endpoint is the programmatic entry point for uploading BPMN definitions. (The admin UI deploys through the cluster directly, not through this endpoint.)
 
@@ -78,9 +78,12 @@ Content-Type: application/json
 {
   "processDefinitionKey": "my-process",
   "version": 1,
-  "warnings": []
+  "warnings": [],
+  "unchanged": false
 }
 ```
+
+`unchanged` is `true` when the XML is identical to the latest version's; `version` is then that existing version, and nothing else happens (no new start-event registration, a disabled process stays disabled).
 
 **Error response (400)** — returned when `BpmnXml` is empty, is not well-formed XML, contains a DTD (`<!DOCTYPE …>`, which BPMN does not need), is longer than 10 MB of text, or is not a deployable BPMN model (e.g. no `<process>` element). The message carries the parser diagnostic:
 
@@ -196,6 +199,8 @@ Content-Type: application/json
   "reviewerGroups": ["release-managers"]
 }
 ```
+
+**Response (200)** — instead of `201`, when a `Pending` request already holds exactly the same `BpmnXml` and `DeployDisabled`: that request is returned and no new one is created, so submitting the same commit twice leaves one request for reviewers. An `Approved` request whose deploy failed does not count: submitting again creates a new request that tries the deploy again. A request whose XML is already the latest deployed version still goes through review; when it deploys, the deploy reports that version unchanged.
 
 `status` is `Pending`, `Approved` (approved; the deploy failed and `deployError` says why — `POST …/retry`), `Deployed` (`deployedVersion` set), `Rejected` or `Withdrawn`.
 

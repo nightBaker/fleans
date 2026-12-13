@@ -76,12 +76,27 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
         if (string.IsNullOrWhiteSpace(workflow.WorkflowId))
             throw new ArgumentException("WorkflowId cannot be null or empty.", nameof(workflow));
 
+        var processDefinitionKey = this.GetPrimaryKeyString();
+
         // Every deploy path ends here, so no version is stored with an expression that does not compile.
         _expressionValidator.Validate(workflow);
 
-        var processDefinitionKey = this.GetPrimaryKeyString();
         await CustomTaskAccessValidator.EnsureAllowed(_grainFactory, processDefinitionKey, workflow);
         var warnings = await CustomTaskContractValidator.Check(_grainFactory, workflow);
+
+        // Idempotent (#1230): the same XML as the latest version is that version, so a sync that
+        // applies one commit many times creates one version and registers start events once. It
+        // still passes the checks above, which can change between deploys (a custom task made
+        // private). Same string here means same BpmnSha256 in GET /Definitions/latest.
+        if (_versions.Count > 0 && await IsLatestXml(bpmnXml))
+        {
+            var latest = _versions[^1];
+            LogDeployUnchanged(processDefinitionKey, latest.ProcessDefinitionId, latest.Version);
+            // A retry after this activation's deploy failed to register start events finishes it.
+            if (_startEventsPending)
+                await UpdateStartEventsForLatest(processDefinitionKey);
+            return ToSummary(latest) with { Unchanged = true, Warnings = warnings };
+        }
 
         var deployedAt = DateTimeOffset.UtcNow;
 
@@ -90,7 +105,6 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
 
         // `with` keeps every definition member (a field-by-field copy once dropped Escalations).
         var workflowWithId = workflow with { ProcessDefinitionId = processDefinitionId };
-        IWorkflowDefinition scope = workflowWithId;
 
         var definition = new ProcessDefinition
         {
@@ -118,12 +132,32 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
 
         LogDeployedWorkflow(processDefinitionKey, processDefinitionId, nextVersion);
 
+        _startEventsPending = true;
+        await UpdateStartEventsForLatest(processDefinitionKey);
+
+        return ToSummary(definition) with { Warnings = warnings };
+    }
+
+    /// <summary>
+    /// Version a deploy saved but whose start events are not yet (all) registered, because a
+    /// registration call threw. Memory only: start-event registration is not idempotent for timers
+    /// (it restarts the schedule), so a reactivated grain does not redo it on an unchanged deploy.
+    /// </summary>
+    private bool _startEventsPending;
+
+    // Registers the latest version's start events and unregisters those the previous version had
+    // and it lacks, then tells the hosts' start-event caches.
+    private async Task UpdateStartEventsForLatest(string processDefinitionKey)
+    {
+        var definition = _versions[^1];
+        IWorkflowDefinition scope = definition.Workflow;
+
         // Notify even when a registration call throws: the ones already written must reach the hosts.
         try
         {
             // Only register start event listeners if the process is active
             if (definition.IsActive)
-                await RegisterAllStartEventListeners(workflowWithId, processDefinitionKey, processDefinitionId);
+                await RegisterAllStartEventListeners(definition.Workflow, processDefinitionKey, definition.ProcessDefinitionId);
 
             // Unregister removed start event listeners from previous version
             if (_versions.Count > 1)
@@ -150,14 +184,24 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
                     .Where(c => !currentCondActivityIds.Contains(c.ActivityId));
                 await UnregisterConditionalListeners(removedConditionals, processDefinitionKey);
             }
+
+            _startEventsPending = false;
         }
         finally
         {
             if (HasCachedStartEvents(scope) || (_versions.Count > 1 && HasCachedStartEvents(_versions[^2].Workflow)))
                 await NotifyStartEventSubscriptionsChanged(processDefinitionKey);
         }
+    }
 
-        return ToSummary(definition) with { Warnings = warnings };
+    // Versions loaded at activation carry no XML (#860): read the latest one's from storage then.
+    private async Task<bool> IsLatestXml(string bpmnXml)
+    {
+        var latest = _versions[^1];
+        var latestXml = latest.BpmnXml.Length > 0
+            ? latest.BpmnXml
+            : (await _repository.GetByIdAsync(latest.ProcessDefinitionId))?.BpmnXml;
+        return string.Equals(latestXml, bpmnXml, StringComparison.Ordinal);
     }
 
     public Task<IWorkflowDefinition> GetLatestDefinition()
@@ -435,6 +479,9 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
 
     [LoggerMessage(EventId = 6000, Level = LogLevel.Information, Message = "Deployed workflow {WorkflowKey} as {ProcessDefinitionId} version {Version}")]
     private partial void LogDeployedWorkflow(string workflowKey, string processDefinitionId, int version);
+
+    [LoggerMessage(EventId = 6007, Level = LogLevel.Information, Message = "Deploy of {WorkflowKey} unchanged: same BPMN XML as {ProcessDefinitionId} version {Version}, no new version")]
+    private partial void LogDeployUnchanged(string workflowKey, string processDefinitionId, int version);
 
     [LoggerMessage(EventId = 6002, Level = LogLevel.Information, Message = "Process {ProcessDefinitionKey} disabled")]
     private partial void LogProcessDisabled(string processDefinitionKey);

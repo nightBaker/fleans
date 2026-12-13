@@ -13,6 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using NSubstitute.Extensions;
 
 namespace Fleans.Api.Tests;
 
@@ -30,7 +31,7 @@ public class DeploymentsControllerTests
         _commands = Substitute.For<IWorkflowCommandService>();
         _queries = Substitute.For<IWorkflowQueryService>();
         _commands.SubmitDeployment(default!, default!, default, default)
-            .ReturnsForAnyArgs(ci => Request(requestedBy: ci.ArgAt<string>(1)));
+            .ReturnsForAnyArgs(ci => new DeploymentSubmission(Request(requestedBy: ci.ArgAt<string>(1)), AlreadyOpen: false));
         _commands.ApproveDeployment(default, default!, default!, default)
             .ReturnsForAnyArgs(_ => Request());
     }
@@ -47,6 +48,22 @@ public class DeploymentsControllerTests
         Assert.AreEqual("alice", dto.RequestedBy);
         Assert.AreEqual("Pending", dto.Status);
         await _commands.Received(1).SubmitDeployment("<bpmn/>", "alice", "adds a timer", false);
+    }
+
+    [TestMethod]
+    public async Task Submit_WhenAnOpenRequestHoldsTheSameXml_Returns200WithThatRequest()
+    {
+        // Configure(): re-stubbing through a plain call would run Setup's callback with null arguments.
+        _commands.Configure().SubmitDeployment(default!, default!, default, default)
+            .ReturnsForAnyArgs(_ => new DeploymentSubmission(Request(requestedBy: "ci-bot"), AlreadyOpen: true));
+        var controller = JwtController(tokenUser: "alice");
+
+        var result = await controller.Submit(new SubmitDeploymentRequest("<bpmn/>"));
+
+        var ok = Assert.IsInstanceOfType<OkObjectResult>(result);
+        var dto = Assert.IsInstanceOfType<DeploymentRequestDto>(ok.Value);
+        Assert.AreEqual(RequestId, dto.Id);
+        Assert.AreEqual("ci-bot", dto.RequestedBy);
     }
 
     [TestMethod]

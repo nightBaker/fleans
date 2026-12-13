@@ -20,7 +20,7 @@ public class InstanceMigrationTests : WorkflowTestBase
     private IWorkflowCommandService CommandService => GetSiloService<IWorkflowCommandService>();
 
     private Task<ProcessDefinitionSummary> Deploy(WorkflowDefinition workflow) =>
-        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, "<xml/>");
+        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, $"<xml id='{Guid.NewGuid()}'/>");
 
     private static WorkflowDefinition Linear(string workflowId, Activity element, params Activity[] extra)
     {

@@ -122,6 +122,53 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     }
 
     // ─────────────────────────────────────────────────
+    // FindOpenDeploymentRequest — a sync finds the request it already opened for the same XML (#1230)
+    // ─────────────────────────────────────────────────
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task FindOpenDeploymentRequest_ReturnsTheOldestPendingRequestForTheSameXmlAndFlag(PersistenceProvider provider)
+    {
+        // Arrange
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var (service, commandFactory) = BuildService(fixture, provider);
+        var at = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+        const string xml = "<definitions id='open-a'/>";
+        var oldest = OpenRequest(xml, deployDisabled: false, at);
+        var newer = OpenRequest(xml, deployDisabled: false, at.AddMinutes(1));
+        var disabledFlag = OpenRequest(xml, deployDisabled: true, at.AddMinutes(-5));
+        var otherXml = OpenRequest("<definitions id='open-b'/>", deployDisabled: false, at.AddMinutes(-5));
+        var withdrawn = OpenRequest(xml, deployDisabled: false, at.AddMinutes(-10));
+        withdrawn.Withdraw("ci-bot", at.AddMinutes(-9));
+        // Approved with a failed deploy: a resubmit tries the deploy again rather than finding it.
+        var approvedFailed = new DeploymentRequestState();
+        approvedFailed.Submit(Guid.NewGuid(), "open-process", xml, "ci-bot", null, 0, false, at.AddMinutes(-20));
+        approvedFailed.MarkDeployFailed("start event registration failed");
+        await using (var db = await commandFactory.CreateDbContextAsync())
+        {
+            db.DeploymentRequests.AddRange(oldest, newer, disabledFlag, otherXml, withdrawn, approvedFailed);
+            await db.SaveChangesAsync();
+        }
+
+        // Act
+        var found = await service.FindOpenDeploymentRequest(xml, deployDisabled: false);
+        var none = await service.FindOpenDeploymentRequest("<definitions id='open-c'/>", deployDisabled: false);
+
+        // Assert
+        Assert.IsNotNull(found);
+        Assert.AreEqual(oldest.Id, found.Id, "withdrawn and approved ones don't count; the other flag and XML don't match");
+        Assert.IsNull(none);
+    }
+
+    private static DeploymentRequestState OpenRequest(string xml, bool deployDisabled, DateTimeOffset at)
+    {
+        var request = new DeploymentRequestState();
+        request.Submit(Guid.NewGuid(), "open-process", xml, "ci-bot", null, 1, deployDisabled, at);
+        return request;
+    }
+
+    // ─────────────────────────────────────────────────
     // GetVersionFingerprints — the environments board compares environments by BPMN hash (#900)
     // ─────────────────────────────────────────────────
 

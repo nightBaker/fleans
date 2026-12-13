@@ -1,3 +1,4 @@
+using Fleans.Application.Deployments;
 using Fleans.Application.QueryModels;
 using Fleans.Domain;
 using Fleans.Domain.States;
@@ -56,7 +57,8 @@ public interface IWorkflowCommandService
 
     // Deployment requests (#900): the request needs Fleans:Deployments:RequiredApprovals approvals
     // from distinct non-requesters, then deploys itself. With 0 required it deploys on submit.
-    Task<DeploymentRequestState> SubmitDeployment(string bpmnXml, string requestedBy, string? comment, bool deployDisabled);
+    // An open request with the same XML and deployDisabled is returned instead of a new one (#1230).
+    Task<DeploymentSubmission> SubmitDeployment(string bpmnXml, string requestedBy, string? comment, bool deployDisabled);
     // userGroups: the reviewer's groups, checked against Fleans:Deployments:ReviewerGroups.
     Task<DeploymentRequestState> ApproveDeployment(Guid requestId, string userId, IReadOnlyList<string> userGroups, string? comment);
     Task<DeploymentRequestState> RejectDeployment(Guid requestId, string userId, IReadOnlyList<string> userGroups, string reason);

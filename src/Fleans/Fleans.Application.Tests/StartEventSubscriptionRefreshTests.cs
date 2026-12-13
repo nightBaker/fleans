@@ -125,7 +125,7 @@ public class StartEventSubscriptionRefreshTests : WorkflowTestBase
 
     private async Task Deploy(WorkflowDefinition workflow) =>
         await Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId)
-            .DeployVersion(workflow, "<placeholder/>");
+            .DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
 
     private static WorkflowDefinition MessageStartWorkflow(string processId, string messageName)
     {

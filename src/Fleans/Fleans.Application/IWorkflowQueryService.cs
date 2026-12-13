@@ -57,4 +57,9 @@ public interface IWorkflowQueryService
         IReadOnlyCollection<string> processDefinitionKeys, bool latestOnly);
     /// <summary>One deployment request with its BPMN XML, or <c>null</c>.</summary>
     Task<DeploymentRequestState?> GetDeploymentRequest(Guid requestId);
+    /// <summary>
+    /// The oldest open (Pending or Approved) deployment request for exactly <paramref name="bpmnXml"/>
+    /// and <paramref name="deployDisabled"/>, or <c>null</c> (#1230). Same XML means same process key.
+    /// </summary>
+    Task<DeploymentRequestState?> FindOpenDeploymentRequest(string bpmnXml, bool deployDisabled);
 }

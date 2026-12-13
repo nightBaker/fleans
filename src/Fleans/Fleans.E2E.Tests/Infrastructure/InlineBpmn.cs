@@ -12,6 +12,15 @@ internal static class InlineBpmn
     public static string UniqueSuffix() => Guid.NewGuid().ToString("N")[..12];
 
     /// <summary>
+    /// <paramref name="xml"/> with a comment inside its root element, so the same process deploys
+    /// as a new version: a deploy of the latest version's exact XML creates none (#1230).
+    /// </summary>
+    public static string Revision(string xml, int revision) =>
+        System.Text.RegularExpressions.Regex.Replace(xml, @"<(\w+:)?definitions\b[^>]*>",
+            m => $"{m.Value}<!-- revision {revision} -->", System.Text.RegularExpressions.RegexOptions.None,
+            TimeSpan.FromSeconds(1));
+
+    /// <summary>
     /// start → script → end. Completes immediately when started. No diagram layout and no
     /// incoming/outgoing — the Admin UI lays it out itself (bpmnAutoLayout.js).
     /// </summary>

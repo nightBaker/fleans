@@ -23,7 +23,7 @@ public class WorkflowsLocalizationTests : WorkflowE2ETestBase
         var key = $"e2e-workflows-layout-{InlineBpmn.UniqueSuffix()}";
         var xml = InlineBpmn.ScriptOnly(key);
         await ApiClient.DeployAsync(xml);
-        await ApiClient.DeployAsync(xml);
+        await ApiClient.DeployAsync(InlineBpmn.Revision(xml, 2));
         await SetCultureAsync(culture);
         await Page.SetViewportSizeAsync(width, 900);
         var workflows = new WorkflowsPage(Page);

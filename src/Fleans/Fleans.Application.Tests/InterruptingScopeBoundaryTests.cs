@@ -160,7 +160,7 @@ public class InterruptingScopeBoundaryTests : WorkflowTestBase
             Activities = [childStart, childTask, childEnd],
             SequenceFlows = [new SequenceFlow("cs1", childStart, childTask), new SequenceFlow("cs2", childTask, childEnd)]
         };
-        await Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(childId).DeployVersion(child, "<xml/>");
+        await Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(childId).DeployVersion(child, $"<xml id='{Guid.NewGuid()}'/>");
         return Around(new CallActivity("call", childId, [], []), boundary("onAbort"), $"call-boundary-{kind}", messages, signals);
     }
 

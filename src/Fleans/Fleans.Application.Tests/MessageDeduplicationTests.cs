@@ -275,7 +275,7 @@ public class MessageDeduplicationTests : WorkflowTestBase
     }
 
     private Task Deploy(WorkflowDefinition workflow) =>
-        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, "<xml/>");
+        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, $"<xml id='{Guid.NewGuid()}'/>");
 
     private static ExpandoObject Variables()
     {

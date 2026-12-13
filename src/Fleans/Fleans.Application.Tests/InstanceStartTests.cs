@@ -186,7 +186,7 @@ public class InstanceStartTests : WorkflowTestBase
     }
 
     private Task<QueryModels.ProcessDefinitionSummary> Deploy(WorkflowDefinition workflow) =>
-        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, "<xml/>");
+        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, $"<xml id='{Guid.NewGuid()}'/>");
 
     private static ExpandoObject Variables()
     {

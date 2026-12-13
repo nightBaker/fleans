@@ -18,11 +18,13 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     private readonly DeploymentApprovalOptions _deploymentApprovals;
     private readonly SignalCorrelationOptions _signals;
     private readonly StartEventLauncher _startEvents;
+    private readonly IWorkflowQueryService _queries;
 
     public WorkflowCommandService(IGrainFactory grainFactory, ILogger<WorkflowCommandService> logger,
         IOptions<DeploymentApprovalOptions> deploymentApprovals, IOptions<SignalCorrelationOptions> signals,
-        StartEventLauncher startEvents)
+        StartEventLauncher startEvents, IWorkflowQueryService queries)
     {
+        _queries = queries;
         _grainFactory = grainFactory;
         _logger = logger;
         _deploymentApprovals = deploymentApprovals.Value;
@@ -296,13 +298,23 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     [LoggerMessage(EventId = 7013, Level = LogLevel.Information, Message = "Evaluating conditional start events (workflowId={WorkflowId})")]
     private partial void LogEvaluatingConditions(string? workflowId);
 
-    public async Task<DeploymentRequestState> SubmitDeployment(string bpmnXml, string requestedBy, string? comment, bool deployDisabled)
+    public async Task<DeploymentSubmission> SubmitDeployment(string bpmnXml, string requestedBy, string? comment, bool deployDisabled)
     {
+        // Idempotent (#1230): a sync applying one commit before it is approved finds its own request.
+        // Two submits racing past this check can both create one; GitOps runs don't overlap.
+        if (!string.IsNullOrWhiteSpace(bpmnXml)
+            && await _queries.FindOpenDeploymentRequest(bpmnXml, deployDisabled) is { } open)
+        {
+            LogDeploymentAlreadyOpen(open.Id, open.ProcessDefinitionKey, requestedBy);
+            return new DeploymentSubmission(open, AlreadyOpen: true);
+        }
+
         var requestId = Guid.NewGuid();
         LogSubmittingDeployment(requestId, requestedBy);
-        return await _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId)
+        var submitted = await _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId)
             .Submit(bpmnXml, requestedBy, comment, _deploymentApprovals.RequiredApprovals, deployDisabled,
                 _deploymentApprovals.ReviewerGroups.ToList());
+        return new DeploymentSubmission(submitted, AlreadyOpen: false);
     }
 
     public Task<DeploymentRequestState> ApproveDeployment(Guid requestId, string userId, IReadOnlyList<string> userGroups, string? comment) =>
@@ -325,4 +337,7 @@ public partial class WorkflowCommandService : IWorkflowCommandService
 
     [LoggerMessage(EventId = 7020, Level = LogLevel.Information, Message = "Submitting deployment request {RequestId} by {RequestedBy}")]
     private partial void LogSubmittingDeployment(Guid requestId, string requestedBy);
+
+    [LoggerMessage(EventId = 7024, Level = LogLevel.Information, Message = "Deployment request {RequestId} for {ProcessDefinitionKey} already holds this BPMN; returned it to {RequestedBy} instead of a new request")]
+    private partial void LogDeploymentAlreadyOpen(Guid requestId, string processDefinitionKey, string requestedBy);
 }

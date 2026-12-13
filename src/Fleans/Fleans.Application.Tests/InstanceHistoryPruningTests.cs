@@ -82,7 +82,7 @@ public class InstanceHistoryPruningTests : WorkflowTestBase
     private async Task<IWorkflowInstanceGrain> DeployAndStart(WorkflowDefinition workflow)
     {
         var process = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId);
-        await process.DeployVersion(workflow, "<placeholder/>");
+        await process.DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
         var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
         await grain.StartWorkflow(await process.GetLatestDefinition());
         return grain;

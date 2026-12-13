@@ -682,7 +682,7 @@
         }
         else if (deployedResult is { } done)
         {
-            <h2 id="deploy-title">Deployed @done.ProcessDefinitionKey v@(done.Version)</h2>
+            <h2 id="deploy-title">@(done.Unchanged ? $"No changes: {done.ProcessDefinitionKey} v{done.Version} is already deployed" : $"Deployed {done.ProcessDefinitionKey} v{done.Version}")</h2>
             <ul class="orbit-checklist">
                 <li><span class="orbit-check orbit-check--ok" aria-hidden="true">✓</span>@done.ActivitiesCount activities · @done.SequenceFlowsCount flows</li>
                 <li>
@@ -1277,7 +1277,7 @@
             var deployed = await CommandService.DeployWorkflow(pendingWorkflow, pendingBpmnXml);
             deployWarnings = deployed.Warnings ?? [];
             if (deployDisabled)
-                deployed = await CommandService.DisableProcess(deployed.ProcessDefinitionKey);
+                deployed = await CommandService.DisableProcess(deployed.ProcessDefinitionKey) with { Unchanged = deployed.Unchanged };
             deployedResult = deployed;
             deployConflictVersion = null;
             ActiveTab.ProcessKey = deployed.ProcessDefinitionKey;
@@ -1286,7 +1286,9 @@
             ActiveTab.BpmnXml = pendingBpmnXml;
             ActiveTab.Dirty = false;
 
-            successMessage = $"Deployed '{deployed.ProcessDefinitionKey}' v{deployed.Version} ({deployed.ActivitiesCount} activities, {deployed.SequenceFlowsCount} flows)";
+            successMessage = deployed.Unchanged
+                ? $"No changes: '{deployed.ProcessDefinitionKey}' v{deployed.Version} already has this BPMN"
+                : $"Deployed '{deployed.ProcessDefinitionKey}' v{deployed.Version} ({deployed.ActivitiesCount} activities, {deployed.SequenceFlowsCount} flows)";
             await PersistTabs();
             await UpdateDirtyFlagAndPersist();
         }
@@ -1318,10 +1320,13 @@
         {
             isDeploying = true;
             errorMessage = null;
-            deployRequest = await CommandService.SubmitDeployment(pendingBpmnXml!, requestedBy, deployComment, deployDisabled);
+            var submission = await CommandService.SubmitDeployment(pendingBpmnXml!, requestedBy, deployComment, deployDisabled);
+            deployRequest = submission.Request;
             deployWarnings = deployRequest.Warnings;
             deployConflictVersion = null;
-            successMessage = $"Deployment of '{deployRequest.ProcessDefinitionKey}' requested — waiting for {deployRequest.RequiredApprovals} approval(s).";
+            successMessage = submission.AlreadyOpen
+                ? $"The same BPMN of '{deployRequest.ProcessDefinitionKey}' is already waiting for review (requested by {deployRequest.RequestedBy})."
+                : $"Deployment of '{deployRequest.ProcessDefinitionKey}' requested — waiting for {deployRequest.RequiredApprovals} approval(s).";
             pendingBpmnXml = null;
             pendingWorkflow = null;
         }

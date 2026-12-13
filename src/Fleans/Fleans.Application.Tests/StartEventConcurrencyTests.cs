@@ -102,7 +102,7 @@ public class StartEventConcurrencyTests : WorkflowTestBase
     private async Task Deploy(WorkflowDefinition workflow)
     {
         var processGrain = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId);
-        await processGrain.DeployVersion(workflow, "<placeholder/>");
+        await processGrain.DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
     }
 
     private static async Task<(List<Guid>[] Results, StartGate Gate)> StartConcurrentlyThroughGate(

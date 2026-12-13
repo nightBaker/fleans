@@ -290,7 +290,7 @@ public class MultipleEventTests : WorkflowTestBase
             Signals = [new SignalDefinition("sig1", signalName)]
         };
         var processGrain = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(key);
-        await processGrain.DeployVersion(workflow, "<placeholder/>");
+        await processGrain.DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
     }
 
     [TestMethod]

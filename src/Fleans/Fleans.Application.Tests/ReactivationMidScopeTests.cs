@@ -175,7 +175,7 @@ public abstract class ReactivationMidScopeTestBase : WorkflowTestBase
     {
         // Deployed, so a reactivated instance can load its definition.
         var process = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId);
-        await process.DeployVersion(workflow, "<placeholder/>");
+        await process.DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
         var instance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
         await instance.StartWorkflow(await process.GetLatestDefinition());
         return instance;

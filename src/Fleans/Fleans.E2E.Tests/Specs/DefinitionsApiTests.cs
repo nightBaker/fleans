@@ -22,7 +22,7 @@ public class DefinitionsApiTests : WorkflowE2ETestBase
     {
         var xml = BpmnFixtureLoader.Load(Plan, ReadFixture);
         var first = await ApiClient.DeployAsync(xml);
-        var second = await ApiClient.DeployAsync(xml);
+        var second = await ApiClient.DeployAsync(InlineBpmn.Revision(xml, 2));
         Assert.AreEqual(ReadKey, first.ProcessDefinitionKey);
         Assert.AreEqual(first.Version + 1, second.Version, "Redeploy must bump the version.");
 
@@ -65,7 +65,7 @@ public class DefinitionsApiTests : WorkflowE2ETestBase
         var xml = BpmnFixtureLoader.Load(Plan, ReadFixture);
         var v1 = await ApiClient.DeployAsync(xml);
         var onV1 = await ApiClient.StartAsync(ReadKey);
-        var v2 = await ApiClient.DeployAsync(xml);
+        var v2 = await ApiClient.DeployAsync(InlineBpmn.Revision(xml, 2));
         var onV2 = await ApiClient.StartAsync(ReadKey);
 
         // Wait for both instances to be projected and parked on the wait task.

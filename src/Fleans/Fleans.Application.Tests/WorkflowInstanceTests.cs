@@ -62,7 +62,7 @@ namespace Fleans.Application.Tests
             var workflow = (WorkflowDefinition)CreateSimpleWorkflow() with { WorkflowId = "start-other-version" };
             await processGrain.DeployVersion(workflow, "<xml/>");
             var v1 = await processGrain.GetLatestDefinition();
-            await processGrain.DeployVersion(workflow, "<xml/>");
+            await processGrain.DeployVersion(workflow, "<xml v='2'/>");
             var v2 = await processGrain.GetLatestDefinition();
             var workflowInstance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
             await workflowInstance.StartWorkflow(v1);

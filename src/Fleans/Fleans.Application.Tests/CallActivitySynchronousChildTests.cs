@@ -226,12 +226,12 @@ public class CallActivitySynchronousChildTests : WorkflowTestBase
 
     private async Task DeployChild(WorkflowDefinition child) =>
         await Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(child.WorkflowId)
-            .DeployVersion(child, "<xml/>");
+            .DeployVersion(child, $"<xml id='{Guid.NewGuid()}'/>");
 
     private async Task<IWorkflowDefinition> DeployParent(WorkflowDefinition parent)
     {
         var grain = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(parent.WorkflowId);
-        await grain.DeployVersion(parent, "<xml/>");
+        await grain.DeployVersion(parent, $"<xml id='{Guid.NewGuid()}'/>");
         return await grain.GetLatestDefinition();
     }
 
