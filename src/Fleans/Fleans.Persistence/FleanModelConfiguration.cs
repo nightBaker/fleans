@@ -73,8 +73,8 @@ internal static class FleanModelConfiguration
             entity.Ignore(e => e.DetachedScopes);
             entity.Ignore(e => e.HasPrunedHistory);
             entity.Ignore(e => e.Migrations);
-            // Forks and complex joins are cleared on completion and timer cycles are read only from
-            // the snapshot, so none has a table (#1221).
+            // Nothing reads or writes forks, complex joins or timer cycles outside the grain, which
+            // restores them from its snapshot and the journal, so none has a table (#1221).
             entity.Ignore(e => e.GatewayForks);
             entity.Ignore(e => e.ComplexGatewayJoinStates);
             entity.Ignore(e => e.TimerCycleTracking);
