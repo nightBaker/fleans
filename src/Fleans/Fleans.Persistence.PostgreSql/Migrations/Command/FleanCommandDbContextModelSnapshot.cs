@@ -143,40 +143,6 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.ToTable("WorkflowActivityInstanceEntries", (string)null);
                 });
 
-            modelBuilder.Entity("Fleans.Domain.States.ComplexGatewayJoinState", b =>
-                {
-                    b.Property<Guid>("WorkflowInstanceId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("FirstActivityInstanceId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ActivationCondition")
-                        .HasMaxLength(1024)
-                        .HasColumnType("character varying(1024)");
-
-                    b.Property<int?>("ExpectedTokenCount")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("GatewayActivityId")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<bool>("HasFired")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid?>("ScopeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("WaitingTokenCount")
-                        .HasColumnType("integer");
-
-                    b.HasKey("WorkflowInstanceId", "FirstActivityInstanceId");
-
-                    b.ToTable("ComplexGatewayJoinStates", (string)null);
-                });
-
             modelBuilder.Entity("Fleans.Domain.States.ConditionSequenceState", b =>
                 {
                     b.Property<Guid>("GatewayActivityInstanceId")
@@ -387,29 +353,6 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.ToTable("DeploymentRequests", (string)null);
                 });
 
-            modelBuilder.Entity("Fleans.Domain.States.GatewayForkState", b =>
-                {
-                    b.Property<Guid>("ForkInstanceId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("ConsumedTokenId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CreatedTokenIds")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<Guid>("WorkflowInstanceId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("ForkInstanceId");
-
-                    b.HasIndex("WorkflowInstanceId");
-
-                    b.ToTable("GatewayForks", (string)null);
-                });
-
             modelBuilder.Entity("Fleans.Domain.States.MessageCorrelationState", b =>
                 {
                     b.Property<string>("Key")
@@ -591,33 +534,6 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.ToTable("SignalSubscriptions", (string)null);
                 });
 
-            modelBuilder.Entity("Fleans.Domain.States.TimerCycleTrackingState", b =>
-                {
-                    b.Property<Guid>("HostActivityInstanceId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("TimerActivityId")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)");
-
-                    b.Property<string>("TimerExpression")
-                        .IsRequired()
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)");
-
-                    b.Property<int>("TimerType")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("WorkflowInstanceId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("HostActivityInstanceId", "TimerActivityId");
-
-                    b.HasIndex("WorkflowInstanceId");
-
-                    b.ToTable("TimerCycleTracking", (string)null);
-                });
-
             modelBuilder.Entity("Fleans.Domain.States.TimerStartEventSchedulerState", b =>
                 {
                     b.Property<string>("Key")
@@ -791,28 +707,10 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Fleans.Domain.States.ComplexGatewayJoinState", b =>
-                {
-                    b.HasOne("Fleans.Domain.States.WorkflowInstanceState", null)
-                        .WithMany("ComplexGatewayJoinStates")
-                        .HasForeignKey("WorkflowInstanceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Fleans.Domain.States.ConditionSequenceState", b =>
                 {
                     b.HasOne("Fleans.Domain.States.WorkflowInstanceState", null)
                         .WithMany("ConditionSequenceStates")
-                        .HasForeignKey("WorkflowInstanceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Fleans.Domain.States.GatewayForkState", b =>
-                {
-                    b.HasOne("Fleans.Domain.States.WorkflowInstanceState", null)
-                        .WithMany("GatewayForks")
                         .HasForeignKey("WorkflowInstanceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -832,15 +730,6 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.HasOne("Fleans.Domain.States.SignalCorrelationState", null)
                         .WithMany("Subscriptions")
                         .HasForeignKey("SignalName", "Bucket")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Fleans.Domain.States.TimerCycleTrackingState", b =>
-                {
-                    b.HasOne("Fleans.Domain.States.WorkflowInstanceState", null)
-                        .WithMany("TimerCycleTracking")
-                        .HasForeignKey("WorkflowInstanceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -874,15 +763,9 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
             modelBuilder.Entity("Fleans.Domain.States.WorkflowInstanceState", b =>
                 {
-                    b.Navigation("ComplexGatewayJoinStates");
-
                     b.Navigation("ConditionSequenceStates");
 
                     b.Navigation("Entries");
-
-                    b.Navigation("GatewayForks");
-
-                    b.Navigation("TimerCycleTracking");
 
                     b.Navigation("VariableStates");
                 });

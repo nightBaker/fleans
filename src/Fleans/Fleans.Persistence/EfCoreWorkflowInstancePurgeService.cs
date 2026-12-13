@@ -174,9 +174,6 @@ public partial class EfCoreWorkflowInstancePurgeService : IWorkflowInstancePurge
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
 
         await _retention.DeleteDetailsAsync(db, ids, cancellationToken);
-        await db.GatewayForks.Where(f => ids.Contains(f.WorkflowInstanceId)).ExecuteDeleteAsync(cancellationToken);
-        await db.ComplexGatewayJoinStates.Where(j => ids.Contains(j.WorkflowInstanceId)).ExecuteDeleteAsync(cancellationToken);
-        await db.Set<TimerCycleTrackingState>().Where(t => ids.Contains(t.WorkflowInstanceId)).ExecuteDeleteAsync(cancellationToken);
         await db.UserTasks.Where(t => ids.Contains(t.WorkflowInstanceId)).ExecuteDeleteAsync(cancellationToken);
         await db.WorkflowInstances.Where(i => ids.Contains(i.Id)).ExecuteDeleteAsync(cancellationToken);
 

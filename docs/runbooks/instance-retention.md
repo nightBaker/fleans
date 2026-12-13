@@ -26,7 +26,7 @@ For each purged instance it deletes:
 |---|---|
 | Journal | `WorkflowEventBatches` |
 | Snapshot | `WorkflowSnapshots` |
-| Read model | `WorkflowInstances`, `WorkflowActivityInstanceEntries`, `WorkflowVariableStates`, `WorkflowConditionSequenceStates`, `GatewayForks`, `ComplexGatewayJoinStates`, `TimerCycleTracking` |
+| Read model | `WorkflowInstances`, `WorkflowActivityInstanceEntries`, `WorkflowVariableStates`, `WorkflowConditionSequenceStates` |
 | User tasks | `UserTasks` |
 
 It does **not** delete process definitions, message/signal correlation state, or timer
