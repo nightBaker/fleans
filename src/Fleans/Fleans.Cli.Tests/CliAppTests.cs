@@ -211,6 +211,54 @@ public class CliAppTests
     }
 
     [TestMethod]
+    [DataRow("fleans.example.com")]
+    [DataRow("ftp://fleans.example.com")]
+    public async Task Plan_WithAServerThatIsNotAnHttpAddress_IsAUsageError(string server)
+    {
+        _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
+
+        Assert.AreEqual(CliApp.UsageError, await Run("plan", "--server", server));
+        StringAssert.Contains(_err.ToString(), "is not an http:// or https:// address");
+        Assert.AreEqual(0, _api.Requests.Count);
+    }
+
+    [TestMethod]
+    public async Task Plan_WhenTheServerAnswersWithAPageInsteadOfJson_FailsWithAnError()
+    {
+        _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
+        _api.ServesHtml = true;
+
+        Assert.AreEqual(CliApp.Failure, await Run("plan"));
+        StringAssert.Contains(_err.ToString(), "error: could not read the server's versions");
+    }
+
+    [TestMethod]
+    public async Task Apply_WithARequesterAndAToken_IsAUsageError()
+    {
+        _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
+        _env["FLEANS_TOKEN"] = "t";
+        _env["FLEANS_REQUESTED_BY"] = "ci-bot";
+
+        Assert.AreEqual(CliApp.UsageError, await Run("apply"));
+        StringAssert.Contains(_err.ToString(), "--requested-by");
+        Assert.AreEqual(0, _api.Requests.Count);
+    }
+
+    [TestMethod]
+    public async Task Validate_SkipsBuildOutputAndHiddenFolders()
+    {
+        var xml = TestBpmn.Process("order-process");
+        _dir.Write("processes/order.bpmn", xml);
+        _dir.Write("src/App/bin/Debug/processes/order.bpmn", xml);
+        _dir.Write("src/App/obj/order.bpmn", xml);
+        _dir.Write(".git/order.bpmn", xml);
+        _dir.Write("web/node_modules/pkg/order.bpmn", xml);
+
+        Assert.AreEqual(CliApp.Success, await Run("validate"), _err.ToString());
+        StringAssert.Contains(_out.ToString(), "1 file(s) valid.");
+    }
+
+    [TestMethod]
     public async Task Plan_WithoutAServer_IsAUsageError()
     {
         _env.Clear();

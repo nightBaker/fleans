@@ -24,7 +24,7 @@ fleans apply processes/ --server https://fleans.example.com
 | `fleans plan [paths]` | Lists each process as `+` new, `~` changed (a new version) or `=` unchanged. With `--detailed-exitcode` it exits `2` when something would change. | Yes |
 | `fleans apply [paths]` | Deploys every new or changed file. Unchanged files are skipped. | Yes |
 
-Paths are files or directories; a directory means every `*.bpmn` under it. With no path, the
+Paths are files or directories; a directory means every `*.bpmn` under it, except in hidden folders, `bin`, `obj` and `node_modules`. With no path, the
 current directory is used. Exit codes: `0` success, `1` a file or a deploy failed, `2` changes
 pending (`plan --detailed-exitcode`), `64` wrong arguments.
 
@@ -61,7 +61,7 @@ with no approvals required, the request deploys at once.
 | Server address | `--server` | `FLEANS_SERVER` |
 | Bearer token | — | `FLEANS_TOKEN` |
 | Client credentials | `--token-url`, `--client-id`, `--scope` | `FLEANS_TOKEN_URL`, `FLEANS_CLIENT_ID`, `FLEANS_SCOPE`, and the secret in `FLEANS_CLIENT_SECRET` |
-| Requester (API without auth) | `--requested-by` | `FLEANS_REQUESTED_BY` (default `fleans-cli`) |
+| Requester (API without auth only; with a token, the token's user is the requester) | `--requested-by` | `FLEANS_REQUESTED_BY` (default `fleans-cli`) |
 
 Secrets are read only from environment variables, never from options, so they don't show up in
 a process list or a CI log. With [authentication](/fleans/reference/authentication/) on, give the

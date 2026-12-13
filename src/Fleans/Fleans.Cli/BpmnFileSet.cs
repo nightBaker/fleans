@@ -24,7 +24,7 @@ internal static class BpmnFileSet
             {
                 errors.Add(ex.Message);
             }
-            catch (IOException ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 errors.Add($"{display}: {ex.Message}");
             }
@@ -36,6 +36,19 @@ internal static class BpmnFileSet
         return (files, errors);
     }
 
+    // An unreadable directory is skipped rather than ending the run.
+    private static readonly EnumerationOptions Search = new() { RecurseSubdirectories = true, IgnoreInaccessible = true };
+
+    // Build output and tool folders hold copies of a repository's files, which would count as
+    // a second file for the same process. A file named on the command line is always read.
+    private static readonly HashSet<string> SkippedDirectories = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", "node_modules" };
+
+    private static bool InSkippedDirectory(string root, string file)
+    {
+        var directories = Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[..^1];
+        return directories.Any(d => d.StartsWith('.') || SkippedDirectories.Contains(d));
+    }
+
     private static IEnumerable<string> Expand(IReadOnlyList<string> paths, string workingDirectory, List<string> errors)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -44,7 +57,8 @@ internal static class BpmnFileSet
             var full = Path.GetFullPath(path, workingDirectory);
             IEnumerable<string> found;
             if (Directory.Exists(full))
-                found = Directory.EnumerateFiles(full, "*.bpmn", SearchOption.AllDirectories)
+                found = Directory.EnumerateFiles(full, "*.bpmn", Search)
+                    .Where(f => !InSkippedDirectory(full, f))
                     .Order(StringComparer.Ordinal);
             else if (File.Exists(full))
                 found = [full];

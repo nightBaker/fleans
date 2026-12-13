@@ -73,6 +73,8 @@ Expect:
 - All three packages appear at:
   - https://www.nuget.org/packages/Fleans.ExternalTasks.Sdk/0.1.0-beta
   - https://www.nuget.org/packages/Fleans.Assistant.Contracts/0.1.0-beta
+  - https://www.nuget.org/packages/Fleans.Cli/0.1.0-beta
+- `dotnet tool install --global Fleans.Cli --version 0.1.0-beta` installs it, and `fleans --help` prints the usage.
 - Each package page shows: README rendered, License = MIT, repo URL pointing to
   `nightBaker/fleans`.
 

@@ -13,6 +13,8 @@ internal sealed class FakeApi : HttpMessageHandler
     public Dictionary<string, (int Version, string Sha)> Latest { get; } = new();
     public bool ApprovalsRequired { get; set; }
     public bool RequestAlreadyOpen { get; set; }
+    /// <summary>Answers every call with this HTML page, as the Web UI or a proxy would.</summary>
+    public bool ServesHtml { get; set; }
     public List<(HttpMethod Method, string PathAndQuery, string? Body, string? Authorization)> Requests { get; } = new();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -20,6 +22,12 @@ internal sealed class FakeApi : HttpMessageHandler
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
         var path = request.RequestUri!.PathAndQuery;
         Requests.Add((request.Method, path, body, request.Headers.Authorization?.ToString()));
+
+        if (ServesHtml)
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<!DOCTYPE html><html></html>", Encoding.UTF8, "text/html"),
+            };
 
         if (path == "/token")
             return Json(HttpStatusCode.OK, new { access_token = "issued-token", expires_in = 300 });

@@ -101,6 +101,10 @@ internal sealed class FleansApiClient(HttpClient http, ApiAuth auth)
     {
         if (response.IsSuccessStatusCode)
             return;
+        // Redirects are not followed: a POST would come back as a GET without the token.
+        if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
+            throw new FleansApiException(response.StatusCode,
+                $"the server redirects to {location}; use that address as --server");
         var body = await response.Content.ReadAsStringAsync(ct);
         var detail = string.IsNullOrWhiteSpace(body) ? response.ReasonPhrase ?? "no details" : body;
         try

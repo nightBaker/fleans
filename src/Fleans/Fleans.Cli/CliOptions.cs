@@ -52,7 +52,7 @@ internal sealed record CliOptions(
         }
 
         string? Value(string option, string variable) =>
-            values.TryGetValue(option, out var v) ? v : NullIfEmpty(env(variable));
+            values.TryGetValue(option, out var v) ? NullIfEmpty(v) : NullIfEmpty(env(variable));
 
         var auth = new ApiAuth(
             Token: NullIfEmpty(env("FLEANS_TOKEN")),
@@ -70,6 +70,13 @@ internal sealed record CliOptions(
             deployDisabled, detailedExitCode);
         if (command != "validate" && options.Server is null)
             throw new UsageException($"{command} needs --server (or FLEANS_SERVER), the Fleans API address");
+        if (options.Server is not null
+            && !(Uri.TryCreate(options.Server, UriKind.Absolute, out var server)
+                 && (server.Scheme == Uri.UriSchemeHttp || server.Scheme == Uri.UriSchemeHttps)))
+            throw new UsageException($"--server '{options.Server}' is not an http:// or https:// address");
+        // With a token the API takes the requester from it and refuses a different name.
+        if (command == "apply" && options.RequestedBy is not null && auth.IsConfigured)
+            throw new UsageException("--requested-by (FLEANS_REQUESTED_BY) is only for an API without authentication; with a token the token's user is the requester");
         return options;
     }
 
@@ -82,7 +89,8 @@ internal sealed record CliOptions(
           plan       Show which processes would get a new version on the server.
           apply      Deploy every new or changed process. Unchanged files are skipped.
 
-        Paths are .bpmn files or directories (searched recursively); default: the current directory.
+        Paths are .bpmn files or directories, searched recursively (hidden folders, bin, obj and
+        node_modules are skipped); default: the current directory.
 
         Options:
           --server <url>          Fleans API address (env FLEANS_SERVER)

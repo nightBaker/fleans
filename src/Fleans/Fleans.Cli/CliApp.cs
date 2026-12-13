@@ -54,7 +54,7 @@ internal static class CliApp
             return Success;
         }
 
-        using var http = new HttpClient(handler ?? new HttpClientHandler(), disposeHandler: handler is null)
+        using var http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }, disposeHandler: handler is null)
         {
             BaseAddress = new Uri(options.Server!.EndsWith('/') ? options.Server : options.Server + "/"),
             Timeout = TimeSpan.FromMinutes(2),
@@ -67,7 +67,7 @@ internal static class CliApp
             var latest = await api.GetLatestAsync(files.Select(f => f.ProcessKey).ToList(), ct);
             plan = files.Select(f => PlanEntry.For(f, latest.GetValueOrDefault(f.ProcessKey))).ToList();
         }
-        catch (Exception ex) when (ex is FleansApiException or HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (IsServerError(ex))
         {
             error.WriteLine($"error: could not read the server's versions: {ex.Message}");
             return Failure;
@@ -81,6 +81,12 @@ internal static class CliApp
 
         return await ApplyAsync(changes, api, options, env, output, error, ct);
     }
+
+    // What a call to the server can fail with: an error answer, no answer, or an answer that is
+    // not the API's JSON (an address that points at the Web UI or a proxy page).
+    private static bool IsServerError(Exception ex) =>
+        ex is FleansApiException or HttpRequestException or TaskCanceledException
+            or System.Text.Json.JsonException or NotSupportedException;
 
     private static void PrintPlan(List<PlanEntry> plan, TextWriter output)
     {
@@ -107,8 +113,9 @@ internal static class CliApp
             return Success;
         }
 
-        // Without authentication the API needs a requester name; with it, the token's user is the requester.
-        var requestedBy = options.RequestedBy ?? (options.Auth.IsConfigured ? null : "fleans-cli");
+        // Without authentication the API needs a requester name; with it, the token's user is the
+        // requester and none is sent (CliOptions refuses --requested-by together with a token).
+        var requestedBy = options.Auth.IsConfigured ? null : options.RequestedBy ?? "fleans-cli";
         // POST /Definitions/deploy has no "disabled" flag; a deployment request does, and with no
         // approvals required it deploys at once.
         var viaRequests = options.DeployDisabled;
@@ -139,7 +146,7 @@ internal static class CliApp
                 output.WriteLine(DescribeRequest(request));
                 PrintWarnings(request.Warnings, output);
             }
-            catch (Exception ex) when (ex is FleansApiException or HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (IsServerError(ex))
             {
                 failed++;
                 error.WriteLine($"error: {file.ProcessKey} ({file.DisplayPath}): {ex.Message}");
