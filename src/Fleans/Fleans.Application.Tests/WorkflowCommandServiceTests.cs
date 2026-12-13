@@ -5,6 +5,7 @@ using Fleans.Application.StartEvents;
 using Fleans.Domain;
 using Fleans.Domain.Activities;
 using Fleans.Domain.Sequences;
+using Fleans.Domain.States;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -20,6 +21,7 @@ namespace Fleans.Application.Tests
         private WorkflowCommandService _commandService = null!;
         private IGrainFactory _grainFactory = null!;
         private IProcessDefinitionGrain _processGrain = null!;
+        private IWorkflowQueryService _queries = null!;
 
         private static StartEventLauncher NewLauncher(IGrainFactory grainFactory) =>
             new(grainFactory,
@@ -32,9 +34,10 @@ namespace Fleans.Application.Tests
         {
             _grainFactory = Substitute.For<IGrainFactory>();
             _processGrain = Substitute.For<IProcessDefinitionGrain>();
+            _queries = Substitute.For<IWorkflowQueryService>();
             _commandService = new WorkflowCommandService(_grainFactory, NullLogger<WorkflowCommandService>.Instance,
                 Options.Create(new DeploymentApprovalOptions()), Options.Create(new SignalCorrelationOptions()),
-                NewLauncher(_grainFactory));
+                NewLauncher(_grainFactory), _queries);
         }
 
         [TestMethod]
@@ -130,7 +133,7 @@ namespace Fleans.Application.Tests
             // Arrange
             var service = new WorkflowCommandService(_grainFactory, NullLogger<WorkflowCommandService>.Instance,
                 Options.Create(new DeploymentApprovalOptions { RequiredApprovals = 2 }), Options.Create(new SignalCorrelationOptions()),
-                NewLauncher(_grainFactory));
+                NewLauncher(_grainFactory), _queries);
             var workflow = new WorkflowDefinition { WorkflowId = "guarded", Activities = [], SequenceFlows = [] };
 
             // Act & Assert — an InvalidOperationException: the API answers 409
@@ -145,7 +148,7 @@ namespace Fleans.Application.Tests
             // Arrange
             var service = new WorkflowCommandService(_grainFactory, NullLogger<WorkflowCommandService>.Instance,
                 Options.Create(new DeploymentApprovalOptions { RequiredApprovals = 2, ReviewerGroups = ["release-managers"] }), Options.Create(new SignalCorrelationOptions()),
-                NewLauncher(_grainFactory));
+                NewLauncher(_grainFactory), _queries);
             var requestGrain = Substitute.For<IDeploymentRequestGrain>();
             _grainFactory.GetGrain<IDeploymentRequestGrain>(Arg.Any<Guid>(), Arg.Any<string?>()).Returns(requestGrain);
 
@@ -155,6 +158,41 @@ namespace Fleans.Application.Tests
             // Assert
             await requestGrain.Received(1).Submit("<bpmn/>", "alice", "note", 2, true,
                 Arg.Is<List<string>>(g => g.SequenceEqual(new[] { "release-managers" })));
+        }
+
+        [TestMethod]
+        public async Task SubmitDeployment_WhenAnOpenRequestHoldsTheSameXml_ReturnsItAndCreatesNothing()
+        {
+            // Arrange
+            var open = new DeploymentRequestState();
+            open.Submit(Guid.NewGuid(), "order", "<bpmn/>", "ci-bot", null, 1, false, DateTimeOffset.UtcNow);
+            _queries.FindOpenDeploymentRequest("<bpmn/>", false).Returns(open);
+
+            // Act
+            var submission = await _commandService.SubmitDeployment("<bpmn/>", "ci-bot", "commit abc", deployDisabled: false);
+
+            // Assert
+            Assert.IsTrue(submission.AlreadyOpen);
+            Assert.AreSame(open, submission.Request);
+            _grainFactory.DidNotReceive().GetGrain<IDeploymentRequestGrain>(Arg.Any<Guid>(), Arg.Any<string?>());
+        }
+
+        [TestMethod]
+        public async Task SubmitDeployment_WhenNoOpenRequestHoldsTheXml_SubmitsANewOne()
+        {
+            // Arrange
+            var requestGrain = Substitute.For<IDeploymentRequestGrain>();
+            var created = new DeploymentRequestState();
+            requestGrain.Submit(default!, default!, default, default, default, default!).ReturnsForAnyArgs(created);
+            _grainFactory.GetGrain<IDeploymentRequestGrain>(Arg.Any<Guid>(), Arg.Any<string?>()).Returns(requestGrain);
+
+            // Act
+            var submission = await _commandService.SubmitDeployment("<bpmn/>", "ci-bot", null, deployDisabled: false);
+
+            // Assert
+            Assert.IsFalse(submission.AlreadyOpen);
+            Assert.AreSame(created, submission.Request);
+            await _queries.Received(1).FindOpenDeploymentRequest("<bpmn/>", false);
         }
     }
 }

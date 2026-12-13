@@ -977,7 +977,7 @@ public class IoMappingTests : WorkflowTestBase
             WorkflowId = workflowId,
             Activities = [childStart, childScript, childEnd],
             SequenceFlows = [new SequenceFlow("c1", childStart, childScript), new SequenceFlow("c2", childScript, childEnd)]
-        }, "<xml/>");
+        }, $"<xml id='{Guid.NewGuid()}'/>");
     }
 
     /// <summary>start → message catch <c>waitPaid</c> (order-paid, keyed by orderId) → end.</summary>

@@ -37,7 +37,7 @@ public class CustomTaskAccessValidatorTests : WorkflowTestBase
         Catalog.RegisterWorker(new CustomTaskRegistration(taskType, null, null, "silo", null, CustomTaskVisibility.Private, [.. allowed]));
 
     private Task<Fleans.Application.QueryModels.ProcessDefinitionSummary> Deploy(WorkflowDefinition workflow) =>
-        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, "<bpmn/>");
+        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, $"<bpmn id='{Guid.NewGuid()}'/>");
 
     [TestMethod]
     public void CollectTaskTypes_FindsTasksInSubProcessesAndMultiInstance()

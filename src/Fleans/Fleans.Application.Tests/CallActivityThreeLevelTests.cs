@@ -114,7 +114,7 @@ public class CallActivityThreeLevelTests : WorkflowTestBase
     private async Task<IWorkflowDefinition> Deploy(WorkflowDefinition definition)
     {
         var process = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(definition.WorkflowId);
-        await process.DeployVersion(definition, "<xml/>");
+        await process.DeployVersion(definition, $"<xml id='{Guid.NewGuid()}'/>");
         return await process.GetLatestDefinition();
     }
 

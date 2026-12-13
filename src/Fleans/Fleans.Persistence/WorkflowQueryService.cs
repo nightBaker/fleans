@@ -502,6 +502,18 @@ public class WorkflowQueryService : IWorkflowQueryService
         return await db.DeploymentRequests.FirstOrDefaultAsync(r => r.Id == requestId);
     }
 
+    public async Task<DeploymentRequestState?> FindOpenDeploymentRequest(string bpmnXml, bool deployDisabled)
+    {
+        await using var db = await _dbContextFactory.CreateDbContextAsync();
+        // Open requests are few, so the XML comparison only runs on a handful of rows.
+        return await db.DeploymentRequests
+            .Where(r => (r.Status == DeploymentRequestStatus.Pending || r.Status == DeploymentRequestStatus.Approved)
+                && r.DeployDisabled == deployDisabled
+                && r.BpmnXml == bpmnXml)
+            .OrderBy(r => r.RequestedAt)
+            .FirstOrDefaultAsync();
+    }
+
     // Registered events (#754). The subscription tables grow with every instance parked on a
     // catch event, so each section is read one page at a time, ordered by the table's key.
     // The query context exposes the registration/subscription tables with NoTracking.

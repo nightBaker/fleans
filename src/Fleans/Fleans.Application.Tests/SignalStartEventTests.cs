@@ -151,7 +151,7 @@ public class SignalStartEventTests : WorkflowTestBase
                 new SequenceFlow("f2", task, end)
             ]
         };
-        await processGrain.DeployVersion(v2, "<placeholder/>");
+        await processGrain.DeployVersion(v2, "<placeholder v='2'/>");
 
         // Assert — listener should no longer create instances for this process
         var v2Ids = await StartEvents.StartBySignal("redeploySignal");

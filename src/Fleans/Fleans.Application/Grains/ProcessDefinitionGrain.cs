@@ -76,10 +76,21 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
         if (string.IsNullOrWhiteSpace(workflow.WorkflowId))
             throw new ArgumentException("WorkflowId cannot be null or empty.", nameof(workflow));
 
+        var processDefinitionKey = this.GetPrimaryKeyString();
+
+        // Idempotent (#1230): the same XML as the latest version is that version, so a sync that
+        // applies one commit many times creates one version and registers start events once.
+        // Same string here means same BpmnSha256 in GET /Definitions/latest.
+        if (_versions.Count > 0 && string.Equals(_versions[^1].BpmnXml, bpmnXml, StringComparison.Ordinal))
+        {
+            var latest = _versions[^1];
+            LogDeployUnchanged(processDefinitionKey, latest.ProcessDefinitionId, latest.Version);
+            return ToSummary(latest) with { Unchanged = true };
+        }
+
         // Every deploy path ends here, so no version is stored with an expression that does not compile.
         _expressionValidator.Validate(workflow);
 
-        var processDefinitionKey = this.GetPrimaryKeyString();
         await CustomTaskAccessValidator.EnsureAllowed(_grainFactory, processDefinitionKey, workflow);
         var warnings = await CustomTaskContractValidator.Check(_grainFactory, workflow);
 
@@ -435,6 +446,9 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
 
     [LoggerMessage(EventId = 6000, Level = LogLevel.Information, Message = "Deployed workflow {WorkflowKey} as {ProcessDefinitionId} version {Version}")]
     private partial void LogDeployedWorkflow(string workflowKey, string processDefinitionId, int version);
+
+    [LoggerMessage(EventId = 6007, Level = LogLevel.Information, Message = "Deploy of {WorkflowKey} unchanged: same BPMN XML as {ProcessDefinitionId} version {Version}, no new version")]
+    private partial void LogDeployUnchanged(string workflowKey, string processDefinitionId, int version);
 
     [LoggerMessage(EventId = 6002, Level = LogLevel.Information, Message = "Process {ProcessDefinitionKey} disabled")]
     private partial void LogProcessDisabled(string processDefinitionKey);

@@ -153,7 +153,7 @@ public class ExternalScriptTaskTests : WorkflowTestBase
     }
 
     private Task<ProcessDefinitionSummary> DeployDefinition(WorkflowDefinition workflow) =>
-        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, "<placeholder/>");
+        Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId).DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
 
     private static string? Variable(QueryModels.InstanceStateSnapshot snapshot, string name) =>
         snapshot.VariableStates.SelectMany(v => v.Variables).FirstOrDefault(kv => kv.Key == name).Value;

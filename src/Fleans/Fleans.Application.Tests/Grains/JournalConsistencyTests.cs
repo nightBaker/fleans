@@ -42,7 +42,7 @@ public class JournalConsistencyTests : WorkflowTestBase
         };
 
         var processGrain = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId);
-        await processGrain.DeployVersion(workflow, "<xml/>");
+        await processGrain.DeployVersion(workflow, $"<xml id='{Guid.NewGuid()}'/>");
         var grain = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
         await grain.StartWorkflow(await processGrain.GetLatestDefinition());
         return grain;

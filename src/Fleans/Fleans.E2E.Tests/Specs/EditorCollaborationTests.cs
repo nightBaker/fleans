@@ -49,7 +49,7 @@ public class EditorCollaborationTests : WorkflowE2ETestBase
         await Expect(mine.Locator(".orbit-presence-chip")).ToHaveCountAsync(1, new() { Timeout = 20_000 });
 
         // Someone else deploys v2 while "mine" still edits v1.
-        await ApiClient.DeployAsync(xml);
+        await ApiClient.DeployAsync(InlineBpmn.Revision(xml, 2));
         await mine.Locator(".editor-actions fluent-button", new() { HasTextString = "Deploy" }).ClickAsync();
         await Expect(mine.GetByTestId("deploy-conflict")).ToContainTextAsync("v2 was deployed after you opened v1");
 

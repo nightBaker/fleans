@@ -18,7 +18,7 @@ public class WorkflowsPageTests : WorkflowE2ETestBase
         var key = $"e2e-workflows-{InlineBpmn.UniqueSuffix()}";
         var xml = InlineBpmn.ScriptOnly(key);
         var first = await ApiClient.DeployAsync(xml);
-        var latest = await ApiClient.DeployAsync(xml);
+        var latest = await ApiClient.DeployAsync(InlineBpmn.Revision(xml, 2));
 
         var apiDefs = await ApiClient.ListDefinitionsAsync($"ProcessDefinitionKey=={key}");
         Assert.AreEqual(2, apiDefs.TotalCount);

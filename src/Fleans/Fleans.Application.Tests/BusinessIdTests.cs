@@ -419,7 +419,7 @@ public class BusinessIdTests : WorkflowTestBase
 
     private Task DeployAsync(IWorkflowDefinition workflow) =>
         Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflow.WorkflowId)
-            .DeployVersion((WorkflowDefinition)workflow, "<placeholder/>");
+            .DeployVersion((WorkflowDefinition)workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
 
     private Task DeployMessageStartWorkflow(string workflowId, string messageName)
     {

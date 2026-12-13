@@ -106,7 +106,7 @@ public class ExternalTaskTests : WorkflowTestBase
             SequenceFlows = [new SequenceFlow("f1", start, charge), new SequenceFlow("f2", charge, end)]
         };
         return Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflowId)
-            .DeployVersion(workflow, "<placeholder/>");
+            .DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
     }
 
     private async Task<Guid> WaitForActiveTask(Guid instanceId)

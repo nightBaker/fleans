@@ -92,7 +92,7 @@ public class TimerStartEventSchedulerTests : WorkflowTestBase
         };
         var processGrain = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>("scheduled-dropped");
         await processGrain.DeployVersion(v1, "<placeholder/>");
-        await processGrain.DeployVersion(v2, "<placeholder/>");
+        await processGrain.DeployVersion(v2, "<placeholder v='2'/>");
 
         // Act
         var createdInstanceId = await Cluster.GrainFactory
