@@ -73,11 +73,11 @@ internal static class FleanModelConfiguration
             entity.Ignore(e => e.DetachedScopes);
             entity.Ignore(e => e.HasPrunedHistory);
             entity.Ignore(e => e.Migrations);
-
-            entity.HasMany(e => e.TimerCycleTracking)
-                .WithOne()
-                .HasForeignKey(e => e.WorkflowInstanceId)
-                .OnDelete(DeleteBehavior.Cascade);
+            // Forks and complex joins are cleared on completion and timer cycles are read only from
+            // the snapshot, so none has a table (#1221).
+            entity.Ignore(e => e.GatewayForks);
+            entity.Ignore(e => e.ComplexGatewayJoinStates);
+            entity.Ignore(e => e.TimerCycleTracking);
 
             entity.HasIndex(e => e.ProcessDefinitionId);
             // Retention purge (#862) selects finished instances by CompletedAt, oldest first.
@@ -139,52 +139,7 @@ internal static class FleanModelConfiguration
             entity.Property(e => e.ConditionalSequenceFlowId).HasMaxLength(256);
         });
 
-        modelBuilder.Entity<GatewayForkState>(entity =>
-        {
-            entity.ToTable("GatewayForks");
-            entity.HasKey(e => e.ForkInstanceId);
-
-            entity.Property(e => e.CreatedTokenIds)
-                .HasConversion(
-                    v => JsonConvert.SerializeObject(v),
-                    v => JsonConvert.DeserializeObject<List<Guid>>(v) ?? new List<Guid>());
-        });
-
-        modelBuilder.Entity<ComplexGatewayJoinState>(entity =>
-        {
-            entity.ToTable("ComplexGatewayJoinStates");
-            // One join per gateway and scope instance (#839): the first arriving token names it.
-            entity.HasKey(e => new { e.WorkflowInstanceId, e.FirstActivityInstanceId });
-
-            entity.Property(e => e.GatewayActivityId).HasMaxLength(256);
-            entity.Property(e => e.ActivationCondition).HasMaxLength(1024);
-        });
-
         modelBuilder.Ignore<ConditionalEventWatcherState>();
-
-        modelBuilder.Entity<WorkflowInstanceState>(entity =>
-        {
-            entity.HasMany(e => e.GatewayForks)
-                .WithOne()
-                .HasForeignKey(e => e.WorkflowInstanceId)
-                .OnDelete(DeleteBehavior.Cascade);
-
-            entity.HasMany(e => e.ComplexGatewayJoinStates)
-                .WithOne()
-                .HasForeignKey(e => e.WorkflowInstanceId)
-                .OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<TimerCycleTrackingState>(entity =>
-        {
-            entity.ToTable("TimerCycleTracking");
-            entity.HasKey(e => new { e.HostActivityInstanceId, e.TimerActivityId });
-
-            entity.Property(e => e.TimerActivityId).HasMaxLength(256);
-            entity.Property(e => e.TimerExpression).HasMaxLength(512);
-            // Read only by the engine from the snapshot (Orleans binary), never from this table (#1137).
-            entity.Ignore(e => e.FiredDueAt);
-        });
 
         modelBuilder.Entity<TimerStartEventSchedulerState>(entity =>
         {
