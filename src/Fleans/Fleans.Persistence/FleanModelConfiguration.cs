@@ -92,10 +92,10 @@ internal static class FleanModelConfiguration
             // first page is read straight from this index instead of sorting every instance of the
             // process. Its ProcessDefinitionId prefix also serves the foreign key and equality lookups.
             entity.HasIndex(e => new { e.ProcessDefinitionId, e.CreatedAt }).IsDescending(false, true);
-            // Running-instance queries (migration count / batches, #1223) skip finished instances,
-            // which are most of the table and stay until retention purges them.
-            entity.HasIndex(e => e.ProcessDefinitionId)
-                .HasDatabaseName("IX_WorkflowInstances_ProcessDefinitionId_NotCompleted")
+            // Running-instance queries (migration count and keyset batches by Id, #1223) skip
+            // finished instances, which are most of the table and stay until retention purges them.
+            entity.HasIndex(e => new { e.ProcessDefinitionId, e.Id })
+                .HasDatabaseName("IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted")
                 .HasFilter("NOT \"IsCompleted\"");
             // Retention purge (#862) selects finished instances by CompletedAt, oldest first.
             entity.HasIndex(e => e.CompletedAt);

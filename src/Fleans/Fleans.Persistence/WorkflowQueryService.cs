@@ -254,15 +254,21 @@ public class WorkflowQueryService : IWorkflowQueryService
             PageSize = page.PageSize
         };
 
-        // Apply filters and sorting without pagination to get total count
-        var filteredQuery = _sieveProcessor.Apply(sieveModel, baseQuery, applyPagination: false);
-
         // An exact COUNT(*) reads every matching instance on every page (#1223). Count one past
         // the cap instead: the cap is at least the end of the requested page, so the caller always
         // knows whether a next page exists, and a capped count is reported as "at least".
+        // The count has no ORDER BY, so its LIMIT stops after that many rows whatever the sort.
+        var countQuery = _sieveProcessor.Apply(sieveModel, baseQuery, applySorting: false, applyPagination: false);
         var countLimit = (int)Math.Min(int.MaxValue - 1, Math.Max(InstanceCountCap, (long)page.Page * page.PageSize));
-        var totalCount = await filteredQuery.Take(countLimit + 1).CountAsync();
+        var totalCount = await countQuery.Take(countLimit + 1).CountAsync();
         var isCapped = totalCount > countLimit;
+
+        // With no sort the pages had no ORDER BY, so rows could repeat or go missing across pages.
+        // Default to newest first, the order the (ProcessDefinitionId, CreatedAt DESC) index serves;
+        // Id breaks ties so the order is total.
+        var filteredQuery = string.IsNullOrWhiteSpace(page.Sorts)
+            ? countQuery.OrderByDescending(w => w.CreatedAt).ThenBy(w => w.Id)
+            : _sieveProcessor.Apply(sieveModel, baseQuery, applyPagination: false);
 
         // Apply pagination manually on the already-filtered-and-sorted query
         var pagedQuery = filteredQuery

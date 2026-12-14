@@ -7,8 +7,9 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
     /// <summary>
     /// Indexes the instance lists (#1223). <c>(ProcessDefinitionId, CreatedAt DESC)</c> serves the
     /// per-process list sorted newest first and replaces the single-column ProcessDefinitionId index
-    /// (same prefix). The partial index on unfinished instances serves the running-instance count and
-    /// batches of instance migration without walking the finished history.
+    /// (same prefix). The partial <c>(ProcessDefinitionId, Id)</c> index on unfinished instances serves
+    /// the running-instance count and the keyset batches of instance migration without walking the
+    /// finished history.
     /// </summary>
     public partial class AddWorkflowInstanceListIndexes : Migration
     {
@@ -26,9 +27,9 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                 descending: new[] { false, true });
 
             migrationBuilder.CreateIndex(
-                name: "IX_WorkflowInstances_ProcessDefinitionId_NotCompleted",
+                name: "IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted",
                 table: "WorkflowInstances",
-                column: "ProcessDefinitionId",
+                columns: new[] { "ProcessDefinitionId", "Id" },
                 filter: "NOT \"IsCompleted\"");
         }
 
@@ -40,7 +41,7 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                 table: "WorkflowInstances");
 
             migrationBuilder.DropIndex(
-                name: "IX_WorkflowInstances_ProcessDefinitionId_NotCompleted",
+                name: "IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted",
                 table: "WorkflowInstances");
 
             migrationBuilder.CreateIndex(

@@ -1628,7 +1628,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
 
     /// <summary>
     /// #1223: the instance-list indexes exist on Postgres and the planner uses them for the
-    /// newest-first page of one process and for the running-instance count. Seeded and analyzed
+    /// newest-first page of one process, the running-instance count and the keyset migration batches. Seeded and analyzed
     /// first, with sequential scans off, so the plan reflects the index rather than a tiny table.
     /// </summary>
     [DataTestMethod]
@@ -1662,7 +1662,9 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
                      ("SELECT * FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' ORDER BY \"CreatedAt\" DESC LIMIT 20",
                          "IX_WorkflowInstances_ProcessDefinitionId_CreatedAt"),
                      ("SELECT count(*) FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' AND \"IsStarted\" AND NOT \"IsCompleted\"",
-                         "IX_WorkflowInstances_ProcessDefinitionId_NotCompleted"),
+                         "IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted"),
+                     ("SELECT \"Id\" FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' AND \"IsStarted\" AND NOT \"IsCompleted\" AND \"Id\" > '00000000-0000-0000-0000-000000000000' ORDER BY \"Id\" LIMIT 100",
+                         "IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted"),
                  })
         {
             await using var explain = connection.CreateCommand();
