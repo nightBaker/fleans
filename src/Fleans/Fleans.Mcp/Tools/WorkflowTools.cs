@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text;
 using System.Text.Json;
 using Fleans.Application;
 using Fleans.Application.QueryModels;
@@ -28,8 +27,7 @@ public static class WorkflowTools
 
         try
         {
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(bpmnXml));
-            var workflow = await bpmnConverter.ConvertFromXmlAsync(stream);
+            var workflow = await bpmnConverter.ConvertFromXmlAsync(bpmnXml);
             var summary = await commandService.DeployWorkflow(workflow, bpmnXml);
             return JsonSerializer.Serialize(summary, JsonOptions);
         }

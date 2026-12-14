@@ -1,3 +1,4 @@
+using System.Text;
 using Fleans.Domain;
 
 namespace Fleans.Application.Bpmn;
@@ -11,4 +12,11 @@ namespace Fleans.Application.Bpmn;
 public interface IBpmnConverter
 {
     Task<WorkflowDefinition> ConvertFromXmlAsync(Stream bpmnXmlStream);
+
+    /// <summary>Accept XML already in memory. Stream-only converters keep their existing behavior.</summary>
+    async Task<WorkflowDefinition> ConvertFromXmlAsync(string bpmnXml)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(bpmnXml));
+        return await ConvertFromXmlAsync(stream);
+    }
 }
