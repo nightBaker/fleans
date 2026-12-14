@@ -40,8 +40,14 @@ public interface IWorkflowCommandService
     /// <paramref name="idempotencyKey"/>, a repeat of the send (same message name and key, within
     /// <c>MessageDeduplicationState.Window</c>) does nothing and returns the first send's outcome (#743).
     /// </summary>
+    /// <remarks>
+    /// <paramref name="correlationKeys"/> correlates by several named values instead of one
+    /// <paramref name="correlationKey"/>; a <paramref name="businessId"/> also restricts delivery to a
+    /// running instance with that business id (#1238). No match is the same "not delivered" either way.
+    /// </remarks>
     Task<SendMessageResult> SendMessage(string messageName, string? correlationKey, ExpandoObject variables,
-        string? businessId = null, string? idempotencyKey = null);
+        string? businessId = null, string? idempotencyKey = null,
+        IReadOnlyDictionary<string, string>? correlationKeys = null);
     Task<SendSignalResult> SendSignal(string signalName);
 
     // User task lifecycle

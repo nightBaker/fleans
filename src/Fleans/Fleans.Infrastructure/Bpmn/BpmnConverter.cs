@@ -1043,6 +1043,9 @@ public partial class BpmnConverter : IBpmnConverter
                 correlationKey = FindCorrelationKeyOnEventElement(process, id);
             }
 
+            if (correlationKey != null)
+                ValidateCorrelationKeyNames(id, correlationKey);
+
             messages.Add(new MessageDefinition(id, name, correlationKey));
         }
         return messages;
@@ -1096,6 +1099,34 @@ public partial class BpmnConverter : IBpmnConverter
             ?? throw new InvalidOperationException(
                 $"Escalation definition '{escalationRef}' is missing the 'escalationCode' attribute.");
     }
+
+    /// <summary>
+    /// A comma-separated <c>correlationKey</c> (#1238) must list plain, distinct variable names; a
+    /// single key keeps its old rule (whatever it names is looked up as one variable).
+    /// </summary>
+    private static void ValidateCorrelationKeyNames(string messageId, string correlationKey)
+    {
+        if (!correlationKey.Contains(','))
+            return;
+
+        var names = MessageCorrelationValue.ParseNames(correlationKey);
+        if (names.Count != correlationKey.Split(',').Length)
+            throw new InvalidOperationException(
+                $"message '{messageId}': correlationKey '{correlationKey}' has an empty name; list variable names separated by commas.");
+
+        var invalid = names.FirstOrDefault(n => !CorrelationKeyNameRegex().IsMatch(n));
+        if (invalid != null)
+            throw new InvalidOperationException(
+                $"message '{messageId}': correlation key name '{invalid}' is not a plain variable name.");
+
+        var duplicate = names.GroupBy(n => n, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+        if (duplicate != null)
+            throw new InvalidOperationException(
+                $"message '{messageId}': correlation key name '{duplicate.Key}' is listed more than once.");
+    }
+
+    [GeneratedRegex(@"^[a-zA-Z_][a-zA-Z0-9_]*$")]
+    private static partial Regex CorrelationKeyNameRegex();
 
     private static string? FindCorrelationKeyOnEventElement(XElement process, string messageId)
     {

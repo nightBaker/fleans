@@ -79,8 +79,8 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         MessageDeliveryFaults.FailNextDeliveriesAfterApply(instanceId, 1, () => new TimeoutException("Injected lost reply"));
 
         // Act — the client repeats the send that failed
-        await Assert.ThrowsExactlyAsync<TimeoutException>(() => send.Send(orderId, Payload("shipped"), null));
-        var repeated = await send.Send(orderId, Payload("shipped"), null);
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => send.Send([MessageCorrelationValue.Single(orderId)], Payload("shipped"), null));
+        var repeated = await send.Send([MessageCorrelationValue.Single(orderId)], Payload("shipped"), null);
 
         // Assert
         Assert.IsTrue(repeated.Delivered);

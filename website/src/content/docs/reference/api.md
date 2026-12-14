@@ -15,7 +15,7 @@ Request bodies are JSON; property names in requests are case-insensitive (`Workf
 | `/Definitions/disable` | POST | `{"ProcessDefinitionKey":"my-process"}` — stops the process key from starting new instances. See [Disabling and enabling a process](#disabling-and-enabling-a-process). |
 | `/Definitions/enable` | POST | `{"ProcessDefinitionKey":"my-process"}` — lets the process key start instances again. |
 | `/Execution/start` | POST | `{"WorkflowId":"process-id"}` or `{"WorkflowId":"process-id","Variables":{"key":"value"},"BusinessId":"order-123"}` — `BusinessId` is optional (see [Business id](#business-id)); `Variables` is optional; when provided, the variables are merged into the root scope **before** the workflow starts (required for message event sub-processes that resolve correlation keys from variables at scope entry). Answers `200 {"workflowInstanceId":"guid"}`; `202` with the same body when the start outlasted the 30 s call timeout and may still be running — look the instance up by that id instead of retrying, which would start a second one |
-| `/Execution/message` | POST | `{"MessageName":"...", "CorrelationKey":"...", "Variables":{}, "BusinessId":"...", "IdempotencyKey":"..."}` — `BusinessId` is optional and applies only to instances a message start event creates; a message delivered to a running instance leaves that instance's business id unchanged. `IdempotencyKey` is optional and makes the request safe to retry — see [Retrying a message](#retrying-a-message) |
+| `/Execution/message` | POST | `{"MessageName":"...", "CorrelationKey":"...", "Variables":{}, "BusinessId":"...", "IdempotencyKey":"..."}` or `"CorrelationKeys":{"name":"value"}` in place of `CorrelationKey` — see [Scoping a message](#scoping-a-message-to-a-business-id). `BusinessId` is optional: a running instance receives the message only if it has that business id, and instances a message start event creates get it; a delivered message leaves the instance's business id unchanged. `IdempotencyKey` is optional and makes the request safe to retry — see [Retrying a message](#retrying-a-message) |
 | `/Execution/signal` | POST | `{"SignalName":"..."}` — not deduplicated: a retry starts signal-start processes again |
 | `/Execution/complete-activity` | POST | `{"WorkflowInstanceId":"guid", "ActivityId":"activity-id", "Variables":{}, "ActivityInstanceId":"guid"}` — `ActivityInstanceId` is optional; with it a repeated completion is ignored (external workers, see [External workers (gRPC)](/fleans/guides/external-workers/)) |
 | `/Execution/fail-activity` | POST | `{"WorkflowInstanceId":"guid", "ActivityId":"activity-id", "ActivityInstanceId":"guid", "ErrorCode":"PAYMENT_DECLINED", "ErrorMessage":"...", "Variables":{}}` — fails the activity with a BPMN error; routes via an error boundary event if one matches |
@@ -254,7 +254,7 @@ Content-Type: application/json
 
 A process instance can have a business id: a value your systems already know, such as an order number. Use it to find "the process for order 123" without storing the generated instance GUID. It follows Camunda 8.9+'s [`businessId`](https://docs.camunda.io/docs/next/components/concepts/process-instance-creation/):
 
-- **Set only at start**, on `POST /Execution/start`, on `POST /Execution/message` when a message start event creates the instance, or in the admin UI's **Business ID for Start** field. It can't be changed afterwards: a message correlated to a running instance does not change it. Instances started by timers, signals, conditional starts or call activities have none.
+- **Set only at start**, on `POST /Execution/start`, on `POST /Execution/message` when a message start event creates the instance, or in the admin UI's **Business ID for Start** field. It can't be changed afterwards: a message correlated to a running instance does not change it. A message that names a business id reaches only an instance with it ([Scoping a message](#scoping-a-message-to-a-business-id)). Instances started by timers, signals, conditional starts or call activities have none.
 - **At most 256 characters**, and not empty or whitespace. An invalid value returns **400**.
 - **Stored exactly as sent.** Leading or trailing whitespace is rejected with `400` rather than trimmed, so the value you look up is the value you started with.
 - **Not unique.** Two instances can share a business id. Fleans does not enforce uniqueness, so filter by it and pick the instance you need.
@@ -290,8 +290,26 @@ Content-Type: application/json
 **Error responses**
 
 - **400** — `{"error": "MessageName is required"}`, or an invalid `BusinessId` (ProblemDetails)
+- **400** — `CorrelationKeys` together with `CorrelationKey`, empty, with a blank name or value, or containing `businessId` (ProblemDetails)
 - **400** — a blank `IdempotencyKey`, or one that makes `MessageName` + `/` + the URL-escaped key longer than 1024 characters (ProblemDetails)
 - **404** — `{"error": "No subscription or start event found for message 'payment-received'"}` — no workflow instance is waiting for this message and correlation key, and no enabled process has a message start event for it
+
+#### Scoping a message to a business id
+
+With `BusinessId` set, the message is delivered only to an instance with that business id. One with another business id, or none, answers exactly like no subscription: `404` (or the message start events, if any match). A message keyed by several values (`correlationKey="= businessId, signActionId"` in the BPMN) takes the variables in `CorrelationKeys` and the business id in `BusinessId`:
+
+```json
+POST /Execution/message
+Content-Type: application/json
+
+{
+  "MessageName": "otpConfirmed",
+  "BusinessId": "order-123",
+  "CorrelationKeys": { "signActionId": "sign-1" }
+}
+```
+
+`CorrelationKeys` holds one entry per name the BPMN lists, in any order, except `businessId`. See [Correlating by several values](/fleans/guides/message-correlation/#correlating-by-several-values).
 
 #### Retrying a message
 

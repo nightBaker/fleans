@@ -1,4 +1,5 @@
 using System.Dynamic;
+using Fleans.Domain;
 
 namespace Fleans.Application.Grains;
 
@@ -6,23 +7,81 @@ namespace Fleans.Application.Grains;
 internal static class MessageDelivery
 {
     /// <summary>
+    /// The canonical correlation values (<see cref="MessageCorrelationValue"/>) a send can match, most
+    /// specific first (#1238):
+    /// <list type="bullet">
+    /// <item><paramref name="correlationKeys"/> with a <paramref name="businessId"/>: the composite of
+    /// both (a subscription keyed by <c>businessId</c> and the variables), then the variables alone.</item>
+    /// <item><paramref name="correlationKeys"/> alone: their composite, or the bare value when there is one.</item>
+    /// <item><paramref name="correlationKey"/>: its single value.</item>
+    /// <item>Only a <paramref name="businessId"/>: the subscription keyed by <c>businessId</c> alone.</item>
+    /// </list>
+    /// Empty when the send names nothing to correlate by. Throws <see cref="ArgumentException"/>
+    /// (HTTP 400) when both key forms are given, or <paramref name="correlationKeys"/> is empty, has
+    /// a blank name or value, or names <c>businessId</c> (that one comes only from
+    /// <paramref name="businessId"/>, so a caller's verified business id cannot be overridden).
+    /// </summary>
+    public static List<string> CorrelationValues(
+        string? correlationKey, IReadOnlyDictionary<string, string>? correlationKeys, string? businessId)
+    {
+        if (correlationKeys is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(correlationKey))
+                throw new ArgumentException("Give either CorrelationKey or CorrelationKeys, not both.", nameof(correlationKeys));
+            if (correlationKeys.Count == 0)
+                throw new ArgumentException("CorrelationKeys must not be empty when provided.", nameof(correlationKeys));
+            if (correlationKeys.ContainsKey(MessageCorrelationValue.BusinessIdName))
+                throw new ArgumentException(
+                    $"CorrelationKeys must not contain '{MessageCorrelationValue.BusinessIdName}'; pass it as BusinessId.",
+                    nameof(correlationKeys));
+
+            var values = new List<string>();
+            if (businessId is not null)
+                values.Add(MessageCorrelationValue.Composite(correlationKeys.Append(
+                    KeyValuePair.Create(MessageCorrelationValue.BusinessIdName, businessId))));
+            values.Add(correlationKeys.Count == 1
+                ? Single(correlationKeys.Single())
+                : MessageCorrelationValue.Composite(correlationKeys));
+            return values;
+        }
+
+        if (!string.IsNullOrWhiteSpace(correlationKey))
+            return [MessageCorrelationValue.Single(correlationKey)];
+
+        return businessId is null ? [] : [MessageCorrelationValue.Single(businessId)];
+    }
+
+    private static string Single(KeyValuePair<string, string> pair)
+    {
+        if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
+            throw new ArgumentException("CorrelationKeys must not have an empty name or value.", "correlationKeys");
+        return MessageCorrelationValue.Single(pair.Value);
+    }
+
+    /// <summary>
     /// Delivers <paramref name="variables"/> to the running instance subscribed to
-    /// <paramref name="messageName"/> + <paramref name="correlationKey"/>. <c>false</c> when there is
-    /// no key or no subscriber; a key over the length limit can have no subscriber, so it is
-    /// <c>false</c> too and the send goes on to the message start events. <paramref name="operationId"/>
-    /// names the send for <see cref="IMessageCorrelationGrain.DeliverMessage"/> (#1155).
+    /// <paramref name="messageName"/> + the first of <paramref name="correlationValues"/> that has a
+    /// subscriber. With a <paramref name="businessId"/> only a subscriber of that business id
+    /// receives it (#1238). <c>false</c> when nothing matches; a value over the key length limit can
+    /// have no subscriber, so it is skipped. <paramref name="operationId"/> names the send for
+    /// <see cref="IMessageCorrelationGrain.DeliverMessage"/> (#1155).
     /// </summary>
     public static async Task<bool> TryCorrelate(
-        IGrainFactory grainFactory, string messageName, string? correlationKey, ExpandoObject variables,
-        string? operationId = null)
+        IGrainFactory grainFactory, string messageName, IReadOnlyList<string> correlationValues,
+        string? businessId, ExpandoObject variables, string? operationId = null)
     {
-        var grainKey = string.IsNullOrWhiteSpace(correlationKey)
-            ? null
-            : MessageCorrelationKey.TryBuild(messageName, correlationKey);
-        if (grainKey is null)
-            return false;
+        foreach (var value in correlationValues)
+        {
+            var grainKey = MessageCorrelationKey.TryBuildForValue(messageName, value);
+            if (grainKey is null)
+                continue;
 
-        return await grainFactory.GetGrain<IMessageCorrelationGrain>(grainKey).DeliverMessage(variables, operationId);
+            if (await grainFactory.GetGrain<IMessageCorrelationGrain>(grainKey)
+                    .DeliverMessage(variables, operationId, businessId))
+                return true;
+        }
+
+        return false;
     }
 }
 

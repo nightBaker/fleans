@@ -1605,7 +1605,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             db.SignalCorrelations.Add(new SignalCorrelationState { SignalName = "cancel" });
             db.MessageSubscriptions.Add(new MessageSubscription(
                 workflowId, "wait-payment", hostActivityId, "orders/123")
-            { MessageName = "payment-received/orders%2F123" });
+            { MessageName = "payment-received/orders%2F123", BusinessId = "order-123" });
             db.SignalSubscriptions.Add(new SignalSubscription(
                 workflowId, "wait-cancel", hostActivityId)
             { SignalName = "cancel" });
@@ -1631,6 +1631,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var msgSub = messageSubs.Items[0];
         Assert.AreEqual("payment-received", msgSub.MessageName);
         Assert.AreEqual("orders/123", msgSub.CorrelationKey);
+        Assert.AreEqual("orders%2F123", msgSub.CorrelationValue, "the escaped value a send needs (#1238)");
+        Assert.AreEqual("order-123", msgSub.BusinessId);
         Assert.AreEqual(workflowId, msgSub.WorkflowInstanceId);
         Assert.AreEqual("wait-payment", msgSub.ActivityId);
         Assert.AreEqual(hostActivityId, msgSub.ActivityInstanceId);

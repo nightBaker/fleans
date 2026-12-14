@@ -140,11 +140,13 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     private partial void LogFailingActivityInstance(Guid workflowInstanceId, string activityId, Guid activityInstanceId, string errorCode);
 
     public async Task<SendMessageResult> SendMessage(string messageName, string? correlationKey, ExpandoObject variables,
-        string? businessId = null, string? idempotencyKey = null)
+        string? businessId = null, string? idempotencyKey = null,
+        IReadOnlyDictionary<string, string>? correlationKeys = null)
     {
         LogSendingMessage(messageName, correlationKey);
         // Validated here too: a correlated delivery below never reaches a start event.
         BusinessIdRules.Validate(businessId);
+        var correlationValues = MessageDelivery.CorrelationValues(correlationKey, correlationKeys, businessId);
 
         // With an idempotency key the whole send runs once, in the grain of that key (#743). Without
         // one no grain per key is on the path.
@@ -152,14 +154,15 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         {
             var deduplicationKey = MessageDeduplicationKey.Build(messageName, idempotencyKey);
             return await _grainFactory.GetGrain<IMessageDeduplicationGrain>(deduplicationKey)
-                .Send(correlationKey, variables, businessId);
+                .Send(correlationValues, variables, businessId);
         }
 
-        // Correlation-based delivery first, when a correlation key is provided.
-        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationKey, variables))
+        // Correlation-based delivery first, when the send names something to correlate by. A business
+        // id restricts it to an instance with that business id (#1238).
+        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationValues, businessId, variables))
             return new SendMessageResult(Delivered: true);
 
-        // Fallthrough: message start events. businessId applies only to instances they create (#824).
+        // Fallthrough: message start events, which give the instances they create the businessId (#824).
         var instanceIds = await _startEvents.StartByMessage(messageName, variables, businessId);
 
         if (instanceIds.Count > 0)
