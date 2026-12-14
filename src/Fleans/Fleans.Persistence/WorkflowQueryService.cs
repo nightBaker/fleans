@@ -88,9 +88,11 @@ public class WorkflowQueryService : IWorkflowQueryService
         if (processDefinitionId is null)
             return null;
 
-        var processDef = await db.ProcessDefinitions
-            .FirstOrDefaultAsync(p => p.ProcessDefinitionId == processDefinitionId);
-        return processDef?.Workflow;
+        // The workflow column only: the BPMN XML is not needed here.
+        return await db.ProcessDefinitions
+            .Where(p => p.ProcessDefinitionId == processDefinitionId)
+            .Select(p => p.Workflow)
+            .FirstOrDefaultAsync();
     }
 
     public async Task<int> GetMaxVersionByKeyAsync(string processDefinitionKey)

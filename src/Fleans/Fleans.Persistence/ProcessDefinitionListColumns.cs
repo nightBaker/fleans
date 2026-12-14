@@ -23,7 +23,8 @@ internal static class ProcessDefinitionListColumns
         // Without a change scan: SaveChanges runs its own, and the projector saves many entries at
         // once. An added row is Added already; an update of the XML or workflow goes through
         // SetValues (grain storage), which marks the row Modified at once. Enable/Disable, which a
-        // scan would find, change neither the counts nor the XML.
+        // scan would find, change neither the counts nor the XML, and a definition's lists are
+        // never edited in place (persistence.md, "The definition is not part of the state").
         var autoDetect = changeTracker.AutoDetectChangesEnabled;
         changeTracker.AutoDetectChangesEnabled = false;
         try
