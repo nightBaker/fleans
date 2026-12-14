@@ -13,5 +13,7 @@ public interface IMessageDeduplicationGrain : IGrainWithStringKey
     /// with a matching message start event — unless a send with this key already did, in which case
     /// it returns that send's outcome and does nothing. Calls for one key run one at a time.
     /// </summary>
-    Task<SendMessageResult> Send(string? correlationKey, ExpandoObject variables, string? businessId);
+    /// <param name="correlationValues">The canonical values the send can correlate by, most specific
+    /// first (<c>MessageDelivery.CorrelationValues</c>, #1238).</param>
+    Task<SendMessageResult> Send(List<string> correlationValues, ExpandoObject variables, string? businessId);
 }

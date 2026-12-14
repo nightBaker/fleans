@@ -23,7 +23,10 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
         var hostActivityInstanceId = Guid.NewGuid();
         var grainId = NewGrainId("paymentReceived/order-123");
         var state = CreateGrainState(
-            new MessageSubscription(instanceId, "waitPayment", hostActivityInstanceId, "order-123"));
+            new MessageSubscription(instanceId, "waitPayment", hostActivityInstanceId, "order-123")
+            {
+                BusinessId = "ORDER-123"
+            });
 
         await storage.WriteStateAsync(StateName, grainId, state);
         Assert.IsNotNull(state.ETag);
@@ -38,6 +41,7 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
         Assert.AreEqual(instanceId, readState.State.Subscription.WorkflowInstanceId);
         Assert.AreEqual(hostActivityInstanceId, readState.State.Subscription.HostActivityInstanceId);
         Assert.AreEqual("paymentReceived/order-123", readState.State.Subscription.MessageName);
+        Assert.AreEqual("ORDER-123", readState.State.Subscription.BusinessId);
         Assert.AreEqual(state.ETag, readState.ETag);
         Assert.IsTrue(readState.RecordExists);
     }
@@ -56,7 +60,10 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
         await storage.WriteStateAsync(StateName, grainId, state);
         var firstETag = state.ETag;
 
-        state.State.Subscription = new MessageSubscription(Guid.NewGuid(), "act2", Guid.NewGuid(), "key1");
+        state.State.Subscription = new MessageSubscription(Guid.NewGuid(), "act2", Guid.NewGuid(), "key1")
+        {
+            BusinessId = "ORDER-2"
+        };
         await storage.WriteStateAsync(StateName, grainId, state);
 
         Assert.AreNotEqual(firstETag, state.ETag);
@@ -64,6 +71,7 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
         var readState = CreateEmptyGrainState();
         await storage.ReadStateAsync(StateName, grainId, readState);
         Assert.AreEqual("act2", readState.State.Subscription!.ActivityId);
+        Assert.AreEqual("ORDER-2", readState.State.Subscription.BusinessId);
     }
 
     [DataTestMethod]

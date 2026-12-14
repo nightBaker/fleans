@@ -54,7 +54,8 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         }
     }
 
-    public async ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId)
+    public async ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId,
+        string? businessId = null)
     {
         var grainKey = this.GetPrimaryKeyString();
         // The grain key stays the row key (MessageName); CorrelationKey holds the caller's raw key.
@@ -68,7 +69,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Empty:
                     _state.State.Subscription = new MessageSubscription(
                         workflowInstanceId, activityId, hostActivityInstanceId, correlationKey)
-                        { MessageName = grainKey };
+                        { MessageName = grainKey, BusinessId = businessId };
                     _state.State.Status = MessageSubscriptionStatus.Subscribed;
                     await _state.WriteStateAsync();
                     LogSubscribed(grainKey, workflowInstanceId, activityId);
@@ -90,7 +91,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Delivering:
                     var pendingSub = new MessageSubscription(
                         workflowInstanceId, activityId, hostActivityInstanceId, correlationKey)
-                        { MessageName = grainKey };
+                        { MessageName = grainKey, BusinessId = businessId };
                     _state.State.Pending = new PendingMessageIntent(pendingSub);
                     await _state.WriteStateAsync();
                     LogSubscribeBuffered(grainKey);
@@ -135,7 +136,8 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         }
     }
 
-    public async ValueTask<bool> DeliverMessage(ExpandoObject variables, string? operationId = null)
+    public async ValueTask<bool> DeliverMessage(ExpandoObject variables, string? operationId = null,
+        string? businessId = null)
     {
         var grainKey = this.GetPrimaryKeyString();
         operationId ??= $"message:{Guid.NewGuid()}";
@@ -156,6 +158,13 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Subscribed when _state.State.AppliedOperationId == operationId:
                     LogRepeatAcknowledged(grainKey, operationId);
                     return true;
+
+                // Scoped to another business object (#1238): the same outcome as no subscription, so a
+                // caller cannot tell that a foreign instance waits on the key.
+                case MessageSubscriptionStatus.Subscribed
+                    when businessId is not null && _state.State.Subscription!.BusinessId != businessId:
+                    LogDeliveryBusinessIdMismatch(grainKey);
+                    return false;
 
                 case MessageSubscriptionStatus.Subscribed:
                     subscription = _state.State.Subscription!;
@@ -333,6 +342,10 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     [LoggerMessage(EventId = 9030, Level = LogLevel.Information,
         Message = "Message correlation '{GrainKey}': repeat of operation {OperationId}, which the instance applied before its delivery failed; acknowledged without delivering it")]
     private partial void LogRepeatAcknowledged(string grainKey, string operationId);
+
+    [LoggerMessage(EventId = 9031, Level = LogLevel.Debug,
+        Message = "Message correlation '{GrainKey}' delivery failed: the subscriber has another business id")]
+    private partial void LogDeliveryBusinessIdMismatch(string grainKey);
 
     [LoggerMessage(EventId = 9009, Level = LogLevel.Warning,
         Message = "Message correlation '{GrainKey}': crash recovery — reverted Delivering to Subscribed")]

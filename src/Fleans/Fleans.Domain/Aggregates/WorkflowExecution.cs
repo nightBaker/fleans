@@ -1695,7 +1695,7 @@ public partial class WorkflowExecution
             var correlationKey = ResolveCorrelationKey(messageDef, scopeVariablesId);
             list.Add(new SubscribeMessageEffect(
                 messageDef.Name, correlationKey,
-                _state.Id, messageStart.ActivityId, scopeContainerId));
+                _state.Id, messageStart.ActivityId, scopeContainerId, _state.BusinessId));
         }
         return list;
     }
@@ -1722,19 +1722,7 @@ public partial class WorkflowExecution
     {
         var messageDef = _definition.GetMessageDefinition(msg.MessageDefinitionId);
 
-        var correlationKey = string.Empty;
-        if (messageDef.CorrelationKeyExpression is not null)
-        {
-            // Strip the "= " prefix from the expression to get the variable name
-            var variableName = messageDef.CorrelationKeyExpression.StartsWith("= ")
-                ? messageDef.CorrelationKeyExpression[2..]
-                : messageDef.CorrelationKeyExpression;
-
-            var correlationValue = _state.GetVariable(msg.VariablesId, variableName);
-            correlationKey = correlationValue?.ToString()
-                ?? throw new InvalidOperationException(
-                    $"Correlation variable '{variableName}' is null for message '{messageDef.Name}'.");
-        }
+        var correlationKey = ResolveCorrelationKey(messageDef, msg.VariablesId);
 
         // Catch/boundary message subscriptions are partitioned by correlation key
         // (MessageCorrelationGrain is keyed "{name}/{key}"); an uncorrelated message can only
@@ -1747,7 +1735,7 @@ public partial class WorkflowExecution
 
         return new SubscribeMessageEffect(
             messageDef.Name, correlationKey,
-            _state.Id, msg.ActivityId, activityInstanceId);
+            _state.Id, msg.ActivityId, activityInstanceId, _state.BusinessId);
     }
 
     private StartChildWorkflowEffect ProcessStartChildWorkflow(
@@ -2016,7 +2004,8 @@ public partial class WorkflowExecution
             var messageDef = _definition.GetMessageDefinition(messageStart.MessageDefinitionId);
             var correlationKey = ResolveCorrelationKey(messageDef, ResolveEnclosingScopeVariablesId(containerId));
             return [new SubscribeMessageEffect(
-                messageDef.Name, correlationKey, _state.Id, messageStart.ActivityId, hostActivityInstanceId)];
+                messageDef.Name, correlationKey, _state.Id, messageStart.ActivityId, hostActivityInstanceId,
+                _state.BusinessId)];
         }
 
         var entry = _state.FindEntry(hostActivityInstanceId);
@@ -3764,7 +3753,7 @@ public partial class WorkflowExecution
             effects.Add(new SubscribeMessageEffect(
                 messageDef.Name, correlationKey,
                 _state.Id, messageStart.ActivityId,
-                enclosingScopeContainerId ?? _state.Id));
+                enclosingScopeContainerId ?? _state.Id, _state.BusinessId));
         }
 
         return effects.AsReadOnly();
@@ -4062,7 +4051,7 @@ public partial class WorkflowExecution
                 var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                 effects.Add(new SubscribeMessageEffect(
                     messageDef.Name, ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId),
-                    _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId));
+                    _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId, _state.BusinessId));
             }
             else if (!messages && definition is SignalEventDef sigDef)
             {
@@ -4428,19 +4417,42 @@ public partial class WorkflowExecution
         return effects;
     }
 
+    /// <summary>
+    /// The canonical correlation value (<see cref="MessageCorrelationValue"/>) of a subscription to
+    /// <paramref name="messageDef"/>: one name gives a single value, several give a composite one
+    /// (#1238). The reserved name <c>businessId</c> reads the instance's business id. Empty when the
+    /// message declares no key.
+    /// </summary>
     private string ResolveCorrelationKey(MessageDefinition messageDef, Guid variablesId)
     {
         if (messageDef.CorrelationKeyExpression is null)
             return string.Empty;
 
-        var variableName = messageDef.CorrelationKeyExpression.StartsWith("= ")
-            ? messageDef.CorrelationKeyExpression[2..]
-            : messageDef.CorrelationKeyExpression;
+        var names = MessageCorrelationValue.ParseNames(messageDef.CorrelationKeyExpression);
+        if (names.Count == 0)
+            return string.Empty;
+        if (names.Count == 1)
+            return MessageCorrelationValue.Single(ResolveCorrelationValue(messageDef, names[0], variablesId));
 
-        var correlationValue = _state.GetVariable(variablesId, variableName);
-        return correlationValue?.ToString()
+        return MessageCorrelationValue.Composite(names.Select(name =>
+        {
+            var value = ResolveCorrelationValue(messageDef, name, variablesId);
+            return string.IsNullOrWhiteSpace(value)
+                ? throw new InvalidOperationException(
+                    $"Correlation key '{name}' is empty for message '{messageDef.Name}'.")
+                : KeyValuePair.Create(name, value);
+        }).ToList());
+    }
+
+    private string ResolveCorrelationValue(MessageDefinition messageDef, string name, Guid variablesId)
+    {
+        if (name == MessageCorrelationValue.BusinessIdName)
+            return _state.BusinessId ?? throw new InvalidOperationException(
+                $"Message '{messageDef.Name}' correlates by businessId, but the instance has no business id.");
+
+        return _state.GetVariable(variablesId, name)?.ToString()
             ?? throw new InvalidOperationException(
-                $"Correlation variable '{variableName}' is null for message '{messageDef.Name}'.");
+                $"Correlation variable '{name}' is null for message '{messageDef.Name}'.");
     }
 
     // --- Pending external events durability (#657) ---

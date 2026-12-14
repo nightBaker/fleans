@@ -39,7 +39,7 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
 
     private MessageDeduplicationState Record => _state.State;
 
-    public async Task<SendMessageResult> Send(string? correlationKey, ExpandoObject variables, string? businessId)
+    public async Task<SendMessageResult> Send(List<string> correlationValues, ExpandoObject variables, string? businessId)
     {
         var key = this.GetPrimaryKeyString();
         var messageName = MessageDeduplicationKey.MessageNameOf(key);
@@ -71,7 +71,7 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
         try
         {
             correlated = await MessageDelivery.TryCorrelate(
-                _grainFactory, messageName, correlationKey, variables,
+                _grainFactory, messageName, correlationValues, businessId, variables,
                 operationId: $"message-send:{key}:{sentAt.UtcTicks}");
         }
         catch

@@ -15,9 +15,14 @@ public record UnregisterTimerEffect(
     string TimerActivityId) : IInfrastructureEffect;
 
 // Message
+/// <param name="CorrelationKey">The canonical correlation value (<see cref="MessageCorrelationValue"/>).</param>
+/// <param name="BusinessId">The instance's business id: a send that names one delivers only to an
+/// instance with the same one (#1238).</param>
 public record SubscribeMessageEffect(
     string MessageName, string CorrelationKey,
-    Guid WorkflowInstanceId, string ActivityId, Guid HostActivityInstanceId) : IInfrastructureEffect;
+    Guid WorkflowInstanceId, string ActivityId, Guid HostActivityInstanceId,
+    string? BusinessId = null) : IInfrastructureEffect;
+/// <param name="CorrelationKey">The canonical correlation value (<see cref="MessageCorrelationValue"/>).</param>
 public record UnsubscribeMessageEffect(
     string MessageName, string CorrelationKey) : IInfrastructureEffect;
 

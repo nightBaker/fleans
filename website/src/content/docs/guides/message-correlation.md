@@ -14,6 +14,8 @@ The correlation **name** is static and lives on the `<bpmn:message>` definition.
 
 The grain layer enforces a **single subscriber per (messageName, correlationKey) pair** — two instances cannot wait on the same key at the same time. This is what gives correlation its routing power: the key is the address.
 
+A key can also be made of **several values**: `correlationKey="= businessId, signActionId"` subscribes under the business id of the instance *and* the value of `signActionId`, and a message must name both to match. Two instances may then wait on the same `signActionId` as long as their business ids differ. See [Correlating by several values](#correlating-by-several-values).
+
 ## BPMN definition
 
 The canonical XML shape, from the sample [`message-catch.bpmn`](/fleans/samples/message-catch.bpmn) (download it — the curl walkthrough below deploys it):
@@ -65,28 +67,11 @@ The same shape applies whether the consumer is an `<intermediateCatchEvent>` or 
 
 ## Variable resolution semantics
 
-When a workflow reaches a message-catch (or registers an event-sub-process subscription), the engine calls `WorkflowExecution.ResolveCorrelationKey`:
-
-```csharp
-private string ResolveCorrelationKey(MessageDefinition messageDef, Guid variablesId)
-{
-    if (messageDef.CorrelationKeyExpression is null)
-        return string.Empty;
-
-    var variableName = messageDef.CorrelationKeyExpression.StartsWith("= ")
-        ? messageDef.CorrelationKeyExpression[2..]
-        : messageDef.CorrelationKeyExpression;
-
-    var correlationValue = _state.GetVariable(variablesId, variableName);
-    return correlationValue?.ToString()
-        ?? throw new InvalidOperationException(
-            $"Correlation variable '{variableName}' is null for message '{messageDef.Name}'.");
-}
-```
+When a workflow reaches a message-catch (or registers an event-sub-process subscription), the engine calls `WorkflowExecution.ResolveCorrelationKey`. It strips the leading `=`, splits the rest on commas into variable names, and reads each one from the workflow's variables. The reserved name `businessId` reads the instance's [business id](/fleans/reference/api/#business-id) instead of a variable. One name gives a single-value key; several give a [composite key](#correlating-by-several-values).
 
 What this means in practice:
 
-- **The `=` prefix is stripped, then the remainder is treated as a plain variable name** — `_state.GetVariable(...)` is a dictionary lookup against the workflow's `ExpandoObject`-backed variable scope, not a Roslyn or DynamicExpresso evaluation. A correlation expression like `= requestId` looks up the variable named `requestId`. A correlation expression like `= a + b` looks up the literal variable named `a + b` (which doesn't exist) and throws.
+- **The `=` prefix is stripped, then each comma-separated name is treated as a plain variable name** — `_state.GetVariable(...)` is a dictionary lookup against the workflow's `ExpandoObject`-backed variable scope, not a Roslyn or DynamicExpresso evaluation. A correlation expression like `= requestId` looks up the variable named `requestId`. A correlation expression like `= a + b` looks up the literal variable named `a + b` (which doesn't exist) and throws.
 - **Resolution scope depends on where the subscription is registered.** For an `<intermediateCatchEvent>`, resolution happens at the host activity's variable scope at the moment execution reaches the catch — variables set by upstream script tasks in the same scope (or any ancestor scope, see [Variables and Scope](/fleans/guides/variables-and-scope/)) are visible.
 - **A message boundary event resolves its key in the scope of the activity it is attached to — including that activity's [input mappings](/fleans/concepts/activities/io-mapping/).** A task with input `orderId = orderRef` and a boundary keyed `= orderId` subscribes on the value of `orderRef`, even when the process scope has no `orderId` or holds a different one. The subscription is released on that same key when the task completes, fails or is interrupted.
 - **A null variable throws `InvalidOperationException`** with the message `Correlation variable '{name}' is null for message '{messageName}'.`. The throw aborts the workflow — there is no fallback to "empty correlation key". Either seed the correlation variable from the `/start` request's `Variables` payload, or set it via a script task that runs **before** the message-catch is reached.
@@ -102,21 +87,23 @@ The endpoint is `POST /Execution/message`. The DTO is `SendMessageRequest` from 
 ```csharp
 public record SendMessageRequest(
     string MessageName, string? CorrelationKey, ExpandoObject? Variables,
-    string? BusinessId = null, string? IdempotencyKey = null);
+    string? BusinessId = null, string? IdempotencyKey = null,
+    Dictionary<string, string>? CorrelationKeys = null);
 ```
 
 Field semantics:
 
 - **`MessageName`** (required, **case-sensitive**) — must match the BPMN `<message name="...">` exactly. Capitalization mismatch returns 404.
 - **`CorrelationKey`** (optional) — the runtime string the subscriber's correlation expression resolved to. May be omitted only for messages whose BPMN definition has no `<fleans:subscription>` (e.g. message start events with no key).
+- **`CorrelationKeys`** (optional) — named values for a subscription keyed by several names, e.g. `{"signActionId": "sign-1"}`. One entry per name except `businessId`, which is taken from `BusinessId` (a request that puts `businessId` here is rejected with 400). The order does not matter. Cannot be combined with `CorrelationKey` (400).
 - **`Variables`** (optional) — extra variables to merge into the receiving workflow's scope before it resumes. Useful for delivering response payloads (e.g. an `approvalDecision` field).
-- **`BusinessId`** (optional) — the business id of instances a message start event creates.
+- **`BusinessId`** (optional) — restricts delivery to a running instance with this business id: an instance with another business id, or none, does not receive the message, and the response is the same `404` as when nobody waits on the key. It is also the value of the reserved key name `businessId`, and the business id of instances a message start event creates. Without it, delivery is not restricted.
 - **`IdempotencyKey`** (optional) — makes the request safe to retry: a repeat with the same `MessageName` and key within 24 hours returns the first request's outcome and starts nothing. Without it, a retry after a lost response starts the message-start processes again. See [Retrying a message](/fleans/reference/api/#retrying-a-message).
 
 Responses:
 
 - **200 OK** with `{"delivered": true, "workflowInstanceIds": [...]}` — `workflowInstanceIds` lists the affected instances (one for an intermediate catch, possibly multiple for start-event correlations). Like every response body, it is camelCase.
-- **400 Bad Request** if `MessageName` is null or whitespace.
+- **400 Bad Request** if `MessageName` is null or whitespace, or `CorrelationKeys` is empty, has a blank name or value, contains `businessId`, or comes together with `CorrelationKey`.
 - **Key length limit:** `MessageName` plus the URL-escaped `CorrelationKey` (joined by `/`) may be at most 1024 characters, on every database provider. A catch or boundary event whose key is longer fails at subscribe time. A request with a longer key cannot match any subscription, so it goes straight to message start events (404 if there are none).
 - **404 Not Found** with `{"error": "No subscription or start event found for message '...'"}` if no subscriber is waiting on that `(name, key)` pair and no process starts on that message. A subscription whose instance no longer waits on it (the catch already finished, its scope was cancelled, or the instance was purged) does not count as a delivery: it is cleared, and the request goes on to message start events — `200` with the started instances if one matches, otherwise `404`. One exception keeps retries safe: if an earlier attempt to deliver to that subscription failed (a timeout, say), it may have applied the message before failing, so the retry answers `200` with `delivered: true` rather than starting anything.
 
@@ -229,6 +216,34 @@ Each catch resolves its key against the variable scope at the moment it is reach
 
 A non-interrupting message boundary (`cancelActivity="false"`) on a task takes the boundary path on **every** message with its key while the task is active, for example each status update of one order: after a delivery the subscription is armed again, so the next `POST /Execution/message` with the same key returns `delivered: true` too. When the task completes, the subscription is released and a later message returns 404. A non-interrupting signal boundary behaves the same way for repeated broadcasts.
 
+## Correlating by several values
+
+List several variable names, separated by commas, in `correlationKey` to match a message on all of them. The reserved name `businessId` stands for the instance's business id, set when the instance is started (`BusinessId` on `POST /Execution/start` or on the message that starts it):
+
+```xml
+<!-- Requires xmlns:fleans="https://fleans.io/schema/bpmn/1.0" on <bpmn:definitions> -->
+<message id="otpMsg" name="otpConfirmed">
+  <extensionElements>
+    <fleans:subscription correlationKey="= businessId, signActionId" />
+  </extensionElements>
+</message>
+```
+
+The sender passes the variables in `CorrelationKeys` and the business id in `BusinessId`:
+
+```bash
+curl -X POST http://localhost:8081/Execution/message \
+  -H "Content-Type: application/json" \
+  -d '{"MessageName":"otpConfirmed","BusinessId":"ORDER-1","CorrelationKeys":{"signActionId":"sign-1"}}'
+```
+
+- Each name must be a plain variable name, listed once; the deploy fails otherwise. Every value must be set and non-empty when the catch is reached, or the catch fails like one with a missing correlation variable. An instance without a business id fails a catch keyed by `businessId`.
+- **Two instances can wait on the same `signActionId`** when their business ids differ, and a message reaches only the instance whose business id it names. A caller that learns another order's `signActionId` still gets `404` unless it also sends that order's business id, so take `BusinessId` from the business object the caller is authorised for, never from the client.
+- **A single key with a business id.** Without changing the BPMN, a request with `CorrelationKey` and `BusinessId` is delivered only if the waiting instance has that business id; otherwise it answers `404`. This scopes an existing one-variable key to a business object, but two instances still cannot wait on the same key value.
+- **A single `CorrelationKey` never matches a composite subscription**, even when spelled like one (`"businessId=ORDER-1&signActionId=sign-1"`): the values are escaped, so the two forms cannot collide.
+
+Fleans has no tenants yet (#1100), so delivery is not scoped to a tenant; the endpoint requires the operator role.
+
 ## Common pitfalls
 
 :::caution[Forgetting the `=` prefix]
@@ -236,7 +251,7 @@ Writing `correlationKey="requestId"` (no `=` prefix) happens to work today becau
 :::
 
 :::caution[Compound expressions like `= a + b` are NOT supported]
-The engine performs a **plain variable lookup**, not expression evaluation. `correlationKey="= a + b"` resolves the variable named `"a + b"` (which doesn't exist), and the workflow aborts with `InvalidOperationException: Correlation variable 'a + b' is null …`. Pre-compute the combined value in a script task and reference the resulting single variable instead:
+The engine performs a **plain variable lookup**, not expression evaluation. `correlationKey="= a + b"` resolves the variable named `"a + b"` (which doesn't exist), and the workflow aborts with `InvalidOperationException: Correlation variable 'a + b' is null …`. To match on several values, list them: `correlationKey="= a, b"` ([Correlating by several values](#correlating-by-several-values)). If the sender can only send one value, pre-compute it in a script task and reference the resulting single variable instead:
 
 ```xml
 <scriptTask id="computeKey" scriptFormat="csharp">
@@ -254,7 +269,7 @@ If the correlation variable is null (or absent) when the message-catch is reache
 :::
 
 :::caution[`MessageName` is case-sensitive]
-The grain layer keys subscriptions on `{messageName}/{Uri.EscapeDataString(correlationKey)}`, and Orleans grain keys are case-sensitive. `approvalReceived` and `ApprovalReceived` are different messages. Mismatched casing returns 404 with no further hint.
+The grain layer keys subscriptions on `{messageName}/{Uri.EscapeDataString(correlationKey)}` (a composite key: `{messageName}/{name}={value}&…`, sorted by name), and Orleans grain keys are case-sensitive. `approvalReceived` and `ApprovalReceived` are different messages. Mismatched casing returns 404 with no further hint.
 :::
 
 :::caution[Wrong `<extensionElements>` placement is not caught at deploy]
@@ -263,7 +278,7 @@ This bears repeating because it is the most expensive failure mode. `<extensionE
 
 ## Limitations
 
-A workflow can only have **one** active subscription per `(messageName, correlationKey)` pair. A second instance trying to subscribe on a key that is already taken fails with `Duplicate subscription`. Design correlation values to be per-instance unique (use a generated `Guid`, an order id, a session id) — never a shared business constant.
+A workflow can only have **one** active subscription per `(messageName, correlationKey)` pair. A second instance trying to subscribe on a key that is already taken fails with `Duplicate subscription`. Design correlation values to be per-instance unique (use a generated `Guid`, an order id, a session id) — never a shared business constant. A [composite key](#correlating-by-several-values) counts all of its values: instances that share one value but differ in another do not collide.
 
 ## See also
 

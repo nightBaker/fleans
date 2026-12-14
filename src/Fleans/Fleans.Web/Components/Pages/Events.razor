@@ -142,7 +142,7 @@
                 <FluentTooltip Anchor="@($"msg-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
             <TemplateColumn Title="@L["Column.Actions"]">
-                <FluentButton @onclick="@(() => OpenDelivery(new(false, context.MessageName, context.CorrelationKey)))"
+                <FluentButton @onclick="@(() => OpenDelivery(ForSubscription(context)))"
                               Disabled="@isSending" data-testid="events-send-message">@L["Action.Send"]</FluentButton>
             </TemplateColumn>
         </ChildContent>
@@ -206,7 +206,17 @@
     private bool isLoading;
     private string? loadErrorMessage;
 
-    private sealed record EventDelivery(bool IsSignal, string Name, string? CorrelationKey);
+    private sealed record EventDelivery(bool IsSignal, string Name, string? CorrelationKey,
+        Dictionary<string, string>? CorrelationKeys = null, string? BusinessId = null,
+        string? SendCorrelationKey = null);
+
+    // A composite key (#1238) goes out as its named values plus the business id, not as the
+    // displayed "name=value&..." text, which would never match it.
+    private static EventDelivery ForSubscription(MessageSubscriptionRow row)
+    {
+        var (correlationKey, correlationKeys, businessId) = row.SendTarget();
+        return new(false, row.MessageName, row.CorrelationKey, correlationKeys, businessId, correlationKey);
+    }
 
     private EventDelivery? pendingDelivery;
     private string? variablesJson;
@@ -268,7 +278,8 @@
             }
             else
             {
-                var result = await CommandService.SendMessage(delivery.Name, delivery.CorrelationKey, variables);
+                var result = await CommandService.SendMessage(delivery.Name, delivery.SendCorrelationKey, variables,
+                    delivery.BusinessId, correlationKeys: delivery.CorrelationKeys);
                 ShowDeliveryResult(delivery, result.Delivered, L["Delivery.Message"], result.WorkflowInstanceIds);
             }
 

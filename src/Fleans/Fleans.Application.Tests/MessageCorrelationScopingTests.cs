@@ -1,0 +1,244 @@
+using Fleans.Application.Grains;
+using Fleans.Application.QueryModels;
+using Fleans.Domain;
+using Fleans.Domain.Activities;
+using Fleans.Domain.Sequences;
+using System.Dynamic;
+
+namespace Fleans.Application.Tests;
+
+/// <summary>
+/// #1238 — a message correlated by several values (<c>correlationKey="businessId, signActionId"</c>)
+/// and a send's <c>BusinessId</c> restricting delivery to instances of that business id.
+/// </summary>
+[TestClass]
+public class MessageCorrelationScopingTests : WorkflowTestBase
+{
+    private const string MessageName = "otpConfirmed";
+
+    private IWorkflowCommandService CommandService => GetSiloService<IWorkflowCommandService>();
+
+    [TestMethod]
+    public async Task CompositeKey_SameVariableDifferentBusinessIds_EachMessageReachesOnlyItsInstance()
+    {
+        // Arrange — two instances wait on the same message and signActionId, under different business ids
+        await Deploy("composite-biz", "businessId, signActionId");
+        var a = await Start("composite-biz", "ORDER-A", signActionId: "sign-1");
+        var b = await Start("composite-biz", "ORDER-B", signActionId: "sign-1");
+        await AssertWaiting(a);
+        await AssertWaiting(b);
+
+        // Act
+        var result = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: "ORDER-A", correlationKeys: Keys(("signActionId", "sign-1")));
+
+        // Assert
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted, "A's message reaches A");
+        await AssertWaiting(b);
+
+        var resultB = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: "ORDER-B", correlationKeys: Keys(("signActionId", "sign-1")));
+        Assert.IsTrue(resultB.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(b))!.IsCompleted, "B's message reaches B");
+    }
+
+    [TestMethod]
+    public async Task CompositeKey_ForeignBusinessId_IsNotDelivered()
+    {
+        // Arrange
+        await Deploy("composite-foreign", "businessId, signActionId");
+        var a = await Start("composite-foreign", "ORDER-A", signActionId: "sign-leaked");
+
+        // Act — a caller authorised for ORDER-X knows the leaked signActionId
+        var result = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: "ORDER-X", correlationKeys: Keys(("signActionId", "sign-leaked")));
+
+        // Assert — the same outcome as no subscription
+        Assert.IsFalse(result.Delivered);
+        await AssertWaiting(a);
+    }
+
+    [TestMethod]
+    public async Task CompositeKey_WithoutBusinessId_MatchesInAnyOrder()
+    {
+        // Arrange
+        await Deploy("composite-vars", "tenantRef, signActionId");
+        var a = await Start("composite-vars", businessId: null, signActionId: "sign-2", tenantRef: "t-1");
+
+        // Act — names in another order than the BPMN lists them
+        var wrong = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            correlationKeys: Keys(("signActionId", "sign-2"), ("tenantRef", "t-2")));
+        var right = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            correlationKeys: Keys(("signActionId", "sign-2"), ("tenantRef", "t-1")));
+
+        // Assert
+        Assert.IsFalse(wrong.Delivered, "every value must match");
+        Assert.IsTrue(right.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task CompositeKey_SingleKeyCraftedAsComposite_DoesNotMatch()
+    {
+        // Arrange
+        await Deploy("composite-crafted", "businessId, signActionId");
+        var a = await Start("composite-crafted", "ORDER-A", signActionId: "sign-3");
+
+        // Act — a single correlation key spelled like the composite value
+        var result = await CommandService.SendMessage(MessageName, "businessId=ORDER-A&signActionId=sign-3",
+            new ExpandoObject());
+
+        // Assert
+        Assert.IsFalse(result.Delivered);
+        await AssertWaiting(a);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_BusinessIdOnSend_DeliversOnlyToThatBusinessId()
+    {
+        // Arrange — a plain one-variable key, two instances that cannot share it, so one each
+        await Deploy("single-biz", "signActionId");
+        var a = await Start("single-biz", "ORDER-A", signActionId: "sign-4");
+        var none = await Start("single-biz", businessId: null, signActionId: "sign-5");
+
+        // Act
+        var foreign = await CommandService.SendMessage(MessageName, "sign-4", new ExpandoObject(), businessId: "ORDER-B");
+        var toNoBusinessId = await CommandService.SendMessage(MessageName, "sign-5", new ExpandoObject(), businessId: "ORDER-A");
+        var own = await CommandService.SendMessage(MessageName, "sign-4", new ExpandoObject(), businessId: "ORDER-A");
+        var unscoped = await CommandService.SendMessage(MessageName, "sign-5", new ExpandoObject());
+
+        // Assert
+        Assert.IsFalse(foreign.Delivered, "another business id is not delivered");
+        Assert.IsFalse(toNoBusinessId.Delivered, "an instance without a business id does not match one");
+        Assert.IsTrue(own.Delivered);
+        Assert.IsTrue(unscoped.Delivered, "a send without a business id is not restricted");
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(none))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task BusinessIdOnlyKey_CorrelatesByBusinessIdAlone()
+    {
+        // Arrange
+        await Deploy("biz-only", "businessId");
+        var a = await Start("biz-only", "ORDER-ONLY");
+
+        // Act
+        var result = await CommandService.SendMessage(MessageName, null, new ExpandoObject(), businessId: "ORDER-ONLY");
+
+        // Assert
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task CompositeKey_InstanceWithoutBusinessId_FailsTheCatch()
+    {
+        // Arrange
+        await Deploy("composite-no-biz", "businessId, signActionId");
+
+        // Act
+        var a = await Start("composite-no-biz", businessId: null, signActionId: "sign-6");
+
+        // Assert — a registration failure fails the activity, as for a missing correlation variable
+        var snapshot = await QueryService.GetStateSnapshot(a);
+        var failed = snapshot!.CompletedActivities.Single(x => x.ActivityId == "wait");
+        Assert.IsNotNull(failed.ErrorState);
+        StringAssert.Contains(failed.ErrorState.Message, "no business id");
+        Assert.IsTrue(snapshot.IsFailed);
+    }
+
+    [TestMethod]
+    public async Task CompositeKey_SentFromItsSubscriptionRow_IsDelivered()
+    {
+        // Arrange — what the admin UI's Send on the Events page has: the subscription row, as
+        // WorkflowQueryService builds it from the correlation grain key
+        await Deploy("composite-row", "businessId, signActionId");
+        var a = await Start("composite-row", "ORDER-ROW", signActionId: "sign/&=7");
+        await AssertWaiting(a);
+        var key = MessageCorrelationKey.BuildForValue(MessageName, MessageCorrelationValue.Composite(
+            [KeyValuePair.Create("businessId", "ORDER-ROW"), KeyValuePair.Create("signActionId", "sign/&=7")]));
+        var row = new MessageSubscriptionRow(
+            MessageCorrelationKey.MessageNameOf(key), MessageCorrelationKey.Parse(key).CorrelationKey,
+            a, "wait", Guid.Empty, MessageCorrelationKey.ValueOf(key), "ORDER-ROW");
+
+        // Act
+        var (correlationKey, correlationKeys, businessId) = row.SendTarget();
+        var result = await CommandService.SendMessage(row.MessageName, correlationKey, new ExpandoObject(),
+            businessId, correlationKeys: correlationKeys);
+
+        // Assert — sent as named values plus the business id, not as the displayed text
+        Assert.IsNull(correlationKey);
+        Assert.AreEqual("ORDER-ROW", businessId);
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_BlankValue_FailsTheCatch()
+    {
+        // Arrange
+        await Deploy("single-blank", "signActionId");
+
+        // Act — the variable holds only whitespace
+        var a = await Start("single-blank", businessId: null, signActionId: " ");
+
+        // Assert — a registration failure fails the activity (#761), it does not subscribe on "%20"
+        var snapshot = await QueryService.GetStateSnapshot(a);
+        var failed = snapshot!.CompletedActivities.Single(x => x.ActivityId == "wait");
+        Assert.IsNotNull(failed.ErrorState);
+        Assert.IsTrue(snapshot.IsFailed);
+    }
+
+    [TestMethod]
+    public async Task SendMessage_InvalidCorrelationKeys_AreRejected()
+    {
+        // Arrange
+        var vars = new ExpandoObject();
+
+        // Act + Assert
+        await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
+            MessageName, "k", vars, correlationKeys: Keys(("signActionId", "s"))));
+        await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
+            MessageName, null, vars, correlationKeys: Keys(("businessId", "ORDER-A"), ("signActionId", "s"))));
+        await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
+            MessageName, null, vars, correlationKeys: new Dictionary<string, string>()));
+        await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
+            MessageName, null, vars, correlationKeys: Keys(("signActionId", " "), ("tenantRef", "t"))));
+    }
+
+    private static Dictionary<string, string> Keys(params (string Name, string Value)[] keys)
+        => keys.ToDictionary(k => k.Name, k => k.Value);
+
+    private Task Deploy(string workflowId, string correlationKey)
+    {
+        var start = new StartEvent("start");
+        var wait = new MessageIntermediateCatchEvent("wait", "msg1");
+        var end = new EndEvent("end");
+        var workflow = new WorkflowDefinition
+        {
+            WorkflowId = workflowId,
+            Activities = [start, wait, end],
+            SequenceFlows = [new SequenceFlow("f1", start, wait), new SequenceFlow("f2", wait, end)],
+            Messages = [new MessageDefinition("msg1", MessageName, correlationKey)]
+        };
+        return Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflowId)
+            .DeployVersion(workflow, $"<placeholder id='{Guid.NewGuid()}'/>");
+    }
+
+    private Task<Guid> Start(string workflowId, string? businessId, string? signActionId = null, string? tenantRef = null)
+    {
+        dynamic vars = new ExpandoObject();
+        if (signActionId is not null) vars.signActionId = signActionId;
+        if (tenantRef is not null) vars.tenantRef = tenantRef;
+        return CommandService.StartWorkflow(workflowId, (ExpandoObject)vars, businessId);
+    }
+
+    private async Task AssertWaiting(Guid instanceId)
+    {
+        var snapshot = await QueryService.GetStateSnapshot(instanceId);
+        Assert.IsFalse(snapshot!.IsCompleted, "the instance still waits");
+        Assert.IsTrue(snapshot.ActiveActivities.Any(x => x.ActivityId == "wait"));
+    }
+}

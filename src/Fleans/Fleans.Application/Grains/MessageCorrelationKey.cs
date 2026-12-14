@@ -1,3 +1,5 @@
+using Fleans.Domain;
+
 namespace Fleans.Application.Grains;
 
 public static class MessageCorrelationKey
@@ -9,9 +11,12 @@ public static class MessageCorrelationKey
     /// </summary>
     public const int MaxLength = 1024;
 
+    /// <summary>The key of a subscription correlated by one raw value.</summary>
     public static string Build(string messageName, string correlationKey)
-        => TryBuild(messageName, correlationKey) ?? throw new ArgumentException(
-            $"The message name plus the escaped correlation key is longer than {MaxLength} characters.");
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(correlationKey);
+        return BuildForValue(messageName, MessageCorrelationValue.Single(correlationKey));
+    }
 
     /// <summary>
     /// Like <see cref="Build"/>, but returns <c>null</c> when the composite is over
@@ -19,9 +24,24 @@ public static class MessageCorrelationKey
     /// </summary>
     public static string? TryBuild(string messageName, string correlationKey)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(messageName);
         ArgumentException.ThrowIfNullOrWhiteSpace(correlationKey);
-        var key = $"{messageName}/{Uri.EscapeDataString(correlationKey)}";
+        return TryBuildForValue(messageName, MessageCorrelationValue.Single(correlationKey));
+    }
+
+    /// <summary>
+    /// The key of a subscription correlated by a canonical value (<see cref="MessageCorrelationValue"/>:
+    /// single or composite, already escaped), as <c>SubscribeMessageEffect</c> carries it (#1238).
+    /// </summary>
+    public static string BuildForValue(string messageName, string correlationValue)
+        => TryBuildForValue(messageName, correlationValue) ?? throw new ArgumentException(
+            $"The message name plus the escaped correlation key is longer than {MaxLength} characters.");
+
+    /// <summary>Like <see cref="BuildForValue"/>, but <c>null</c> when the key is over <see cref="MaxLength"/>.</summary>
+    public static string? TryBuildForValue(string messageName, string correlationValue)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(messageName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(correlationValue);
+        var key = $"{messageName}/{correlationValue}";
         return key.Length <= MaxLength ? key : null;
     }
 
@@ -36,8 +56,19 @@ public static class MessageCorrelationKey
     }
 
     /// <summary>
-    /// Splits a key produced by <see cref="Build"/>. The escaped correlation key never contains
-    /// '/', so the last '/' separates it from the message name.
+    /// The canonical correlation value part of a key produced by <see cref="BuildForValue"/>, still
+    /// escaped (<see cref="MessageCorrelationValue"/>); empty when the key has no separator.
+    /// </summary>
+    public static string ValueOf(string key)
+    {
+        var separator = key.LastIndexOf('/');
+        return separator < 0 ? string.Empty : key[(separator + 1)..];
+    }
+
+    /// <summary>
+    /// Splits a key produced by <see cref="Build"/> or <see cref="BuildForValue"/>. The escaped
+    /// correlation value never contains '/', so the last '/' separates it from the message name. A
+    /// composite value comes back unescaped as <c>name=value&amp;…</c>, for display.
     /// </summary>
     public static (string MessageName, string CorrelationKey) Parse(string key)
     {
