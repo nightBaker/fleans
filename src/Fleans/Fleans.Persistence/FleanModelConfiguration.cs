@@ -24,6 +24,15 @@ internal static class FleanModelConfiguration
     /// </summary>
     public const string ProjectedVersion = "ProjectedVersion";
 
+    /// <summary>
+    /// Shadow columns on ProcessDefinitions, written with every save of a definition
+    /// (<see cref="ProcessDefinitionListColumns"/>), so list endpoints and fingerprints read them
+    /// instead of loading the BPMN XML and deserializing the workflow per row (#1224).
+    /// </summary>
+    public const string ActivityCount = "ActivityCount";
+    public const string SequenceFlowCount = "SequenceFlowCount";
+    public const string BpmnSha256 = "BpmnSha256";
+
     public static void Configure(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<WorkflowInstanceState>(entity =>
@@ -368,9 +377,16 @@ internal static class FleanModelConfiguration
             entity.Property(e => e.ETag).HasMaxLength(64);
             entity.Property(e => e.BpmnXml);
 
-            entity.HasIndex(e => e.ProcessDefinitionKey);
+            // One row per (key, version): the version lookups read one row, and a second
+            // activation of the key's grain (a cluster split) cannot store the same version twice.
+            // Its leading column also serves the lookups by key alone (#1224).
+            entity.HasIndex(e => new { e.ProcessDefinitionKey, e.Version }).IsUnique();
 
             entity.Property(e => e.IsActive).HasDefaultValue(true);
+
+            entity.Property<int>(ActivityCount);
+            entity.Property<int>(SequenceFlowCount);
+            entity.Property<string>(BpmnSha256).HasMaxLength(64).IsRequired();
 
             // DeployedAt is stored natively; SQLite provider package overrides this with a
             // string converter (see SqliteModelCustomizer).

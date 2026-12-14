@@ -197,6 +197,90 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         Assert.AreNotEqual(all[0].BpmnSha256, all[1].BpmnSha256);
     }
 
+    // ─────────────────────────────────────────────────
+    // ProcessDefinitions list columns (#1224) — counts and hash stored at save, (key, version) unique
+    // ─────────────────────────────────────────────────
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task RepositorySave_WritesCountsAndHash(PersistenceProvider provider)
+    {
+        // Arrange — the deploy path's writer
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var (_, commandFactory) = BuildService(fixture, provider);
+        var repository = new EfCoreProcessDefinitionRepository(fixture.CommandFactory, fixture.QueryContextFactory);
+
+        // Act — start, gateway, end and two flows
+        await repository.SaveAsync(CreateProcessDefinition("cols:1:ts", "cols", 1, bpmnXml: "<cols/>", createConditionalFlow: true));
+
+        // Assert
+        await using var read = commandFactory.CreateDbContext();
+        var row = await read.ProcessDefinitions
+            .Where(d => d.ProcessDefinitionId == "cols:1:ts")
+            .Select(d => new
+            {
+                Activities = EF.Property<int>(d, FleanModelConfiguration.ActivityCount),
+                Flows = EF.Property<int>(d, FleanModelConfiguration.SequenceFlowCount),
+                Hash = EF.Property<string>(d, FleanModelConfiguration.BpmnSha256)
+            })
+            .SingleAsync();
+        Assert.AreEqual(3, row.Activities);
+        Assert.AreEqual(2, row.Flows);
+        Assert.AreEqual(ProcessDefinitionListColumns.Sha256("<cols/>"), row.Hash);
+        Assert.AreEqual(64, row.Hash.Length);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task ProcessDefinitionLists_ReadStoredColumns_NotTheXmlOrWorkflow(PersistenceProvider provider)
+    {
+        // Arrange — a stored definition whose XML and workflow columns are then overwritten with
+        // values that cannot be deserialized: a list that read them would fail or change.
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var (service, commandFactory) = BuildService(fixture, provider);
+        using var db = commandFactory.CreateDbContext();
+        await SeedProcessDefinition(db, "lean:1:ts", "lean", 1, bpmnXml: "<lean/>", createConditionalFlow: true);
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE \"ProcessDefinitions\" SET \"Workflow\" = 'not json', \"BpmnXml\" = '<other/>'");
+
+        // Act
+        var all = await service.GetAllProcessDefinitions(new PageRequest(PageSize: 10));
+        var groups = await service.GetProcessDefinitionGroups(new PageRequest(PageSize: 10));
+        var fingerprints = await service.GetVersionFingerprints(["lean"], latestOnly: true);
+
+        // Assert
+        var summary = all.Items.Single();
+        Assert.AreEqual(3, summary.ActivitiesCount);
+        Assert.AreEqual(2, summary.SequenceFlowsCount);
+        var grouped = groups.Items.Single().Versions.Single();
+        Assert.AreEqual(3, grouped.ActivitiesCount);
+        Assert.AreEqual(2, grouped.SequenceFlowsCount);
+        Assert.AreEqual(ProcessDefinitionListColumns.Sha256("<lean/>"), fingerprints.Single().BpmnSha256,
+            "The hash stored at save, not one computed from the column");
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task ProcessDefinitionSave_SameKeyAndVersion_IsRejected(PersistenceProvider provider)
+    {
+        // Arrange — the ids differ (they carry the deploy time), the key and version do not
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var (_, commandFactory) = BuildService(fixture, provider);
+        using (var db = commandFactory.CreateDbContext())
+            await SeedProcessDefinition(db, "dup:1:first", "dup", 1);
+
+        // Act + Assert
+        using var second = commandFactory.CreateDbContext();
+        await Assert.ThrowsAsync<DbUpdateException>(
+            () => SeedProcessDefinition(second, "dup:1:second", "dup", 1));
+
+        await using var read = commandFactory.CreateDbContext();
+        Assert.AreEqual(1, await read.ProcessDefinitions.CountAsync(d => d.ProcessDefinitionKey == "dup"));
+    }
+
     private static InstanceStateSnapshot GrainSnapshot(bool started) =>
         new(started ? ["task1"] : [], [], started, false, false, false,
             [], [], [], [], null, started ? DateTimeOffset.UtcNow : null, null, null, null,
@@ -1511,7 +1595,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         DateTimeOffset? deployedAt = null)
     {
         var definition = CreateProcessDefinition(id, key, version, bpmnXml, createConditionalFlow, deployedAt);
-        db.ProcessDefinitions.Add(definition);
+        // As EfCoreProcessDefinitionRepository.SaveAsync writes a definition (#1224).
+        ProcessDefinitionListColumns.Write(db.ProcessDefinitions.Add(definition));
         await db.SaveChangesAsync();
     }
 

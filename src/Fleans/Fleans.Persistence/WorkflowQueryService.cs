@@ -88,9 +88,11 @@ public class WorkflowQueryService : IWorkflowQueryService
         if (processDefinitionId is null)
             return null;
 
-        var processDef = await db.ProcessDefinitions
-            .FirstOrDefaultAsync(p => p.ProcessDefinitionId == processDefinitionId);
-        return processDef?.Workflow;
+        // The workflow column only: the BPMN XML is not needed here.
+        return await db.ProcessDefinitions
+            .Where(p => p.ProcessDefinitionId == processDefinitionId)
+            .Select(p => p.Workflow)
+            .FirstOrDefaultAsync();
     }
 
     public async Task<int> GetMaxVersionByKeyAsync(string processDefinitionKey)
@@ -120,12 +122,10 @@ public class WorkflowQueryService : IWorkflowQueryService
         var filteredQuery = _sieveProcessor.Apply(sieveModel, baseQuery, applyPagination: false);
         var totalCount = await filteredQuery.CountAsync();
 
-        var definitions = await filteredQuery
+        var items = await ProjectToSummary(filteredQuery
             .Skip((page.Page - 1) * page.PageSize)
-            .Take(page.PageSize)
+            .Take(page.PageSize))
             .ToListAsync();
-
-        var items = definitions.Select(ProjectToSummary).ToList();
 
         return new PagedResult<ProcessDefinitionSummary>(
             items, totalCount, page.Page, page.PageSize);
@@ -174,10 +174,10 @@ public class WorkflowQueryService : IWorkflowQueryService
         // Step 5: Fetch ALL versions for the paged keys (intentionally unfiltered).
         // When a filter like IsActive==true narrows which keys appear, we still
         // show every version within those keys for management purposes.
-        var definitions = await db.ProcessDefinitions
+        var definitions = await ProjectToSummary(db.ProcessDefinitions
             .Where(d => pagedKeys.Contains(d.ProcessDefinitionKey))
             .OrderBy(d => d.ProcessDefinitionKey)
-            .ThenByDescending(d => d.Version)
+            .ThenByDescending(d => d.Version))
             .ToListAsync();
 
         // Step 6: Build groups (preserve page order)
@@ -186,19 +186,21 @@ public class WorkflowQueryService : IWorkflowQueryService
 
         var groups = pagedKeys
             .Where(key => defsByKey.ContainsKey(key))
-            .Select(key => new ProcessDefinitionGroup(
-                key,
-                defsByKey[key].Select(ProjectToSummary).ToList()))
+            .Select(key => new ProcessDefinitionGroup(key, defsByKey[key]))
             .ToList();
 
         return new PagedResult<ProcessDefinitionGroup>(
             groups, totalCount, page.Page, page.PageSize);
     }
 
-    private static ProcessDefinitionSummary ProjectToSummary(ProcessDefinition d) =>
-        new(d.ProcessDefinitionId, d.ProcessDefinitionKey, d.Version,
-            d.DeployedAt, d.Workflow.Activities.Count,
-            d.Workflow.SequenceFlows.Count, d.IsActive);
+    // Only the columns a summary shows: the counts are stored at deploy (#1224), so neither the
+    // BPMN XML nor the serialized workflow is read or deserialized for a list.
+    private static IQueryable<ProcessDefinitionSummary> ProjectToSummary(IQueryable<ProcessDefinition> query) =>
+        query.Select(d => new ProcessDefinitionSummary(
+            d.ProcessDefinitionId, d.ProcessDefinitionKey, d.Version, d.DeployedAt,
+            EF.Property<int>(d, FleanModelConfiguration.ActivityCount),
+            EF.Property<int>(d, FleanModelConfiguration.SequenceFlowCount),
+            d.IsActive, null, false));
 
     public async Task<PagedResult<WorkflowInstanceInfo>> GetInstancesByKey(
         string processDefinitionKey, PageRequest page, string? businessId = null)
@@ -482,17 +484,15 @@ public class WorkflowQueryService : IWorkflowQueryService
                 .Where(o => o.ProcessDefinitionKey == d.ProcessDefinitionKey)
                 .Max(o => o.Version));
 
-        // Only the columns needed: the serialized definition column is large.
+        // The hash is stored at deploy (#1224): neither the XML nor the workflow column is read.
         var rows = await query
-            .Select(d => new { d.ProcessDefinitionKey, d.Version, d.IsActive, d.DeployedAt, d.BpmnXml })
+            .Select(d => new ProcessVersionFingerprint(d.ProcessDefinitionKey, d.Version, d.IsActive, d.DeployedAt,
+                EF.Property<string>(d, FleanModelConfiguration.BpmnSha256)))
             .ToListAsync();
 
         return rows
             .OrderBy(r => r.ProcessDefinitionKey, StringComparer.Ordinal)
             .ThenByDescending(r => r.Version)
-            .Select(r => new ProcessVersionFingerprint(r.ProcessDefinitionKey, r.Version, r.IsActive, r.DeployedAt,
-                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-                    System.Text.Encoding.UTF8.GetBytes(r.BpmnXml ?? "")))))
             .ToList();
     }
 

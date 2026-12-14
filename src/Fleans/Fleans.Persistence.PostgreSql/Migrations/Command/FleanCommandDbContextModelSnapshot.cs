@@ -28,6 +28,14 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<int>("ActivityCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("BpmnSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("BpmnXml")
                         .IsRequired()
                         .HasColumnType("text");
@@ -49,6 +57,9 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<int>("SequenceFlowCount")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Version")
                         .HasColumnType("integer");
 
@@ -59,7 +70,8 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
                     b.HasKey("ProcessDefinitionId");
 
-                    b.HasIndex("ProcessDefinitionKey");
+                    b.HasIndex("ProcessDefinitionKey", "Version")
+                        .IsUnique();
 
                     b.ToTable("ProcessDefinitions", (string)null);
                 });

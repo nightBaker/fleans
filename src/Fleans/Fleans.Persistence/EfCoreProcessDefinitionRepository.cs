@@ -75,7 +75,7 @@ public class EfCoreProcessDefinitionRepository : IProcessDefinitionRepository
                 $"Process definition '{definition.ProcessDefinitionId}' already exists.");
 
         definition.ETag ??= Guid.NewGuid().ToString("N");
-        db.ProcessDefinitions.Add(definition);
+        ProcessDefinitionListColumns.Write(db.ProcessDefinitions.Add(definition));
         await db.SaveChangesAsync();
     }
 

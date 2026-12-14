@@ -45,7 +45,7 @@ public class EfCoreProcessDefinitionGrainStorage : IGrainStorage
                 throw new InconsistentStateException(
                     $"ETag mismatch: expected '{grainState.ETag}', but no record exists");
 
-            db.ProcessDefinitions.Add(state);
+            ProcessDefinitionListColumns.Write(db.ProcessDefinitions.Add(state));
             db.Entry(state).Property(s => s.ProcessDefinitionId).CurrentValue = id;
             db.Entry(state).Property(s => s.ETag).CurrentValue = newETag;
         }
@@ -56,6 +56,7 @@ public class EfCoreProcessDefinitionGrainStorage : IGrainStorage
                     $"ETag mismatch: expected '{grainState.ETag}', stored '{existing.ETag}'");
 
             db.Entry(existing).CurrentValues.SetValues(state);
+            ProcessDefinitionListColumns.Write(db.Entry(existing));
             db.Entry(existing).Property(s => s.ProcessDefinitionId).IsModified = false;
             db.Entry(existing).Property(s => s.ETag).CurrentValue = newETag;
         }

@@ -148,6 +148,34 @@ namespace Fleans.Application.Tests
         }
 
         [TestMethod]
+        public async Task DeployVersion_AfterAnotherActivationSavedTheNextVersion_RecoversOnTheNextDeploy()
+        {
+            // Arrange — version 2 saved behind this activation's back, as a second activation of
+            // the key would during a cluster split; the store rejects a second version 2 (#1224)
+            var workflowId = "test-workflow-lost-race";
+            var processGrain = _cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(workflowId);
+            await processGrain.DeployVersion(CreateSimpleWorkflow(workflowId), "<bpmn v='1'/>");
+            await new StubProcessDefinitionRepository().SaveAsync(new ProcessDefinition
+            {
+                ProcessDefinitionId = $"{workflowId}:2:20261214T000000.0000000Z",
+                ProcessDefinitionKey = workflowId,
+                Version = 2,
+                DeployedAt = DateTimeOffset.UtcNow,
+                Workflow = CreateSimpleWorkflow(workflowId),
+                BpmnXml = "<bpmn v='2-elsewhere'/>"
+            });
+
+            // Act
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => processGrain.DeployVersion(CreateSimpleWorkflow(workflowId), "<bpmn v='2'/>"));
+            var retried = await processGrain.DeployVersion(CreateSimpleWorkflow(workflowId), "<bpmn v='2'/>");
+
+            // Assert — the grain reloaded its versions instead of failing every deploy
+            Assert.AreEqual(3, retried.Version);
+            Assert.IsFalse(retried.Unchanged);
+        }
+
+        [TestMethod]
         public async Task Disable_WhenTheUpdateFails_StaysActive()
         {
             // Arrange
@@ -420,6 +448,10 @@ namespace Fleans.Application.Tests
             {
                 if (FailingKeys.Contains(definition.ProcessDefinitionKey))
                     throw new InvalidOperationException("Simulated save failure");
+                // Like the unique (key, version) index (#1224).
+                if (_store.Values.Any(d => d.ProcessDefinitionKey == definition.ProcessDefinitionKey
+                        && d.Version == definition.Version))
+                    throw new InvalidOperationException("Simulated unique key-and-version violation");
                 _store[definition.ProcessDefinitionId] = definition;
                 return Task.CompletedTask;
             }
