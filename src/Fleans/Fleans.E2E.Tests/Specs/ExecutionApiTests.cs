@@ -49,7 +49,9 @@ public class ExecutionApiTests : WorkflowE2ETestBase
         const string unknown = "no-such-process-1239:1:20260101T000000.0000000Z";
         using var response = await ApiClient.StartByDefinitionIdRawAsync(unknown);
         Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
-        StringAssert.Contains(await response.Content.ReadAsStringAsync(), $"Process definition with id '{unknown}'");
+        // Read `detail` from the ProblemDetails: the raw JSON escapes the quotes around the id.
+        using var body = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        StringAssert.Contains(body.RootElement.GetProperty("detail").GetString()!, $"Process definition with id '{unknown}'");
     }
 
     [TestMethod]
