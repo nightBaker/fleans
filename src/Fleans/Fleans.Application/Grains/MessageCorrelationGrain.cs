@@ -153,19 +153,20 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                     LogDeliveryNoMatch(grainKey);
                     return null;
 
+                // Scoped to another business object (#1238): the same outcome as no subscription, so a
+                // caller cannot tell that a foreign instance waits on the key. Checked before the repeat
+                // below, which names the instance (#1250).
+                case MessageSubscriptionStatus.Subscribed
+                    when businessId is not null && _state.State.Subscription!.BusinessId != businessId:
+                    LogDeliveryBusinessIdMismatch(grainKey);
+                    return null;
+
                 // A repeat of the delivery that failed after its instance applied it and moved on to
                 // the subscriber it buffered meanwhile (#1171): delivered, and not to that subscriber.
                 // That subscriber is the same instance, so its id names the receiver (#1250).
                 case MessageSubscriptionStatus.Subscribed when _state.State.AppliedOperationId == operationId:
                     LogRepeatAcknowledged(grainKey, operationId);
                     return _state.State.Subscription!.WorkflowInstanceId;
-
-                // Scoped to another business object (#1238): the same outcome as no subscription, so a
-                // caller cannot tell that a foreign instance waits on the key.
-                case MessageSubscriptionStatus.Subscribed
-                    when businessId is not null && _state.State.Subscription!.BusinessId != businessId:
-                    LogDeliveryBusinessIdMismatch(grainKey);
-                    return null;
 
                 case MessageSubscriptionStatus.Subscribed:
                     subscription = _state.State.Subscription!;
