@@ -11,6 +11,7 @@ namespace Fleans.Cli.Tests;
 internal sealed class FakeApi : HttpMessageHandler
 {
     public Dictionary<string, (int Version, string Sha)> Latest { get; } = new();
+    public string? FailedDeployKey { get; set; }
     public bool ApprovalsRequired { get; set; }
     public bool RequestAlreadyOpen { get; set; }
     /// <summary>Answers every call with this HTML page, as the Web UI or a proxy would.</summary>
@@ -62,6 +63,13 @@ internal sealed class FakeApi : HttpMessageHandler
                 : DeployConflicts
                 ? Json(HttpStatusCode.Conflict, new { error = "The request conflicts with the current state." })
                 : Json(HttpStatusCode.OK, new { processDefinitionKey = key, version = NextVersion(key!), warnings = Array.Empty<string>() });
+
+        if (path == "/api/Deployments/requests" && key == FailedDeployKey)
+            return Json(HttpStatusCode.Created, new
+            {
+                id = Guid.NewGuid(), processDefinitionKey = key, status = "Approved",
+                deployError = "Invalid expression",
+            });
 
         if (path == "/api/Deployments/requests")
             return Json(RequestAlreadyOpen ? HttpStatusCode.OK : HttpStatusCode.Created, new

@@ -12,6 +12,11 @@ fleans plan processes/ --server https://fleans.example.com  # what would change
 fleans apply processes/ --server https://fleans.example.com # deploy what changed
 ```
 
+If the server reports a deployment error on a request, `apply` writes the error to stderr,
+continues processing the remaining files and exits with code `1`. Requests waiting for review
+count as pending. By default, pending requests alone return `0`. Use `apply --detailed-exitcode`
+to return `3` when approvals are pending and no deployment failed.
+
 When the server requires deploy approvals, `apply` submits deployment requests instead; the same
 file is never submitted twice while its request is open. Calls the API answers with `429` or
 `503` are retried up to 4 times, after 1, 2, 4 and 8 seconds or as long as `Retry-After` asks
@@ -21,3 +26,13 @@ Authentication: a bearer token in `FLEANS_TOKEN`, or OAuth2 client credentials w
 `--token-url`, `--client-id` and the secret in `FLEANS_CLIENT_SECRET`.
 
 Full guide: https://nightbaker.github.io/fleans/guides/gitops/
+
+## JSON output
+
+Pass `--output json` to `validate`, `plan` or `apply` to write one JSON document to stdout.
+Diagnostics go to stderr. The default format is `text`. Both formats use the same exit codes.
+
+```bash
+fleans plan processes/ --server https://fleans.example.com --output json > plan.json
+jq '.workflows[] | select(.action == "update")' plan.json
+```

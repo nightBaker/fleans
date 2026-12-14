@@ -26,7 +26,8 @@ fleans apply processes/ --server https://fleans.example.com
 
 Paths are files or directories; a directory means every `*.bpmn` under it, except in hidden folders, `bin`, `obj` and `node_modules`. With no path, the
 current directory is used. Exit codes: `0` success, `1` a file or a deploy failed, `2` changes
-pending (`plan --detailed-exitcode`), `64` wrong arguments.
+pending (`plan --detailed-exitcode`), `3` approvals pending (`apply --detailed-exitcode`),
+`64` wrong arguments.
 
 When the API answers `429` (rate limit) or `503` (overloaded), the CLI waits and sends the call
 again, up to 4 times. It waits 1, 2, 4 and 8 seconds, or longer when the `Retry-After` header
@@ -42,7 +43,33 @@ is rejected; split it.
 even whitespace, makes a new version. If people on Windows edit the files, add
 `*.bpmn text eol=lf` to `.gitattributes` so line endings don't count as changes.
 
+## JSON output for CI
+
+`validate`, `plan` and `apply` accept `--output json`. The default is `--output text`.
+After argument parsing succeeds, stdout contains a single JSON document. Diagnostics go to
+stderr. The exit codes are the same for both formats.
+
+```bash
+fleans plan processes/ --server https://fleans.example.com --output json > plan.json
+jq '.workflows[] | select(.action == "update") | {key, path, currentVersion}' plan.json
+```
+
+The document includes `command`, `exitCode`, `summary`, `workflows` and `errors`.
+Validation and version lookup errors appear in `errors`. A failed validation stops the entire
+batch before planning. An empty directory produces an empty workflow list.
+
+Each workflow includes its process key, file path and action (`valid`, `create`, `update` or
+`unchanged`). The summary counts planned actions separately from deployment outcomes.
+For example, an update awaiting approval counts once under `update` and once under `pending`.
+For each attempted deployment, inspect `status` (`deployed`, `unchanged`, `pending` or `failed`),
+`deployedVersion`, `requestId`, `warnings` and `error`. A skipped file has a null status.
+
 ## Deploy approvals
+
+If the server reports a deployment error on a request, `apply` writes the error to stderr,
+continues processing the remaining files and exits with code `1`. Requests waiting for review
+count as pending. By default, pending requests alone return `0`. Use `apply --detailed-exitcode`
+to return `3` when approvals are pending and no deployment failed.
 
 When the server requires [deploy approvals](/fleans/guides/deployments/), `POST
 /Definitions/deploy` answers `409` with the code `approvals-required`, and `apply` submits a
