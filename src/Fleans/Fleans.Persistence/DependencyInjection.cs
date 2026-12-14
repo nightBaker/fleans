@@ -28,7 +28,7 @@ public static class EfCorePersistenceDependencyInjection
     {
         services.AddDbContextFactory<FleanCommandDbContext>(configureCommandDb);
         services.AddDbContextFactory<FleanQueryDbContext>(configureQueryDb ?? configureCommandDb);
-        services.AddDbContextFactory<FleanJournalDbContext>(configureJournalDb ?? configureCommandDb);
+        services.AddPooledDbContextFactory<FleanJournalDbContext>(configureJournalDb ?? configureCommandDb);
 
         // CQRS read-side wrapper (see #661): wraps the EF Core factory in an
         // IFleanQueryContextFactory that returns IQueryable<T>-only views. Singleton lifetime
