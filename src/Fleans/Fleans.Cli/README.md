@@ -27,6 +27,18 @@ Authentication: a bearer token in `FLEANS_TOKEN`, or OAuth2 client credentials w
 
 Full guide: https://nightbaker.github.io/fleans/guides/gitops/
 
+## Markdown reports for pull requests
+
+Use `--output markdown` with `validate`, `plan` or `apply` to generate a review table.
+
+```bash
+fleans plan processes/ --server https://fleans.example.com --output markdown > plan.md
+```
+
+The CLI writes the report to stdout. Your CI job can publish it as a comment or save it
+as an artifact. The plan shows actions and current versions. The apply report also shows
+deployment results, versions and request IDs. Exit codes are the same as for text and JSON.
+
 ## JSON output
 
 Pass `--output json` to `validate`, `plan` or `apply` to write one JSON document to stdout.

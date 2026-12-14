@@ -418,4 +418,48 @@ public class CliAppTests
         Assert.AreEqual(CliApp.UsageError, await Run("apply", "--output", "yaml"));
         Assert.IsEmpty(_api.Requests);
     }
+
+    [TestMethod]
+    public async Task MarkdownPlan_ShowsActionsAndCurrentVersion()
+    {
+        ThreeProcesses();
+        var exit = await Run("plan", "--output", "markdown", "--detailed-exitcode");
+        Assert.AreEqual(CliApp.ChangesPending, exit);
+        var report = _out.ToString();
+        Assert.Contains("## Fleans Deployment Plan", report);
+        Assert.Contains("Create: 1 · Update: 1 · Unchanged: 1", report);
+        Assert.Contains("| update | v3 |", report);
+        Assert.IsEmpty(Deployed());
+    }
+
+    [TestMethod]
+    public async Task MarkdownApply_DistinguishesPendingAndFailed()
+    {
+        ThreeProcesses();
+        _api.FailedDeployKey = "changed-process";
+        var exit = await Run("apply", "--output", "markdown", "--deploy-disabled");
+        Assert.AreEqual(CliApp.Failure, exit);
+        Assert.Contains("Deployed: 0 · Pending: 1 · Failed: 1", _out.ToString());
+        Assert.Contains("Invalid expression", _out.ToString());
+        Assert.Contains("| pending |", _out.ToString());
+    }
+
+    [TestMethod]
+    public async Task MarkdownValidate_QuotesTableCells()
+    {
+        _dir.Write("example.bpmn", TestBpmn.Process("a|b`c"));
+        Assert.AreEqual(CliApp.Success, await Run("validate", "--output", "markdown"));
+        Assert.Contains(@"`` a\|b`c ``", _out.ToString());
+        Assert.IsEmpty(_api.Requests);
+    }
+
+    [TestMethod]
+    public async Task MarkdownValidate_IncludesInvalidFile()
+    {
+        _dir.Write("invalid.bpmn", "<broken>");
+        Assert.AreEqual(CliApp.Failure, await Run("validate", "--output", "markdown"));
+        Assert.Contains("Errors: 1", _out.ToString());
+        Assert.Contains("invalid.bpmn", _out.ToString());
+        Assert.Contains("invalid.bpmn", _err.ToString());
+    }
 }
