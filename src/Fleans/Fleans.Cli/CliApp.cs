@@ -11,6 +11,7 @@ internal static class CliApp
     public const int Success = 0;
     public const int Failure = 1;
     public const int ChangesPending = 2;
+    public const int ApprovalPending = 3;
     public const int UsageError = 64;
 
     public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error,
@@ -120,6 +121,7 @@ internal static class CliApp
         // approvals required it deploys at once.
         var viaRequests = options.DeployDisabled;
         var failed = 0;
+        var pending = 0;
 
         foreach (var entry in changes)
         {
@@ -143,8 +145,17 @@ internal static class CliApp
 
                 var request = await api.SubmitRequestAsync(file.Xml, options.Comment ?? DefaultComment(file, env),
                     options.DeployDisabled, requestedBy, ct);
-                output.WriteLine(DescribeRequest(request));
                 PrintWarnings(request.Warnings, output);
+                if (request.DeployError is not null)
+                {
+                    failed++;
+                    error.WriteLine($"error: {file.ProcessKey} ({file.DisplayPath}), request {request.Id}: {request.DeployError}");
+                    continue;
+                }
+
+                if (request.Status != "Deployed")
+                    pending++;
+                output.WriteLine(DescribeRequest(request));
             }
             catch (Exception ex) when (IsServerError(ex))
             {
@@ -153,8 +164,14 @@ internal static class CliApp
             }
         }
 
-        output.WriteLine($"Applied {changes.Count - failed} of {changes.Count} change(s).");
-        return failed > 0 ? Failure : Success;
+        if (pending > 0 || failed > 0)
+            output.WriteLine($"{changes.Count - failed - pending} applied, {pending} pending, {failed} failed.");
+        else
+            output.WriteLine($"Applied {changes.Count} of {changes.Count} change(s).");
+
+        if (failed > 0)
+            return Failure;
+        return options.DetailedExitCode && pending > 0 ? ApprovalPending : Success;
     }
 
     private static string DescribeRequest(RequestResult request)
@@ -162,8 +179,6 @@ internal static class CliApp
         var key = request.ProcessDefinitionKey;
         if (request.Status == "Deployed")
             return $"{key}: deployed v{request.DeployedVersion} (request {request.Id})";
-        if (request.DeployError is not null)
-            return $"{key}: request {request.Id} is approved but its deploy failed: {request.DeployError}";
         var approvals = request.Approvals?.Count ?? 0;
         return request.AlreadyOpen
             ? $"{key}: already waiting for review in request {request.Id} ({approvals} of {request.RequiredApprovals} approvals)"

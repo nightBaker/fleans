@@ -26,7 +26,8 @@ fleans apply processes/ --server https://fleans.example.com
 
 Paths are files or directories; a directory means every `*.bpmn` under it, except in hidden folders, `bin`, `obj` and `node_modules`. With no path, the
 current directory is used. Exit codes: `0` success, `1` a file or a deploy failed, `2` changes
-pending (`plan --detailed-exitcode`), `64` wrong arguments.
+pending (`plan --detailed-exitcode`), `3` approvals pending (`apply --detailed-exitcode`),
+`64` wrong arguments.
 
 **One process per file.** Fleans deploys one process per BPMN file: the one marked
 `isExecutable="true"`, else the first with a start event. A file with two executable processes
@@ -38,6 +39,11 @@ even whitespace, makes a new version. If people on Windows edit the files, add
 `*.bpmn text eol=lf` to `.gitattributes` so line endings don't count as changes.
 
 ## Deploy approvals
+
+If the server reports a deployment error on a request, `apply` writes the error to stderr,
+continues processing the remaining files and exits with code `1`. Requests waiting for review
+count as pending. By default, pending requests alone return `0`. Use `apply --detailed-exitcode`
+to return `3` when approvals are pending and no deployment failed.
 
 When the server requires [deploy approvals](/fleans/guides/deployments/), `POST
 /Definitions/deploy` answers `409` and `apply` submits a

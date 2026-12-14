@@ -101,10 +101,11 @@ internal sealed record CliOptions(
           --requested-by <user>   Requester when the API has no authentication (env FLEANS_REQUESTED_BY)
           --deploy-disabled       Deploy new versions disabled (no new instances until enabled);
                                   sent as deployment requests, which carry that flag
-          --detailed-exitcode     plan: exit 2 when there are changes, 0 when there are none
+          --detailed-exitcode     plan: exit 2 for changes. apply: exit 3 for pending approvals.
 
         A bearer token can be given in FLEANS_TOKEN instead of client credentials.
-        Exit codes: 0 success, 1 a file or a deploy failed, 2 changes pending (plan --detailed-exitcode), 64 usage.
+        Exit codes: 0 success, 1 a file or a deploy failed, 2 changes pending (plan --detailed-exitcode),
+                    3 approvals pending (apply --detailed-exitcode), 64 usage.
         """;
 }
 
