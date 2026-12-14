@@ -204,15 +204,15 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
-    public async Task ProcessDefinitionSave_WritesCountsAndHash(PersistenceProvider provider)
+    public async Task RepositorySave_WritesCountsAndHash(PersistenceProvider provider)
     {
-        // Arrange
+        // Arrange — the deploy path's writer
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
         var (_, commandFactory) = BuildService(fixture, provider);
-        using var db = commandFactory.CreateDbContext();
+        var repository = new EfCoreProcessDefinitionRepository(fixture.CommandFactory, fixture.QueryContextFactory);
 
         // Act — start, gateway, end and two flows
-        await SeedProcessDefinition(db, "cols:1:ts", "cols", 1, bpmnXml: "<cols/>", createConditionalFlow: true);
+        await repository.SaveAsync(CreateProcessDefinition("cols:1:ts", "cols", 1, bpmnXml: "<cols/>", createConditionalFlow: true));
 
         // Assert
         await using var read = commandFactory.CreateDbContext();
@@ -1595,7 +1595,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         DateTimeOffset? deployedAt = null)
     {
         var definition = CreateProcessDefinition(id, key, version, bpmnXml, createConditionalFlow, deployedAt);
-        db.ProcessDefinitions.Add(definition);
+        // As EfCoreProcessDefinitionRepository.SaveAsync writes a definition (#1224).
+        ProcessDefinitionListColumns.Write(db.ProcessDefinitions.Add(definition));
         await db.SaveChangesAsync();
     }
 
