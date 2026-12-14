@@ -196,7 +196,11 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
     {
         // Arrange — a key of businessId and signActionId, and a one-variable key with the same value
         await Deploy("names-composite", "businessId, signActionId");
+        await Deploy("names-single", "signActionId");
         var composite = await Start("names-composite", "ORDER-N", signActionId: "sign-8");
+        var single = await Start("names-single", "ORDER-N", signActionId: "sign-8");
+        await AssertWaiting(composite);
+        await AssertWaiting(single);
 
         // Act — the right value under another name, with the right business id
         var result = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
@@ -205,6 +209,7 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
         // Assert — names are part of every value CorrelationKeys can match (#1238)
         Assert.IsFalse(result.Delivered);
         await AssertWaiting(composite);
+        await AssertWaiting(single);
     }
 
     [TestMethod]
