@@ -1,4 +1,5 @@
 using Fleans.Application.Grains;
+using Fleans.Application.QueryModels;
 using Fleans.Domain;
 using Fleans.Domain.Activities;
 using Fleans.Domain.Sequences;
@@ -145,6 +146,48 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
         var failed = snapshot!.CompletedActivities.Single(x => x.ActivityId == "wait");
         Assert.IsNotNull(failed.ErrorState);
         StringAssert.Contains(failed.ErrorState.Message, "no business id");
+        Assert.IsTrue(snapshot.IsFailed);
+    }
+
+    [TestMethod]
+    public async Task CompositeKey_SentFromItsSubscriptionRow_IsDelivered()
+    {
+        // Arrange — what the admin UI's Send on the Events page has: the subscription row, as
+        // WorkflowQueryService builds it from the correlation grain key
+        await Deploy("composite-row", "businessId, signActionId");
+        var a = await Start("composite-row", "ORDER-ROW", signActionId: "sign/&=7");
+        await AssertWaiting(a);
+        var key = MessageCorrelationKey.BuildForValue(MessageName, MessageCorrelationValue.Composite(
+            [KeyValuePair.Create("businessId", "ORDER-ROW"), KeyValuePair.Create("signActionId", "sign/&=7")]));
+        var row = new MessageSubscriptionRow(
+            MessageCorrelationKey.MessageNameOf(key), MessageCorrelationKey.Parse(key).CorrelationKey,
+            a, "wait", Guid.Empty, MessageCorrelationKey.ValueOf(key), "ORDER-ROW");
+
+        // Act
+        var (correlationKey, correlationKeys, businessId) = row.SendTarget();
+        var result = await CommandService.SendMessage(row.MessageName, correlationKey, new ExpandoObject(),
+            businessId, correlationKeys: correlationKeys);
+
+        // Assert — sent as named values plus the business id, not as the displayed text
+        Assert.IsNull(correlationKey);
+        Assert.AreEqual("ORDER-ROW", businessId);
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_BlankValue_FailsTheCatch()
+    {
+        // Arrange
+        await Deploy("single-blank", "signActionId");
+
+        // Act — the variable holds only whitespace
+        var a = await Start("single-blank", businessId: null, signActionId: " ");
+
+        // Assert — a registration failure fails the activity (#761), it does not subscribe on "%20"
+        var snapshot = await QueryService.GetStateSnapshot(a);
+        var failed = snapshot!.CompletedActivities.Single(x => x.ActivityId == "wait");
+        Assert.IsNotNull(failed.ErrorState);
         Assert.IsTrue(snapshot.IsFailed);
     }
 

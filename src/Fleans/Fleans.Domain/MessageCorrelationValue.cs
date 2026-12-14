@@ -20,7 +20,13 @@ public static class MessageCorrelationValue
     /// </summary>
     public const string BusinessIdName = "businessId";
 
-    public static string Single(string value) => Uri.EscapeDataString(value);
+    /// <summary>
+    /// A blank value gives an empty one, which no subscription key accepts, so a catch whose
+    /// variable holds only whitespace fails its activity as before (#761) instead of subscribing
+    /// on <c>%20</c>.
+    /// </summary>
+    public static string Single(string value)
+        => string.IsNullOrWhiteSpace(value) ? string.Empty : Uri.EscapeDataString(value);
 
     /// <summary>Throws <see cref="ArgumentException"/> for no values, a blank name or value, or a repeated name.</summary>
     public static string Composite(IEnumerable<KeyValuePair<string, string>> values)
@@ -53,4 +59,24 @@ public static class MessageCorrelationValue
     public static IReadOnlyList<string> ParseNames(string expression)
         => expression.Trim().TrimStart('=')
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>
+    /// The names and values of a <see cref="Composite"/> value, unescaped, in its (sorted) order;
+    /// <c>null</c> for a <see cref="Single"/> value, which never contains <c>=</c>. For a sender
+    /// that has only the subscription, such as the admin UI's Send (#1238).
+    /// </summary>
+    public static List<KeyValuePair<string, string>>? ParseComposite(string value)
+    {
+        if (!value.Contains('='))
+            return null;
+
+        return value.Split('&').Select(pair =>
+        {
+            var separator = pair.IndexOf('=');
+            if (separator <= 0)
+                throw new ArgumentException($"'{value}' is not a composite correlation value.", nameof(value));
+            return KeyValuePair.Create(
+                Uri.UnescapeDataString(pair[..separator]), Uri.UnescapeDataString(pair[(separator + 1)..]));
+        }).ToList();
+    }
 }

@@ -66,4 +66,43 @@ public class MessageCorrelationValueTests
         // Assert
         CollectionAssert.AreEqual(expected, names.ToArray());
     }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow(" ")]
+    [DataRow("\t")]
+    public void Single_BlankValue_IsEmpty(string value)
+    {
+        // Act
+        var single = MessageCorrelationValue.Single(value);
+
+        // Assert — empty, which no subscription key accepts (#761)
+        Assert.AreEqual(string.Empty, single);
+    }
+
+    [TestMethod]
+    public void ParseComposite_RoundTripsEscapedValues()
+    {
+        // Arrange
+        var value = MessageCorrelationValue.Composite(
+            [KeyValuePair.Create("signActionId", "a&b=c/ d"), KeyValuePair.Create("businessId", "ORDER-1")]);
+
+        // Act
+        var pairs = MessageCorrelationValue.ParseComposite(value);
+
+        // Assert — the sorted names with their original values
+        Assert.IsNotNull(pairs);
+        CollectionAssert.AreEqual(
+            new[] { KeyValuePair.Create("businessId", "ORDER-1"), KeyValuePair.Create("signActionId", "a&b=c/ d") },
+            pairs!.ToArray());
+        Assert.AreEqual(value, MessageCorrelationValue.Composite(pairs!));
+    }
+
+    [TestMethod]
+    public void ParseComposite_SingleValue_IsNull()
+    {
+        // Act + Assert — a single value never contains '=', even one spelled like a composite
+        Assert.IsNull(MessageCorrelationValue.ParseComposite(MessageCorrelationValue.Single("businessId=B&x=1")));
+        Assert.IsNull(MessageCorrelationValue.ParseComposite("sign-1"));
+    }
 }

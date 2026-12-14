@@ -56,6 +56,16 @@ public static class MessageCorrelationKey
     }
 
     /// <summary>
+    /// The canonical correlation value part of a key produced by <see cref="BuildForValue"/>, still
+    /// escaped (<see cref="MessageCorrelationValue"/>); empty when the key has no separator.
+    /// </summary>
+    public static string ValueOf(string key)
+    {
+        var separator = key.LastIndexOf('/');
+        return separator < 0 ? string.Empty : key[(separator + 1)..];
+    }
+
+    /// <summary>
     /// Splits a key produced by <see cref="Build"/> or <see cref="BuildForValue"/>. The escaped
     /// correlation value never contains '/', so the last '/' separates it from the message name. A
     /// composite value comes back unescaped as <c>name=value&amp;…</c>, for display.

@@ -575,13 +575,18 @@ public class WorkflowQueryService : IWorkflowQueryService
         var result = await ToPagedResultAsync(
             query.OrderBy(s => s.MessageName)
                 .Select(s => new MessageSubscriptionRow(
-                    s.MessageName, s.CorrelationKey, s.WorkflowInstanceId, s.ActivityId, s.HostActivityInstanceId)),
+                    s.MessageName, s.CorrelationKey, s.WorkflowInstanceId, s.ActivityId, s.HostActivityInstanceId,
+                    "", s.BusinessId)),
             page, ct);
-        // Show the name part of the composite key.
+        // Show the name part of the composite key; keep the escaped value part for a send (#1238).
         return result with
         {
             Items = result.Items
-                .Select(row => row with { MessageName = MessageCorrelationKey.MessageNameOf(row.MessageName) })
+                .Select(row => row with
+                {
+                    MessageName = MessageCorrelationKey.MessageNameOf(row.MessageName),
+                    CorrelationValue = MessageCorrelationKey.ValueOf(row.MessageName)
+                })
                 .ToList()
         };
     }
