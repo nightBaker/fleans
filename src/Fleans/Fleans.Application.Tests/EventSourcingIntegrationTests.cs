@@ -335,7 +335,7 @@ public class EventSourcingIntegrationTests : WorkflowTestBase
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
         dynamic msgVars = new ExpandoObject();
         msgVars.paymentStatus = "confirmed";
-        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars);
+        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars) is not null;
 
         Assert.IsTrue(delivered, "Message should be delivered after grain reactivation");
 

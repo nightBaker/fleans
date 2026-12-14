@@ -27,7 +27,7 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
 
         // Act — the first attempt applies, then fails; the sender repeats it with the same id
         await Assert.ThrowsExactlyAsync<TimeoutException>(() => correlation.DeliverMessage(Payload("shipped"), "send-1").AsTask());
-        var retried = await correlation.DeliverMessage(Payload("shipped"), "send-1");
+        var retried = await correlation.DeliverMessage(Payload("shipped"), "send-1") is not null;
 
         // Assert — one boundary path for the message
         Assert.IsTrue(retried, "the repeat is acknowledged as delivered");
@@ -54,7 +54,7 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         MessageDeliveryFaults.FailNextDeliveriesAfterApply(instanceId, 1, () => new OrleansException("Injected transient failure"));
 
         // Act — no operation id from the sender: the correlation grain retries its own call
-        var delivered = await Correlation(orderId).DeliverMessage(Payload("shipped"));
+        var delivered = await Correlation(orderId).DeliverMessage(Payload("shipped")) is not null;
 
         // Assert — retried once, applied once
         Assert.IsTrue(delivered);
@@ -117,7 +117,7 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         await DeliverWhenSubscribedThenFail(instanceId, orderId);
 
         // Act
-        var retried = await Correlation(orderId).DeliverMessage(Payload("shipped"), "send-1");
+        var retried = await Correlation(orderId).DeliverMessage(Payload("shipped"), "send-1") is not null;
 
         // Assert — one handler for the message; the listener still fires for the next one
         Assert.IsTrue(retried);
@@ -156,9 +156,9 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         // the sender repeats it, then sends the next message
         await DeliverWhenSubscribedThenFail(instanceId, orderId);
         var afterFailure = await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("second"));
-        var repeated = await Correlation(orderId).DeliverMessage(Payload("shipped"), "send-1");
+        var repeated = await Correlation(orderId).DeliverMessage(Payload("shipped"), "send-1") is not null;
         var afterRepeat = await QueryService.GetStateSnapshot(instanceId);
-        var next = await Correlation(orderId).DeliverMessage(Payload("delivered"));
+        var next = await Correlation(orderId).DeliverMessage(Payload("delivered")) is not null;
 
         // Assert — the repeat is acknowledged without reaching "second"; the next message reaches it
         Assert.IsTrue(afterFailure.CompletedActivityIds.Contains("first"));
@@ -195,7 +195,7 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
 
         // Act — the failed delivery, then the next message
         await Assert.ThrowsExactlyAsync<TimeoutException>(() => correlation.DeliverMessage(Payload("shipped"), "send-1").AsTask());
-        var next = await correlation.DeliverMessage(Payload("shipped"), "send-1");
+        var next = await correlation.DeliverMessage(Payload("shipped"), "send-1") is not null;
 
         // Assert — the catch that waited still gets the message (#1171)
         Assert.IsTrue(next);
@@ -249,7 +249,7 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         {
             try
             {
-                if (!await Correlation(orderId).DeliverMessage(Payload("shipped"), "send-1"))
+                if (await Correlation(orderId).DeliverMessage(Payload("shipped"), "send-1") is null)
                 {
                     Assert.IsTrue(DateTime.UtcNow < deadline, "the listener never subscribed");
                     await Task.Delay(50);

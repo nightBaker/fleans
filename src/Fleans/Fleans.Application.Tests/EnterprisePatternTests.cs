@@ -1236,8 +1236,8 @@ public class EnterprisePatternTests : WorkflowTestBase
         var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
             MessageCorrelationKey.Build("orderStatus", "order-42"));
 
-        var first = await correlation.DeliverMessage(new ExpandoObject());
-        var second = await correlation.DeliverMessage(new ExpandoObject());
+        var first = await correlation.DeliverMessage(new ExpandoObject()) is not null;
+        var second = await correlation.DeliverMessage(new ExpandoObject()) is not null;
 
         Assert.IsTrue(first, "the first status update is delivered");
         Assert.IsTrue(second, "the host is still active, so the second status update is delivered too");

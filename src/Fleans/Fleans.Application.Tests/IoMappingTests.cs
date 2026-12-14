@@ -738,7 +738,7 @@ public class IoMappingTests : WorkflowTestBase
 
         // Act
         Assert.IsTrue(await DeliverMessageWhenSubscribed("ioOrderStatus", orderId), "first status update");
-        var second = await correlation.DeliverMessage(new ExpandoObject());
+        var second = await correlation.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert
         Assert.IsTrue(second, "the boundary re-armed on the input-scope key");
@@ -1034,7 +1034,7 @@ public class IoMappingTests : WorkflowTestBase
     {
         var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
             MessageCorrelationKey.Build(messageName, key));
-        Assert.IsFalse(await correlation.DeliverMessage(new ExpandoObject()),
+        Assert.IsNull(await correlation.DeliverMessage(new ExpandoObject()),
             $"'{messageName}' is still subscribed on '{key}'");
     }
 

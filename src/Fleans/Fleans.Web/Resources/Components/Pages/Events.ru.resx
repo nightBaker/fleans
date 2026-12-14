@@ -126,6 +126,9 @@
   <data name="Error.NoMatch" xml:space="preserve">
     <value>Подписка или стартовое событие для «{0}» не найдены.</value>
   </data>
+  <data name="Delivery.ReceivedBy" xml:space="preserve">
+    <value>Получил экземпляр процесса: {0}.</value>
+  </data>
   <data name="Delivery.Started" xml:space="preserve">
     <value>Запущенные экземпляры процессов: {0}.</value>
   </data>

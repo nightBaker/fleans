@@ -27,6 +27,8 @@ public class MessageEventTests : WorkflowE2ETestBase
             messageName: "approvalReceived",
             correlationKey: "req-456");
         Assert.IsTrue(delivery.Delivered, "Message should have been delivered.");
+        Assert.IsTrue(delivery.Correlated, "A waiting instance received it (#1250).");
+        CollectionAssert.AreEqual(new[] { started.WorkflowInstanceId }, delivery.WorkflowInstanceIds);
 
         var state = await ApiClient.WaitForCompletionAsync(started.WorkflowInstanceId);
         state.AssertCompletedActivities("waitApproval", "afterApproval");

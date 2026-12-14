@@ -35,7 +35,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         await Assert.ThrowsAsync<InvalidOperationException>(
             async () => await grain.Subscribe(instanceId, "boundary1", Guid.NewGuid()));
         await grain.Unsubscribe();
-        Assert.IsFalse(await grain.DeliverMessage(new ExpandoObject()));
+        Assert.IsNull(await grain.DeliverMessage(new ExpandoObject()));
     }
 
     [TestMethod]
@@ -53,7 +53,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>("sm-test/key5");
 
         dynamic variables = new ExpandoObject();
-        var result = await grain.DeliverMessage(variables);
+        var result = await grain.DeliverMessage(variables) is not null;
 
         Assert.IsFalse(result);
     }
@@ -105,7 +105,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
             MessageCorrelationKey.Build("sm-test-deliver-msg", "test-1"));
         dynamic vars2 = new ExpandoObject();
-        var result = await correlationGrain.DeliverMessage(vars2);
+        var result = await correlationGrain.DeliverMessage(vars2) is not null;
         Assert.IsFalse(result);
     }
 
@@ -137,7 +137,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         await correlation.Subscribe(instance.GetPrimaryKey(), "waitPayment", catchInstanceId);
 
         // Act
-        var delivered = await correlation.DeliverMessage(new ExpandoObject());
+        var delivered = await correlation.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert — nothing consumed it, and the key is free again.
         Assert.IsFalse(delivered, "a message no instance consumed must not be reported delivered");
@@ -158,11 +158,11 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         await Assert.ThrowsAsync<Exception>(async () => await correlation.DeliverMessage(oversized));
 
         // Act
-        var delivered = await correlation.DeliverMessage(new ExpandoObject());
+        var delivered = await correlation.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert
         Assert.IsTrue(delivered, "a retry after a failed attempt counts as delivered");
-        Assert.IsFalse(await correlation.DeliverMessage(new ExpandoObject()), "the subscription is gone");
+        Assert.IsNull(await correlation.DeliverMessage(new ExpandoObject()), "the subscription is gone");
     }
 
     [TestMethod]

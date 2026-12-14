@@ -58,7 +58,7 @@ public class MultipleEventTests : WorkflowTestBase
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
         dynamic msgVars = new ExpandoObject();
         msgVars.amount = 100;
-        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars);
+        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars) is not null;
 
         // Assert — workflow completed via message
         Assert.IsTrue(delivered, "Message should be delivered");
