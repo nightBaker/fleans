@@ -17,8 +17,10 @@ public class WorkflowInstanceState
     [Id(3)]
     public List<WorkflowVariablesState> VariableStates { get; private set; } = new();
 
+    // Only entries and variable scopes are needed at startup. Allocate optional collections
+    // on first access, including when Orleans reads them to write a snapshot.
     [Id(4)]
-    public List<ConditionSequenceState> ConditionSequenceStates { get; private set; } = new();
+    public List<ConditionSequenceState> ConditionSequenceStates { get => field ??= new(); private set; }
 
     [Id(5)]
     public bool IsStarted { get; private set; }
@@ -63,13 +65,13 @@ public class WorkflowInstanceState
     public string? BusinessId { get; private set; }
 
     [Id(13)]
-    public List<GatewayForkState> GatewayForks { get; private set; } = [];
+    public List<GatewayForkState> GatewayForks { get => field ??= new(); private set; }
 
     [Id(14)]
-    public Dictionary<Guid, UserTaskMetadata> UserTasks { get; private set; } = new();
+    public Dictionary<Guid, UserTaskMetadata> UserTasks { get => field ??= new(); private set; }
 
     [Id(15)]
-    public List<TimerCycleTrackingState> TimerCycleTracking { get; private set; } = [];
+    public List<TimerCycleTrackingState> TimerCycleTracking { get => field ??= new(); private set; }
 
     // Runtime caches — NOT serialized by Orleans, NOT persisted by EF Core.
     // Lazily rebuilt from Entries list after deserialization or grain activation.
@@ -110,16 +112,16 @@ public class WorkflowInstanceState
     }
 
     [Id(17)]
-    public List<ComplexGatewayJoinState> ComplexGatewayJoinStates { get; private set; } = [];
+    public List<ComplexGatewayJoinState> ComplexGatewayJoinStates { get => field ??= new(); private set; }
 
     // Transaction Sub-Process outcome tracking. In-memory — excluded from EF Core schema
     // (see FleanModelConfiguration). Populated from grain snapshot if present, otherwise
     // rebuilt from TransactionOutcomeSet events on activation.
     [Id(18)]
-    public Dictionary<Guid, TransactionOutcomeRecord> TransactionOutcomes { get; private set; } = new();
+    public Dictionary<Guid, TransactionOutcomeRecord> TransactionOutcomes { get => field ??= new(); private set; }
 
     [Id(23)]
-    public List<ConditionalEventWatcherState> ConditionalWatchers { get; private set; } = [];
+    public List<ConditionalEventWatcherState> ConditionalWatchers { get => field ??= new(); private set; }
 
     /// <summary>
     /// Maps each open SubProcess (and Transaction) host's ActivityInstanceId →
@@ -130,14 +132,14 @@ public class WorkflowInstanceState
     /// log on activation, like <see cref="TransactionOutcomes"/>.
     /// </summary>
     [Id(24)]
-    public Dictionary<Guid, Guid> ScopeHostExecutionScopes { get; private set; } = new();
+    public Dictionary<Guid, Guid> ScopeHostExecutionScopes { get => field ??= new(); private set; }
 
     /// <summary>
     /// Append-only log of completed, compensable activities (those with a CompensationBoundaryEvent attached).
     /// Keyed implicitly by ScopeId on each entry. Used as input to compensation walks.
     /// </summary>
     [Id(20)]
-    public List<CompletedActivitySnapshot> CompensationLog { get; private set; } = [];
+    public List<CompletedActivitySnapshot> CompensationLog { get => field ??= new(); private set; }
 
     /// <summary>Global monotonic counter for assigning CompletedAtSequence to compensation snapshots.</summary>
     [Id(21)]
@@ -149,7 +151,7 @@ public class WorkflowInstanceState
     /// (<c>CompensationWalkCompleted</c> / <c>Failed</c> / <c>Aborted</c>) on replay.
     /// </summary>
     [Id(25)]
-    public Dictionary<Guid, CompensationWalkState> ActiveCompensationWalks { get; private set; } = new();
+    public Dictionary<Guid, CompensationWalkState> ActiveCompensationWalks { get => field ??= new(); private set; }
 
     /// <summary>
     /// Pending external events (child completed/failed/escalation, signal delivery) that have been
@@ -158,7 +160,7 @@ public class WorkflowInstanceState
     /// TaskCompletionSources are minted from this on reactivation. Issue #657.
     /// </summary>
     [Id(26)]
-    public Dictionary<string, PendingExternalEventPayload> PendingOperations { get; private set; } = new();
+    public Dictionary<string, PendingExternalEventPayload> PendingOperations { get => field ??= new(); private set; }
 
     /// <summary>
     /// Dedup ledger for caller-retried operations: op-key → durable outcome (null for void ops).
@@ -167,7 +169,7 @@ public class WorkflowInstanceState
     /// terminal state (the existing IsCompleted stale guard protects post-completion retries). Issue #657.
     /// </summary>
     [Id(27)]
-    public Dictionary<string, PendingEventResult?> AppliedOperations { get; private set; } = new();
+    public Dictionary<string, PendingEventResult?> AppliedOperations { get => field ??= new(); private set; }
 
     /// <summary>
     /// Running boundary and escalation branches' clones → the scope each was cloned from. Unlike a
@@ -176,7 +178,7 @@ public class WorkflowInstanceState
     /// from EF Core schema.
     /// </summary>
     [Id(30)]
-    public Dictionary<Guid, Guid> DetachedScopes { get; private set; } = new();
+    public Dictionary<Guid, Guid> DetachedScopes { get => field ??= new(); private set; }
 
     /// <summary>
     /// Finished history was removed from this state (<see cref="RemoveFinishedHistory"/>, #1050), so
@@ -194,7 +196,7 @@ public class WorkflowInstanceState
     /// excluded from EF Core schema; the history view reads it from the journal.
     /// </summary>
     [Id(32)]
-    public List<MigrationRecord> Migrations { get; private set; } = [];
+    public List<MigrationRecord> Migrations { get => field ??= new(); private set; }
 
     /// <summary>
     /// The last <see cref="MessageDeliveriesKeptPerListener"/> message deliveries each listener
@@ -205,7 +207,7 @@ public class WorkflowInstanceState
     /// hosts are pruned with finished history. In-memory — excluded from EF Core schema.
     /// </summary>
     [Id(33)]
-    public List<AppliedMessageDelivery> AppliedMessageDeliveries { get; private set; } = [];
+    public List<AppliedMessageDelivery> AppliedMessageDeliveries { get => field ??= new(); private set; }
 
     // ── Pending external events (issue #657) ────────────────────────────────────────
 
