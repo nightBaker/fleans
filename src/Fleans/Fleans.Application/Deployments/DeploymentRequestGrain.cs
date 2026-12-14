@@ -1,4 +1,3 @@
-using System.Text;
 using Fleans.Application.Bpmn;
 using Fleans.Application.Grains;
 using Fleans.Application.Placement;
@@ -123,8 +122,7 @@ public partial class DeploymentRequestGrain : Grain, IDeploymentRequestGrain
             throw new ArgumentException("BpmnXml is required.", nameof(bpmnXml));
         try
         {
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(bpmnXml));
-            return await _bpmnConverter.ConvertFromXmlAsync(stream);
+            return await _bpmnConverter.ConvertFromXmlAsync(bpmnXml);
         }
         catch (Exception ex) when (ex is not ArgumentException)
         {

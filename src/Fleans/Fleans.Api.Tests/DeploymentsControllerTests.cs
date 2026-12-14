@@ -129,13 +129,14 @@ public class DeploymentsControllerTests
     {
         // The direct deploy endpoint must not bypass the review (#900).
         var converter = Substitute.For<IBpmnConverter>();
-        converter.ConvertFromXmlAsync(Arg.Any<Stream>())
+        converter.ConvertFromXmlAsync("<bpmn/>")
             .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
         _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new DeploymentApprovalRequiredException(2));
         var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
 
         var result = await controller.DeployWorkflow(new DeployBpmnRequest("<bpmn/>"));
 
+        await converter.Received(1).ConvertFromXmlAsync("<bpmn/>");
         var conflict = Assert.IsInstanceOfType<ConflictObjectResult>(result);
         var error = Assert.IsInstanceOfType<ErrorResponse>(conflict.Value);
         StringAssert.Contains(error.Error, "/Deployments/requests");

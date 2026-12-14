@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Text;
 using System.Text.Json;
 using Fleans.Application.Bpmn;
 using Fleans.Application.CustomTasks;
@@ -423,8 +422,7 @@ public sealed partial class EditorAssistant(
     {
         try
         {
-            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            await converter.ConvertFromXmlAsync(stream);
+            await converter.ConvertFromXmlAsync(xml);
             return null;
         }
         catch (Exception ex)

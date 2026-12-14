@@ -1,6 +1,5 @@
 using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Authorization;
-using System.Text;
 using Fleans.Application;
 using Fleans.Application.QueryModels;
 using Fleans.Application.Bpmn;
@@ -69,8 +68,7 @@ namespace Fleans.Api.Controllers
             Fleans.Domain.WorkflowDefinition workflow;
             try
             {
-                using var stream = new MemoryStream(Encoding.UTF8.GetBytes(request.BpmnXml));
-                workflow = await _bpmnConverter.ConvertFromXmlAsync(stream);
+                workflow = await _bpmnConverter.ConvertFromXmlAsync(request.BpmnXml);
             }
             catch (Exception ex)
             {

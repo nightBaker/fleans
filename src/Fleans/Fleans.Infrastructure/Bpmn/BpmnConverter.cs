@@ -37,6 +37,25 @@ public partial class BpmnConverter : IBpmnConverter
         return ConvertFromXml(xml);
     }
 
+    public Task<WorkflowDefinition> ConvertFromXmlAsync(string bpmnXml)
+    {
+        // Preserve the UTF-8 encoder's replacement behavior for malformed UTF-16.
+        var remaining = bpmnXml.AsSpan();
+        int i;
+        while ((i = remaining.IndexOfAnyInRange('\uD800', '\uDFFF')) >= 0)
+        {
+            if (i + 1 == remaining.Length || !char.IsSurrogatePair(remaining[i], remaining[i + 1]))
+                return ConvertFromXmlAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(bpmnXml)));
+            remaining = remaining[(i + 2)..];
+        }
+
+        // StreamReader consumed one leading UTF-8 BOM in the stream path.
+        if (bpmnXml.StartsWith('\uFEFF'))
+            bpmnXml = bpmnXml[1..];
+
+        return Task.FromResult(ConvertFromXml(bpmnXml));
+    }
+
     private WorkflowDefinition ConvertFromXml(string bpmnXml)
     {
         if (bpmnXml.Length > MaxBpmnChars)
