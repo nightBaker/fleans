@@ -235,6 +235,9 @@ public class WorkflowQueryService : IWorkflowQueryService
         return await ApplySieveAndProject(baseQuery, page, businessId);
     }
 
+    /// <summary>Instance lists count at most this many matches past the requested page (#1223).</summary>
+    public const int InstanceCountCap = 10_000;
+
     private async Task<PagedResult<WorkflowInstanceInfo>> ApplySieveAndProject(
         IQueryable<WorkflowInstanceState> baseQuery, PageRequest page, string? businessId)
     {
@@ -253,7 +256,13 @@ public class WorkflowQueryService : IWorkflowQueryService
 
         // Apply filters and sorting without pagination to get total count
         var filteredQuery = _sieveProcessor.Apply(sieveModel, baseQuery, applyPagination: false);
-        var totalCount = await filteredQuery.CountAsync();
+
+        // An exact COUNT(*) reads every matching instance on every page (#1223). Count one past
+        // the cap instead: the cap is at least the end of the requested page, so the caller always
+        // knows whether a next page exists, and a capped count is reported as "at least".
+        var countLimit = (int)Math.Min(int.MaxValue - 1, Math.Max(InstanceCountCap, (long)page.Page * page.PageSize));
+        var totalCount = await filteredQuery.Take(countLimit + 1).CountAsync();
+        var isCapped = totalCount > countLimit;
 
         // Apply pagination manually on the already-filtered-and-sorted query
         var pagedQuery = filteredQuery
@@ -266,7 +275,7 @@ public class WorkflowQueryService : IWorkflowQueryService
             EF.Property<int>(w, FleanModelConfiguration.ProjectedVersion))).ToListAsync();
 
         return new PagedResult<WorkflowInstanceInfo>(
-            items, totalCount, page.Page, page.PageSize);
+            items, totalCount, page.Page, page.PageSize, isCapped);
     }
 
     public async Task<string?> GetBpmnXml(Guid instanceId)

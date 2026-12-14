@@ -1,0 +1,52 @@
+﻿using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Fleans.Persistence.PostgreSql.Migrations.Command
+{
+    /// <summary>
+    /// Indexes the instance lists (#1223). <c>(ProcessDefinitionId, CreatedAt DESC)</c> serves the
+    /// per-process list sorted newest first and replaces the single-column ProcessDefinitionId index
+    /// (same prefix). The partial index on unfinished instances serves the running-instance count and
+    /// batches of instance migration without walking the finished history.
+    /// </summary>
+    public partial class AddWorkflowInstanceListIndexes : Migration
+    {
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropIndex(
+                name: "IX_WorkflowInstances_ProcessDefinitionId",
+                table: "WorkflowInstances");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WorkflowInstances_ProcessDefinitionId_CreatedAt",
+                table: "WorkflowInstances",
+                columns: new[] { "ProcessDefinitionId", "CreatedAt" },
+                descending: new[] { false, true });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WorkflowInstances_ProcessDefinitionId_NotCompleted",
+                table: "WorkflowInstances",
+                column: "ProcessDefinitionId",
+                filter: "NOT \"IsCompleted\"");
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.DropIndex(
+                name: "IX_WorkflowInstances_ProcessDefinitionId_CreatedAt",
+                table: "WorkflowInstances");
+
+            migrationBuilder.DropIndex(
+                name: "IX_WorkflowInstances_ProcessDefinitionId_NotCompleted",
+                table: "WorkflowInstances");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_WorkflowInstances_ProcessDefinitionId",
+                table: "WorkflowInstances",
+                column: "ProcessDefinitionId");
+        }
+    }
+}

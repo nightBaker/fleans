@@ -728,6 +728,43 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
 
         Assert.AreEqual(1, page3.Items.Count, "last page holds the remainder");
         Assert.AreEqual(5, page3.TotalCount);
+        Assert.IsFalse(page1.IsTotalCountCapped, "a count under the cap is exact");
+    }
+
+    /// <summary>
+    /// #1223: a list no longer counts every matching instance. Past the cap it stops at cap + 1
+    /// and says so; a page beyond the cap still counts up to its own end, so a next page is known.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task GetInstancesByKey_CapsTheCount_WhenMoreInstancesThanTheCapMatch(PersistenceProvider provider)
+    {
+        // Arrange — cap + 5 instances of one process
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var (service, commandFactory) = BuildService(fixture, provider);
+        using var db = commandFactory.CreateDbContext();
+        const int cap = WorkflowQueryService.InstanceCountCap;
+        await SeedProcessDefinition(db, "busy:1:ts", "busy", 1);
+        await SeedWorkflowInstances(db, "busy:1:ts", cap + 5);
+
+        // Act
+        var first = await service.GetInstancesByKey("busy", new PageRequest(Page: 1, PageSize: 100));
+        var lastFull = await service.GetInstancesByKey("busy", new PageRequest(Page: cap / 100, PageSize: 100));
+        var beyondCap = await service.GetInstancesByKey("busy", new PageRequest(Page: cap / 100 + 1, PageSize: 100));
+        var byVersion = await service.GetInstancesByKeyAndVersion("busy", 1, new PageRequest(Page: 1, PageSize: 100));
+
+        // Assert
+        Assert.HasCount(100, first.Items);
+        Assert.IsTrue(first.IsTotalCountCapped);
+        Assert.AreEqual(cap + 1, first.TotalCount, "counting stops one past the cap");
+        Assert.IsTrue(lastFull.IsTotalCountCapped, "the page ending at the cap still has a next page");
+        Assert.AreEqual(cap + 1, lastFull.TotalCount);
+        Assert.HasCount(5, beyondCap.Items);
+        Assert.IsFalse(beyondCap.IsTotalCountCapped, "the page past the cap counts to its own end");
+        Assert.AreEqual(cap + 5, beyondCap.TotalCount);
+        Assert.IsTrue(byVersion.IsTotalCountCapped);
+        Assert.AreEqual(cap + 1, byVersion.TotalCount);
     }
 
     [DataTestMethod]
@@ -1587,6 +1624,75 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         Assert.HasCount(1, second);
         CollectionAssert.AreEquivalent(running, first.Concat(second).ToList(), "each running instance once, across pages");
         Assert.AreEqual(3, count);
+    }
+
+    /// <summary>
+    /// #1223: the instance-list indexes exist on Postgres and the planner uses them for the
+    /// newest-first page of one process and for the running-instance count. Seeded and analyzed
+    /// first, with sequential scans off, so the plan reflects the index rather than a tiny table.
+    /// </summary>
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task InstanceListIndexes_ExistAndServeTheListAndRunningCount_OnPostgres(PersistenceProvider provider)
+    {
+        Skip.IfPostgresUnavailable(provider);
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        await SeedProcessDefinition(db, "plan:1:ts", "plan", 1);
+
+        var connection = db.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await using (var setup = connection.CreateCommand())
+        {
+            // 1 in 50 instances is still running; the rest are finished history.
+            setup.CommandText = """
+                INSERT INTO "WorkflowInstances" ("Id", "ProcessDefinitionId", "IsStarted", "IsCompleted",
+                    "IsCancelled", "IsFailed", "CreatedAt", "ProjectedVersion")
+                SELECT gen_random_uuid(), 'plan:1:ts', true, i % 50 <> 0, false, false,
+                    now() - i * interval '1 second', 0
+                FROM generate_series(1, 5000) AS i;
+                ANALYZE "WorkflowInstances";
+                SET enable_seqscan = off;
+                """;
+            await setup.ExecuteNonQueryAsync();
+        }
+
+        foreach (var (query, index) in new[]
+                 {
+                     ("SELECT * FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' ORDER BY \"CreatedAt\" DESC LIMIT 20",
+                         "IX_WorkflowInstances_ProcessDefinitionId_CreatedAt"),
+                     ("SELECT count(*) FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' AND \"IsStarted\" AND NOT \"IsCompleted\"",
+                         "IX_WorkflowInstances_ProcessDefinitionId_NotCompleted"),
+                 })
+        {
+            await using var explain = connection.CreateCommand();
+            explain.CommandText = "EXPLAIN " + query;
+            var plan = new List<string>();
+            await using (var reader = await explain.ExecuteReaderAsync())
+            {
+                while (await reader.ReadAsync())
+                    plan.Add(reader.GetString(0));
+            }
+
+            Assert.IsTrue(plan.Any(line => line.Contains(index)),
+                $"Expected the plan to use {index}; got:\n{string.Join("\n", plan)}");
+        }
+    }
+
+    private static async Task SeedWorkflowInstances(FleanCommandDbContext db, string processDefinitionId, int count)
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        for (var i = 0; i < count; i++)
+        {
+            var entry = db.WorkflowInstances.Add(new WorkflowInstanceState());
+            entry.Property(e => e.Id).CurrentValue = Guid.NewGuid();
+            entry.Property(e => e.IsStarted).CurrentValue = true;
+            entry.Property(e => e.ProcessDefinitionId).CurrentValue = processDefinitionId;
+            entry.Property(e => e.CreatedAt).CurrentValue = start.AddSeconds(i);
+        }
+
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
     }
 
     private static async Task SeedProcessDefinition(
