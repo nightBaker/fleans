@@ -34,4 +34,17 @@ public class FleanCommandDbContext : DbContext
     {
         FleanModelConfiguration.Configure(modelBuilder);
     }
+
+    // Both overloads of each end here, so every save fills the definitions' list columns (#1224).
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ProcessDefinitionListColumns.Fill(ChangeTracker);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        ProcessDefinitionListColumns.Fill(ChangeTracker);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
 }
