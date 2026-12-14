@@ -132,25 +132,30 @@ namespace Fleans.Domain
         /// </summary>
         IWorkflowDefinition? FindScopeForActivity(string activityId)
         {
-            if (Activities.Any(a => a.ActivityId == activityId))
-                return this;
+            var activities = Activities;
+            foreach (var activity in activities)
+                if (activity.ActivityId == activityId)
+                    return this;
 
-            foreach (var subProcess in Activities.OfType<SubProcess>())
+            foreach (var activity in activities)
             {
+                if (activity is not SubProcess subProcess) continue;
                 var result = ((IWorkflowDefinition)subProcess).FindScopeForActivity(activityId);
                 if (result is not null)
                     return result;
             }
 
-            foreach (var evtSub in Activities.OfType<EventSubProcess>())
+            foreach (var activity in activities)
             {
+                if (activity is not EventSubProcess evtSub) continue;
                 var result = ((IWorkflowDefinition)evtSub).FindScopeForActivity(activityId);
                 if (result is not null)
                     return result;
             }
 
-            foreach (var mi in Activities.OfType<MultiInstanceActivity>())
+            foreach (var activity in activities)
             {
+                if (activity is not MultiInstanceActivity mi) continue;
                 if (mi.InnerActivity is IWorkflowDefinition innerScope)
                 {
                     var result = innerScope.FindScopeForActivity(activityId);
