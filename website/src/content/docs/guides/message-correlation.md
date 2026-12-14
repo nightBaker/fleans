@@ -218,6 +218,10 @@ A non-interrupting message boundary (`cancelActivity="false"`) on a task takes t
 
 ## Correlating by several values
 
+:::note[Since v1.0.4-beta]
+Earlier releases match a message on one variable only.
+:::
+
 List several variable names, separated by commas, in `correlationKey` to match a message on all of them. The reserved name `businessId` stands for the instance's business id, set when the instance is started (`BusinessId` on `POST /Execution/start` or on the message that starts it):
 
 ```xml

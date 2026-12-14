@@ -97,6 +97,7 @@ Every release that introduces user-visible changes MUST update the version-pinne
 - `website/src/content/docs/guides/topology-single-postgres.md`, `topology-scalable.md` (image tags, `fleans-<version>.tgz`)
 - `website/src/content/docs/guides/javascript-script-tasks.md`, `camunda-external-tasks.md` (plugin image tag)
 - `website/src/content/docs/guides/writing-custom-tasks.mdx` (`Fleans.ExternalTasks.Sdk --version`)
+- `website/src/content/docs/guides/gitops.md` (`Fleans.Cli --version`)
 - `website/src/content/docs/reference/assistant-backend-contract.md` (`fleans.engineVersion` example)
 - `website/src/content/docs/reference/self-hosting.md` (`PackageReference` versions, `dotnet add package --version` and the verify path)
 - `website/src/content/docs/reference/load-testing.md` (the `tests/load` tarball of the release)

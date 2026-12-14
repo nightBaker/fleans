@@ -9,12 +9,17 @@ and deploys only the ones that changed. Running it again on the same commit chan
 you can run it on every push or every few minutes.
 
 ```bash
-dotnet tool install --global Fleans.Cli
+dotnet tool install --global Fleans.Cli --version 1.0.4-beta
 
 fleans validate processes/
 fleans plan processes/ --server https://fleans.example.com
 fleans apply processes/ --server https://fleans.example.com
 ```
+
+:::note[Since v1.0.4-beta]
+The CLI is released with the engine: install the version that matches your server. The version is
+required in the install command until 1.0.0, because without it `dotnet tool install` looks only for stable releases.
+:::
 
 ## Commands
 
@@ -131,7 +136,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - run: dotnet tool install --global Fleans.Cli
+      - run: dotnet tool install --global Fleans.Cli --version 1.0.4-beta
       - run: fleans validate processes/
       - run: fleans apply processes/
         env:
@@ -170,7 +175,7 @@ spec:
                 - |
                   set -e
                   git clone --depth 1 --branch "$BRANCH" "$REPOSITORY" /work
-                  dotnet tool install --tool-path /tools Fleans.Cli
+                  dotnet tool install --tool-path /tools Fleans.Cli --version 1.0.4-beta
                   cd /work
                   FLEANS_COMMIT=$(git rev-parse HEAD) FLEANS_REPOSITORY="$REPOSITORY" /tools/fleans apply processes/
               env:
