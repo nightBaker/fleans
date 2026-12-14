@@ -18,7 +18,9 @@ count as pending. By default, pending requests alone return `0`. Use `apply --de
 to return `3` when approvals are pending and no deployment failed.
 
 When the server requires deploy approvals, `apply` submits deployment requests instead; the same
-file is never submitted twice while its request is open.
+file is never submitted twice while its request is open. Calls the API answers with `429` or
+`503` are retried up to 4 times, after 1, 2, 4 and 8 seconds or as long as `Retry-After` asks
+(at most a minute).
 
 Authentication: a bearer token in `FLEANS_TOKEN`, or OAuth2 client credentials with
 `--token-url`, `--client-id` and the secret in `FLEANS_CLIENT_SECRET`.

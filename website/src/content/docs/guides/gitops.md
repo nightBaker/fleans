@@ -29,6 +29,11 @@ current directory is used. Exit codes: `0` success, `1` a file or a deploy faile
 pending (`plan --detailed-exitcode`), `3` approvals pending (`apply --detailed-exitcode`),
 `64` wrong arguments.
 
+When the API answers `429` (rate limit) or `503` (overloaded), the CLI waits and sends the call
+again, up to 4 times. It waits 1, 2, 4 and 8 seconds, or longer when the `Retry-After` header
+asks, but at most a minute per try. A first `apply` of many files therefore gets past a rate
+limit whose window is a minute or less; with a longer window, run `apply` again once it resets.
+
 **One process per file.** Fleans deploys one process per BPMN file: the one marked
 `isExecutable="true"`, else the first with a start event. A file with two executable processes
 is rejected; split it.
@@ -67,7 +72,7 @@ count as pending. By default, pending requests alone return `0`. Use `apply --de
 to return `3` when approvals are pending and no deployment failed.
 
 When the server requires [deploy approvals](/fleans/guides/deployments/), `POST
-/Definitions/deploy` answers `409` and `apply` submits a
+/Definitions/deploy` answers `409` with the code `approvals-required`, and `apply` submits a
 [deployment request](/fleans/reference/api/#deployment-request-endpoints) for each changed file
 instead. The request's note names the file and, when the CI system provides them, the commit and
 the repository, for example `fleans apply: processes/order.bpmn at 3f2c9e1

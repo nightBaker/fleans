@@ -85,7 +85,7 @@ namespace Fleans.Api.Controllers
             }
             catch (DeploymentApprovalRequiredException ex)
             {
-                return Conflict(new ErrorResponse(ex.Message));
+                return Conflict(new ErrorResponse(ex.Message, DeploymentApprovalRequiredException.ErrorCode));
             }
             catch (Exception ex) when (ex.GetType() == typeof(InvalidOperationException) || ex is ArgumentException)
             {

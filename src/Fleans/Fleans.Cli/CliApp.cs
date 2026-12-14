@@ -16,7 +16,7 @@ internal static class CliApp
 
     public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter error,
         Func<string, string?> env, HttpMessageHandler? handler = null, string? workingDirectory = null,
-        CancellationToken ct = default)
+        Func<TimeSpan, CancellationToken, Task>? delay = null, CancellationToken ct = default)
     {
         if (args is ["--help" or "-h" or "help"])
         {
@@ -72,7 +72,7 @@ internal static class CliApp
             BaseAddress = new Uri(options.Server!.EndsWith('/') ? options.Server : options.Server + "/"),
             Timeout = TimeSpan.FromMinutes(2),
         };
-        var api = new FleansApiClient(http, options.Auth);
+        var api = new FleansApiClient(http, options.Auth, delay);
 
         List<PlanEntry> plan;
         try

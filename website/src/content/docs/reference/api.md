@@ -115,7 +115,11 @@ This reads the `.bpmn` file, JSON-escapes it with `jq -Rs`, and sends it to the 
 
 **Custom-task inputs** — the same `400` rejects a custom task whose inputs don't fit [its plugin's parameters](/fleans/concepts/custom-tasks/#the-input-contract), naming each one. When the check can't run, for example because no worker of the task's type is connected, the deploy succeeds and the response's `warnings` array says so. It is empty otherwise.
 
-**Conflict (409)** — returned when the cluster requires deploy approvals (`Fleans__Deployments__RequiredApprovals` above `0`). Submit a [deployment request](#deployment-request-endpoints) instead.
+**Conflict (409)** — returned when the cluster requires deploy approvals (`Fleans__Deployments__RequiredApprovals` above `0`). Submit a [deployment request](#deployment-request-endpoints) instead. The body carries `"code": "approvals-required"`, so a client can tell this case from any other `409`:
+
+```json
+{ "error": "This cluster requires 2 approval(s) per deployment. Submit a deployment request instead (…)", "code": "approvals-required" }
+```
 
 ### Disabling and enabling a process
 

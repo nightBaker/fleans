@@ -24,8 +24,11 @@ public class CliAppTests
     [TestCleanup]
     public void Cleanup() => _dir.Dispose();
 
+    private readonly List<TimeSpan> _waits = new();
+
     private Task<int> Run(params string[] args) =>
-        CliApp.RunAsync(args, _out, _err, name => _env.GetValueOrDefault(name), _api, _dir.Path);
+        CliApp.RunAsync(args, _out, _err, name => _env.GetValueOrDefault(name), _api, _dir.Path,
+            (wait, _) => { _waits.Add(wait); return Task.CompletedTask; });
 
     /// <summary>Three processes: one the server lacks, one it runs older, one it runs as is.</summary>
     private void ThreeProcesses()
@@ -206,6 +209,42 @@ public class CliAppTests
         Assert.IsTrue(_api.Requests.Where(r => r.PathAndQuery.StartsWith("/api/", StringComparison.Ordinal))
             .All(r => r.Authorization == "Bearer issued-token"));
         StringAssert.Contains(_api.Requests.Last().Body!, "\"requestedBy\":null");
+    }
+
+    [TestMethod]
+    public async Task Apply_WhenADeployConflictIsNotAboutApprovals_ReportsItAndSubmitsNoRequest()
+    {
+        _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
+        _api.DeployConflicts = true;
+
+        Assert.AreEqual(CliApp.Failure, await Run("apply"));
+
+        StringAssert.Contains(_err.ToString(), "error: order-process (p.bpmn): HTTP 409: The request conflicts with the current state.");
+        Assert.IsFalse(_api.Requests.Any(r => r.PathAndQuery == "/api/Deployments/requests"));
+    }
+
+    [TestMethod]
+    public async Task Apply_WhenRateLimited_WaitsAsTheServerAsks_AndRetries()
+    {
+        _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
+        _api.Throttled = 2;
+
+        Assert.AreEqual(CliApp.Success, await Run("apply"), _err.ToString());
+
+        CollectionAssert.AreEqual(new[] { TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3) }, _waits);
+        StringAssert.Contains(_out.ToString(), "order-process: deployed v1");
+    }
+
+    [TestMethod]
+    public async Task Apply_WhenStillRateLimitedAfterTheLastRetry_Fails()
+    {
+        _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
+        _api.Throttled = 100;
+
+        Assert.AreEqual(CliApp.Failure, await Run("apply"));
+
+        Assert.AreEqual(FleansApiClient.MaxRetries, _waits.Count);
+        StringAssert.Contains(_err.ToString(), "HTTP 429");
     }
 
     [TestMethod]

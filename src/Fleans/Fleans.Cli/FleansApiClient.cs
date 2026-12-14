@@ -10,10 +10,22 @@ namespace Fleans.Cli;
 /// The calls <c>fleans plan</c> and <c>apply</c> make to a Fleans API:
 /// <c>GET /Definitions/latest</c>, <c>POST /Definitions/deploy</c> and <c>POST /Deployments/requests</c>.
 /// </summary>
-internal sealed class FleansApiClient(HttpClient http, ApiAuth auth)
+internal sealed class FleansApiClient(HttpClient http, ApiAuth auth, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
     /// <summary><c>GET /Definitions/latest</c> takes at most this many keys per request.</summary>
     public const int MaxKeysPerRequest = 100;
+
+    /// <summary>A rate-limited (429) or overloaded (503) call is sent again at most this many times.</summary>
+    public const int MaxRetries = 4;
+
+    /// <summary>The longest wait between tries, whatever <c>Retry-After</c> asks for.</summary>
+    public static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(60);
+
+    /// <summary>The <c>code</c> of the API's 409 when the cluster deploys only through approved requests.</summary>
+    public const string ApprovalsRequiredCode = "approvals-required";
+
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay =
+        delay ?? ((TimeSpan wait, CancellationToken ct) => Task.Delay(wait, ct));
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private string? _bearer;
@@ -25,7 +37,7 @@ internal sealed class FleansApiClient(HttpClient http, ApiAuth auth)
         foreach (var batch in keys.Chunk(MaxKeysPerRequest))
         {
             var query = string.Join("&", batch.Select(k => "keys=" + Uri.EscapeDataString(k)));
-            using var response = await SendAsync(HttpMethod.Get, "Definitions/latest?" + query, null, ct);
+            using var response = await SendAsync(HttpMethod.Get, "Definitions/latest?" + query, () => null, ct);
             await EnsureSuccessAsync(response, ct);
             foreach (var version in await response.Content.ReadFromJsonAsync<List<RemoteVersion>>(Json, ct) ?? [])
                 latest[version.ProcessDefinitionKey] = version;
@@ -35,13 +47,15 @@ internal sealed class FleansApiClient(HttpClient http, ApiAuth auth)
 
     /// <summary>
     /// <c>POST /Definitions/deploy</c>. Returns <c>null</c> when the server requires deploy approvals
-    /// (409): the file then goes through <see cref="SubmitRequestAsync"/>.
+    /// (409 with the code <c>approvals-required</c>): the file then goes through
+    /// <see cref="SubmitRequestAsync"/>. Any other 409 is an error.
     /// </summary>
     public async Task<DeployResult?> DeployAsync(string bpmnXml, CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Post, "Definitions/deploy",
-            JsonContent.Create(new { bpmnXml }, options: Json), ct);
-        if (response.StatusCode == HttpStatusCode.Conflict)
+            () => JsonContent.Create(new { bpmnXml }, options: Json), ct);
+        var error = await ReadErrorAsync(response, ct);
+        if (response.StatusCode == HttpStatusCode.Conflict && error?.Code == ApprovalsRequiredCode)
             return null;
         await EnsureSuccessAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<DeployResult>(Json, ct)
@@ -56,20 +70,62 @@ internal sealed class FleansApiClient(HttpClient http, ApiAuth auth)
         string? requestedBy, CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Post, "Deployments/requests",
-            JsonContent.Create(new { bpmnXml, comment, deployDisabled, requestedBy }, options: Json), ct);
+            () => JsonContent.Create(new { bpmnXml, comment, deployDisabled, requestedBy }, options: Json), ct);
         await EnsureSuccessAsync(response, ct);
         var request = await response.Content.ReadFromJsonAsync<RequestResult>(Json, ct)
             ?? throw new FleansApiException(response.StatusCode, "empty response");
         return request with { AlreadyOpen = response.StatusCode == HttpStatusCode.OK };
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, HttpContent? content, CancellationToken ct)
+    // Sends again on 429 and 503, after Retry-After when the server gives one and otherwise after
+    // 1, 2, 4 and 8 seconds: a large first apply can outrun the API's rate limit. A message can be
+    // sent only once, so each try builds its own.
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Func<HttpContent?> content, CancellationToken ct)
     {
-        using var message = new HttpRequestMessage(method, path) { Content = content };
-        var bearer = await GetBearerAsync(ct);
-        if (bearer is not null)
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
-        return await http.SendAsync(message, ct);
+        for (var attempt = 0; ; attempt++)
+        {
+            using var message = new HttpRequestMessage(method, path) { Content = content() };
+            var bearer = await GetBearerAsync(ct);
+            if (bearer is not null)
+                message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            var response = await http.SendAsync(message, ct);
+            if (attempt >= MaxRetries
+                || response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable))
+                return response;
+
+            var wait = RetryDelay(response, attempt);
+            response.Dispose();
+            await _delay(wait, ct);
+        }
+    }
+
+    internal static TimeSpan RetryDelay(HttpResponseMessage response, int attempt)
+    {
+        // Never less than the backoff: a limiter rounds a wait under a second down to Retry-After: 0.
+        var backoff = TimeSpan.FromSeconds(1 << attempt);
+        var retryAfter = response.Headers.RetryAfter;
+        var asked = retryAfter?.Delta
+            ?? (retryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : TimeSpan.Zero);
+        var wait = asked > backoff ? asked : backoff;
+        return wait > MaxRetryDelay ? MaxRetryDelay : wait;
+    }
+
+    private sealed record ApiError(string? Error, string? Code);
+
+    // The API's { error, code } body of a failed answer, or null when it has none.
+    private static async Task<ApiError?> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.IsSuccessStatusCode)
+            return null;
+        try
+        {
+            await response.Content.LoadIntoBufferAsync(ct);
+            return await response.Content.ReadFromJsonAsync<ApiError>(Json, ct);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private async Task<string?> GetBearerAsync(CancellationToken ct)
@@ -90,7 +146,7 @@ internal sealed class FleansApiClient(HttpClient http, ApiAuth auth)
             form["scope"] = auth.Scope;
         using var response = await http.PostAsync(auth.TokenUrl, new FormUrlEncodedContent(form), ct);
         if (!response.IsSuccessStatusCode)
-            throw new FleansApiException(response.StatusCode, "the token endpoint refused the client credentials");
+            throw new FleansApiException(response.StatusCode, "the token endpoint gave no token");
         var token = await response.Content.ReadFromJsonAsync<TokenResponse>(ct);
         if (string.IsNullOrEmpty(token?.AccessToken))
             throw new FleansApiException(response.StatusCode, "the token endpoint returned no access_token");
