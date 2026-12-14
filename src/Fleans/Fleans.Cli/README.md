@@ -12,6 +12,11 @@ fleans plan processes/ --server https://fleans.example.com  # what would change
 fleans apply processes/ --server https://fleans.example.com # deploy what changed
 ```
 
+If the server reports a deployment error on a request, `apply` writes the error to stderr,
+continues processing the remaining files and exits with code `1`. Requests waiting for review
+count as pending. By default, pending requests alone return `0`. Use `apply --detailed-exitcode`
+to return `3` when approvals are pending and no deployment failed.
+
 When the server requires deploy approvals, `apply` submits deployment requests instead; the same
 file is never submitted twice while its request is open.
 

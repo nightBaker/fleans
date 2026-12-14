@@ -148,6 +148,37 @@ public class CliAppTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task Apply_WhenAnApprovedDeployFails_ReportsFailureAndContinuesWithOtherFiles(bool detailed)
+    {
+        ThreeProcesses();
+        _api.FailedDeployKey = "changed-process";
+
+        var exit = detailed
+            ? await Run("apply", "processes", "--deploy-disabled", "--detailed-exitcode")
+            : await Run("apply", "processes", "--deploy-disabled");
+
+        Assert.AreEqual(CliApp.Failure, exit);
+        StringAssert.Contains(_err.ToString(), "changed-process");
+        StringAssert.Contains(_err.ToString(), "Invalid expression");
+        StringAssert.Contains(_out.ToString(), "new-process: request");
+        StringAssert.Contains(_out.ToString(), "0 applied, 1 pending, 1 failed");
+    }
+
+    [TestMethod]
+    public async Task Apply_WithDetailedExitCode_ReturnsThreeForPendingReview()
+    {
+        _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
+        _api.RequestAlreadyOpen = true;
+
+        var exit = await Run("apply", "--deploy-disabled", "--detailed-exitcode");
+
+        Assert.AreEqual(3, exit);
+        StringAssert.Contains(_out.ToString(), "0 applied, 1 pending, 0 failed");
+    }
+
+    [TestMethod]
     public async Task Apply_DeployDisabled_GoesThroughARequest_WhichCarriesTheFlag()
     {
         _dir.Write("p.bpmn", TestBpmn.Process("order-process"));
