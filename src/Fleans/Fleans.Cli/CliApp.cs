@@ -36,13 +36,21 @@ internal static class CliApp
             return UsageError;
         }
 
+        var report = options.JsonOutput ? new JsonReport(options.Command, output) : null;
+        if (report is not null)
+            output = TextWriter.Null;
+
         var (files, errors) = BpmnFileSet.Load(options.Paths, workingDirectory ?? Directory.GetCurrentDirectory());
         foreach (var message in errors)
             error.WriteLine($"error: {message}");
         if (errors.Count > 0)
+        {
+            report?.Write(Failure, errors);
             return Failure;
+        }
         if (files.Count == 0)
         {
+            report?.Write(Success);
             output.WriteLine("No .bpmn files found.");
             return Success;
         }
@@ -50,7 +58,11 @@ internal static class CliApp
         if (options.Command == "validate")
         {
             foreach (var file in files)
+            {
+                report?.Add(file, "valid");
                 output.WriteLine($"ok  {file.ProcessKey}  {file.DisplayPath}");
+            }
+            report?.Write(Success);
             output.WriteLine($"{files.Count} file(s) valid.");
             return Success;
         }
@@ -70,17 +82,27 @@ internal static class CliApp
         }
         catch (Exception ex) when (IsServerError(ex))
         {
-            error.WriteLine($"error: could not read the server's versions: {ex.Message}");
+            var message = $"could not read the server's versions: {ex.Message}";
+            report?.Write(Failure, [message]);
+            error.WriteLine($"error: {message}");
             return Failure;
         }
 
         PrintPlan(plan, output);
         var changes = plan.Where(e => e.Change != Change.None).ToList();
 
-        if (options.Command == "plan")
-            return options.DetailedExitCode && changes.Count > 0 ? ChangesPending : Success;
+        if (report is not null)
+        {
+            foreach (var entry in plan)
+                if (options.Command == "plan" || entry.Change == Change.None)
+                    report.Add(entry.File, entry.Action, entry.Remote?.Version);
+        }
 
-        return await ApplyAsync(changes, api, options, env, output, error, ct);
+        var exitCode = options.Command == "plan"
+            ? (options.DetailedExitCode && changes.Count > 0 ? ChangesPending : Success)
+            : await ApplyAsync(changes, api, options, env, output, error, report, ct);
+        report?.Write(exitCode);
+        return exitCode;
     }
 
     // What a call to the server can fail with: an error answer, no answer, or an answer that is
@@ -106,7 +128,7 @@ internal static class CliApp
     }
 
     private static async Task<int> ApplyAsync(List<PlanEntry> changes, FleansApiClient api, CliOptions options,
-        Func<string, string?> env, TextWriter output, TextWriter error, CancellationToken ct)
+        Func<string, string?> env, TextWriter output, TextWriter error, JsonReport? report, CancellationToken ct)
     {
         if (changes.Count == 0)
         {
@@ -132,6 +154,8 @@ internal static class CliApp
                 {
                     if (await api.DeployAsync(file.Xml, ct) is { } deployed)
                     {
+                        report?.Add(file, entry.Action, entry.Remote?.Version,
+                            deployed.Unchanged ? "unchanged" : "deployed", deployed.Version, warnings: deployed.Warnings);
                         output.WriteLine(deployed.Unchanged
                             ? $"{deployed.ProcessDefinitionKey}: already v{deployed.Version}, nothing deployed"
                             : $"{deployed.ProcessDefinitionKey}: deployed v{deployed.Version}");
@@ -145,21 +169,26 @@ internal static class CliApp
 
                 var request = await api.SubmitRequestAsync(file.Xml, options.Comment ?? DefaultComment(file, env),
                     options.DeployDisabled, requestedBy, ct);
+                var status = request.DeployError is not null ? "failed"
+                    : request.Status == "Deployed" ? "deployed" : "pending";
+                report?.Add(file, entry.Action, entry.Remote?.Version, status,
+                    request.DeployedVersion, request.Id, request.Warnings, request.DeployError);
                 PrintWarnings(request.Warnings, output);
-                if (request.DeployError is not null)
+                if (status == "failed")
                 {
                     failed++;
                     error.WriteLine($"error: {file.ProcessKey} ({file.DisplayPath}), request {request.Id}: {request.DeployError}");
                     continue;
                 }
 
-                if (request.Status != "Deployed")
+                if (status == "pending")
                     pending++;
                 output.WriteLine(DescribeRequest(request));
             }
             catch (Exception ex) when (IsServerError(ex))
             {
                 failed++;
+                report?.Add(file, entry.Action, entry.Remote?.Version, "failed", error: ex.Message);
                 error.WriteLine($"error: {file.ProcessKey} ({file.DisplayPath}): {ex.Message}");
             }
         }
@@ -218,6 +247,13 @@ internal enum Change { None, Create, Update }
 
 internal sealed record PlanEntry(BpmnFile File, RemoteVersion? Remote, Change Change)
 {
+    public string Action => Change switch
+    {
+        Change.Create => "create",
+        Change.Update => "update",
+        _ => "unchanged",
+    };
+
     public static PlanEntry For(BpmnFile file, RemoteVersion? remote) => new(file, remote,
         remote is null ? Change.Create
         : string.Equals(remote.BpmnSha256, file.Sha256, StringComparison.OrdinalIgnoreCase) ? Change.None

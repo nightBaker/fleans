@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Fleans.Cli.Tests;
 
 [TestClass]
@@ -297,5 +299,84 @@ public class CliAppTests
 
         Assert.AreEqual(CliApp.UsageError, await Run("plan"));
         StringAssert.Contains(_err.ToString(), "--server");
+    }
+
+    [TestMethod]
+    public async Task JsonPlan_ReportsActionsAndCurrentVersions()
+    {
+        ThreeProcesses();
+
+        var exit = await Run("plan", "processes", "--output", "json", "--detailed-exitcode");
+
+        Assert.AreEqual(CliApp.ChangesPending, exit);
+        using var document = JsonDocument.Parse(_out.ToString());
+        var result = document.RootElement;
+        Assert.AreEqual(exit, result.GetProperty("exitCode").GetInt32());
+        var workflows = result.GetProperty("workflows").EnumerateArray()
+            .ToDictionary(w => w.GetProperty("key").GetString()!);
+        Assert.AreEqual("create", workflows["new-process"].GetProperty("action").GetString());
+        Assert.AreEqual("update", workflows["changed-process"].GetProperty("action").GetString());
+        Assert.AreEqual(3, workflows["changed-process"].GetProperty("currentVersion").GetInt32());
+        Assert.AreEqual("unchanged", workflows["same-process"].GetProperty("action").GetString());
+    }
+
+    [TestMethod]
+    public async Task JsonApply_ReportsPendingAndFailedRequestsInOneDocument()
+    {
+        ThreeProcesses();
+        _api.FailedDeployKey = "changed-process";
+
+        var exit = await Run("apply", "processes", "--output", "json", "--deploy-disabled");
+
+        Assert.AreEqual(CliApp.Failure, exit);
+        using var document = JsonDocument.Parse(_out.ToString());
+        var summary = document.RootElement.GetProperty("summary");
+        Assert.AreEqual(1, summary.GetProperty("pending").GetInt32());
+        Assert.AreEqual(1, summary.GetProperty("failed").GetInt32());
+        Assert.AreEqual(1, summary.GetProperty("unchanged").GetInt32());
+        var failed = document.RootElement.GetProperty("workflows").EnumerateArray()
+            .Single(w => w.GetProperty("status").GetString() == "failed");
+        Assert.AreEqual("Invalid expression", failed.GetProperty("error").GetString());
+        Assert.AreNotEqual(Guid.Empty, failed.GetProperty("requestId").GetGuid());
+    }
+
+    [TestMethod]
+    public async Task JsonApply_ReportsDeployedVersionWithoutCredentialsOrXml()
+    {
+        _dir.Write("order.bpmn", TestBpmn.Process("order-process"));
+        _env["FLEANS_TOKEN"] = "private-token";
+
+        var exit = await Run("apply", "--output", "json");
+
+        Assert.AreEqual(CliApp.Success, exit);
+        using var document = JsonDocument.Parse(_out.ToString());
+        var workflow = document.RootElement.GetProperty("workflows")[0];
+        Assert.AreEqual("deployed", workflow.GetProperty("status").GetString());
+        Assert.AreEqual(1, workflow.GetProperty("deployedVersion").GetInt32());
+        Assert.DoesNotContain("private-token", _out.ToString());
+        Assert.IsFalse(workflow.TryGetProperty("xml", out _));
+    }
+
+    [TestMethod]
+    [DataRow("validate", false)]
+    [DataRow("plan", true)]
+    public async Task JsonErrors_AreMachineReadable(string command, bool serverError)
+    {
+        _dir.Write("order.bpmn", serverError ? TestBpmn.Process("order-process") : "<broken>");
+        _api.ServesHtml = serverError;
+
+        var exit = await Run(command, "--output", "json");
+
+        Assert.AreEqual(CliApp.Failure, exit);
+        using var document = JsonDocument.Parse(_out.ToString());
+        Assert.AreEqual(1, document.RootElement.GetProperty("errors").GetArrayLength());
+        Assert.IsFalse(string.IsNullOrEmpty(_err.ToString()));
+    }
+
+    [TestMethod]
+    public async Task UnsupportedOutputFormat_IsRejectedBeforeDeployment()
+    {
+        Assert.AreEqual(CliApp.UsageError, await Run("apply", "--output", "yaml"));
+        Assert.IsEmpty(_api.Requests);
     }
 }
