@@ -14,7 +14,7 @@ Request bodies are JSON; property names in requests are case-insensitive (`Workf
 | `/Definitions/deploy` | POST | `{"BpmnXml":"<raw BPMN XML string>"}` |
 | `/Definitions/disable` | POST | `{"ProcessDefinitionKey":"my-process"}` — stops the process key from starting new instances. See [Disabling and enabling a process](#disabling-and-enabling-a-process). |
 | `/Definitions/enable` | POST | `{"ProcessDefinitionKey":"my-process"}` — lets the process key start instances again. |
-| `/Execution/start` | POST | `{"WorkflowId":"process-id"}` or `{"WorkflowId":"process-id","Variables":{"key":"value"},"BusinessId":"order-123"}` — `BusinessId` is optional (see [Business id](#business-id)); `Variables` is optional; when provided, the variables are merged into the root scope **before** the workflow starts (required for message event sub-processes that resolve correlation keys from variables at scope entry). Answers `200 {"workflowInstanceId":"guid"}`; `202` with the same body when the start outlasted the 30 s call timeout and may still be running — look the instance up by that id instead of retrying, which would start a second one |
+| `/Execution/start` | POST | `{"WorkflowId":"process-id"}` or `{"WorkflowId":"process-id","Variables":{"key":"value"},"BusinessId":"order-123"}` — `BusinessId` is optional (see [Business id](#business-id)); send `"ProcessDefinitionId":"process-id:3:…"` in place of `WorkflowId` to start exactly that version (see [Starting a specific version](#starting-a-specific-version)); `Variables` is optional; when provided, the variables are merged into the root scope **before** the workflow starts (required for message event sub-processes that resolve correlation keys from variables at scope entry). Answers `200 {"workflowInstanceId":"guid"}`; `202` with the same body when the start outlasted the 30 s call timeout and may still be running — look the instance up by that id instead of retrying, which would start a second one |
 | `/Execution/message` | POST | `{"MessageName":"...", "CorrelationKey":"...", "Variables":{}, "BusinessId":"...", "IdempotencyKey":"..."}` or `"CorrelationKeys":{"name":"value"}` in place of `CorrelationKey` — see [Scoping a message](#scoping-a-message-to-a-business-id). `BusinessId` is optional: a running instance receives the message only if it has that business id, and instances a message start event creates get it; a delivered message leaves the instance's business id unchanged. `IdempotencyKey` is optional and makes the request safe to retry — see [Retrying a message](#retrying-a-message) |
 | `/Execution/signal` | POST | `{"SignalName":"..."}` — not deduplicated: a retry starts signal-start processes again |
 | `/Execution/complete-activity` | POST | `{"WorkflowInstanceId":"guid", "ActivityId":"activity-id", "Variables":{}, "ActivityInstanceId":"guid"}` — `ActivityInstanceId` is optional; with it a repeated completion is ignored (external workers, see [External workers (gRPC)](/fleans/guides/external-workers/)) |
@@ -236,6 +236,8 @@ Content-Type: application/json
 
 `BusinessId` is optional. It is a business identifier for the instance, such as an order number or a contract id. See [Business id](#business-id).
 
+`WorkflowId` is the process key and starts its latest version. To start one particular version, send `ProcessDefinitionId` instead; send exactly one of the two. See [Starting a specific version](#starting-a-specific-version).
+
 **Success response (200)**
 
 ```json
@@ -246,9 +248,38 @@ Content-Type: application/json
 
 **Error responses**
 
-- **400** — `{"error": "WorkflowId is required"}`, or an invalid `BusinessId` (ProblemDetails; empty or whitespace, leading or trailing whitespace, control characters such as CR/LF or tab, or longer than 256 characters)
+- **400** — `{"error": "WorkflowId or ProcessDefinitionId is required"}`, `{"error": "Send either WorkflowId or ProcessDefinitionId, not both"}`, or an invalid `BusinessId` (ProblemDetails; empty or whitespace, leading or trailing whitespace, control characters such as CR/LF or tab, or longer than 256 characters)
 - **404** — the process key was never deployed (ProblemDetails, `detail`: `Workflow with id 'my-process' is not registered. …`)
 - **409** — the process key is disabled (ProblemDetails, `detail`: `Process 'my-process' is disabled. Enable it before creating new instances.`)
+
+#### Starting a specific version
+
+`WorkflowId` always starts the latest version. If a new version is deployed between the moment a client looks the process up and the moment it starts it, the client gets the new version. A client that records which version it started, retries a start, or keeps starting an older version while a new one is being checked can pin the version with `ProcessDefinitionId`, as Camunda 7 clients do with `POST /process-definition/{id}/start`:
+
+1. Look up the version's id: `GET /Definitions?filters=ProcessDefinitionKey==my-process&sorts=-Version&pageSize=1` returns the latest version, with its `processDefinitionId`.
+2. Store that id with your own record, such as the order.
+3. Start it, and on a retry start it again with the same id:
+
+```json
+POST /Execution/start
+Content-Type: application/json
+
+{
+  "ProcessDefinitionId": "my-process:3:20261214T093000.0000000Z",
+  "Variables": { "amount": 100 },
+  "BusinessId": "order-123"
+}
+```
+
+The instance runs that version even when a newer one has been deployed since. Its `processDefinitionId` on `GET /Instances/{id}/state` and `GET /Definitions/{key}/instances` is the one you sent. The responses and the timeout are the same as for a start by key, and so is the permission (operator role):
+
+| Case | Response |
+|---|---|
+| Started | `200 {"workflowInstanceId":"…"}` |
+| The start outlasted the 30 s call timeout | `202 {"workflowInstanceId":"…"}` — look the instance up by that id instead of retrying |
+| `ProcessDefinitionId` is not in the form `{key}:{version}:{timestamp}` | `400` ProblemDetails, `detail`: `Invalid ProcessDefinitionId format: '…'` |
+| No such version is deployed | `404` ProblemDetails, `detail`: `Process definition with id '…' is not registered.` (a start by an unknown key says `Workflow with id '…' is not registered.`) |
+| The process is disabled | `409` ProblemDetails, the same as a start by key. Disabling applies to the whole key, so no version of it starts |
 
 #### Business id
 

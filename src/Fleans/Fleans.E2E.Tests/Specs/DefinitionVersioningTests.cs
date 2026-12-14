@@ -1,3 +1,4 @@
+using System.Net;
 using Fleans.Application.QueryModels;
 using Fleans.E2E.Tests.ApiClient;
 using Fleans.E2E.Tests.Infrastructure;
@@ -99,6 +100,46 @@ public class DefinitionVersioningTests : WorkflowE2ETestBase
         // A version that was never deployed lists nothing.
         var v3Page = await ApiClient.GetInstancesPageByKeyAndVersionAsync(key, 3);
         Assert.AreEqual(0, v3Page.TotalCount);
+    }
+
+    [TestMethod]
+    public async Task StartByProcessDefinitionId_RunsThatVersion_EvenAfterANewerDeploy()
+    {
+        // #1239: resolve v1's id, deploy v2, start by v1's id → the instance runs v1.
+        var key = $"pinned-order-{Guid.NewGuid():N}"[..24];
+        await ApiClient.DeployAsync(LoadWithKey("versioned-order-v1.bpmn", ("versioned-order", key)));
+        var v1Id = (await ApiClient.ListDefinitionsAsync($"ProcessDefinitionKey=={key}"))
+            .Items.Single(d => d.Version == 1).ProcessDefinitionId;
+        var v2 = await ApiClient.DeployAsync(LoadWithKey("versioned-order-v2.bpmn", ("versioned-order", key)));
+        Assert.AreEqual(2, v2.Version);
+
+        var pinned = (await ApiClient.StartByDefinitionIdAsync(v1Id)).WorkflowInstanceId;
+
+        var blocked = await WaitForActive(pinned, "approve");
+        Assert.AreEqual(v1Id, blocked.ProcessDefinitionId);
+        blocked.AssertCompletedActivities("start", "v1Prepare");
+        blocked.AssertNotCompleted("v2Prepare");
+
+        // The per-key listing reports the requested version.
+        var listed = await ApiClient.WaitForInstancesPageAsync(
+            t => ApiClient.GetInstancesPageByKeyAsync(key, ct: t),
+            p => SameIds(p, pinned),
+            $"{key} lists the pinned instance");
+        Assert.AreEqual(v1Id, listed.Items.Single().ProcessDefinitionId);
+
+        await CompleteUserTask(pinned, "approve");
+        var final = await ApiClient.WaitForCompletionAsync(pinned);
+        final.AssertCompletedActivities("start", "v1Prepare", "approve", "v1Finish", "v1End");
+        final.AssertVariableEquals("finishedBy", "v1");
+
+        // A disabled process refuses a pinned start too (409); the key is this run's own.
+        using (var disable = await ApiClient.DisableAsync(key))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, disable.StatusCode);
+        }
+        using var rejected = await ApiClient.StartByDefinitionIdRawAsync(v1Id);
+        Assert.AreEqual(HttpStatusCode.Conflict, rejected.StatusCode);
+        StringAssert.Contains(await rejected.Content.ReadAsStringAsync(), "disabled");
     }
 
     [TestMethod]

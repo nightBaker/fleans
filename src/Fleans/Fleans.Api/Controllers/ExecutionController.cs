@@ -24,18 +24,27 @@ namespace Fleans.Api.Controllers
         [HttpPost("start", Name = "StartWorkflow")]
         public async Task<IActionResult> StartWorkflow([FromBody] StartWorkflowRequest request)
         {
-            if (request == null || string.IsNullOrWhiteSpace(request.WorkflowId))
+            var byKey = !string.IsNullOrWhiteSpace(request?.WorkflowId);
+            var byDefinitionId = !string.IsNullOrWhiteSpace(request?.ProcessDefinitionId);
+            if (byKey == byDefinitionId)
             {
-                return BadRequest(new ErrorResponse("WorkflowId is required"));
+                return BadRequest(new ErrorResponse(byKey
+                    ? "Send either WorkflowId or ProcessDefinitionId, not both"
+                    : "WorkflowId or ProcessDefinitionId is required"));
             }
 
-            var initialVariables = request.Variables != null
+            var initialVariables = request!.Variables != null
                 ? VariableConverter.ToExpandoObject(request.Variables)
                 : null;
 
             try
             {
-                var instanceId = await _commandService.StartWorkflow(request.WorkflowId, initialVariables, request.BusinessId);
+                // ProcessDefinitionId pins one version (#1239): a malformed id is a 400, an unknown
+                // one a 404 and a disabled process a 409, through GlobalExceptionHandler.
+                var instanceId = byDefinitionId
+                    ? await _commandService.StartWorkflowByProcessDefinitionId(
+                        request.ProcessDefinitionId!, request.BusinessId, initialVariables)
+                    : await _commandService.StartWorkflow(request.WorkflowId!, initialVariables, request.BusinessId);
                 return Ok(new StartWorkflowResponse(instanceId));
             }
             catch (StartOutcomeUnknownException ex)

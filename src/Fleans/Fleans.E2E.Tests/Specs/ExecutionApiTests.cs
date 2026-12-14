@@ -31,7 +31,27 @@ public class ExecutionApiTests : WorkflowE2ETestBase
     {
         using var response = await ApiClient.StartRawAsync("  ");
         Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
-        StringAssert.Contains(await response.Content.ReadAsStringAsync(), "WorkflowId is required");
+        StringAssert.Contains(await response.Content.ReadAsStringAsync(), "WorkflowId or ProcessDefinitionId is required");
+    }
+
+    [TestMethod]
+    public async Task Start_MalformedProcessDefinitionId_Returns400()
+    {
+        using var response = await ApiClient.StartByDefinitionIdRawAsync("api-disable-start-v1");
+        Assert.AreEqual(HttpStatusCode.BadRequest, response.StatusCode);
+        StringAssert.Contains(await response.Content.ReadAsStringAsync(), "Invalid ProcessDefinitionId format");
+    }
+
+    [TestMethod]
+    public async Task Start_UnknownProcessDefinitionId_Returns404_NamingTheVersion()
+    {
+        // Well-formed, but never deployed — the 404 names the version, not the key (#1239).
+        const string unknown = "no-such-process-1239:1:20260101T000000.0000000Z";
+        using var response = await ApiClient.StartByDefinitionIdRawAsync(unknown);
+        Assert.AreEqual(HttpStatusCode.NotFound, response.StatusCode);
+        // Read `detail` from the ProblemDetails: the raw JSON escapes the quotes around the id.
+        using var body = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        StringAssert.Contains(body.RootElement.GetProperty("detail").GetString()!, $"Process definition with id '{unknown}'");
     }
 
     [TestMethod]

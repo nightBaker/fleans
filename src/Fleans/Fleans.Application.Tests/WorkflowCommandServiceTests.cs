@@ -105,6 +105,15 @@ namespace Fleans.Application.Tests
         }
 
         [TestMethod]
+        public async Task StartWorkflowByProcessDefinitionId_MalformedId_ThrowsArgumentException_BeforeAnyGrainCall()
+        {
+            // Act & Assert — the API answers 400 (#1239)
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => _commandService.StartWorkflowByProcessDefinitionId("order-v1"));
+            _grainFactory.DidNotReceive().GetGrain<IProcessDefinitionGrain>(Arg.Any<string>(), Arg.Any<string?>());
+        }
+
+        [TestMethod]
         public async Task CompleteActivity_ShouldCallWorkflowInstance_WithCorrectParameters()
         {
             // Arrange

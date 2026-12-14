@@ -224,11 +224,13 @@ public partial class ProcessDefinitionGrain : Grain, IProcessDefinitionGrain
     public Task<IWorkflowDefinition?> GetStartableDefinition(string? processDefinitionId = null)
     {
         var key = this.GetPrimaryKeyString();
-        var latest = GetLatestDefinitionOrThrow(key);
-
-        var definition = latest;
-        if (processDefinitionId is not null && !_byId.TryGetValue(processDefinitionId, out definition))
+        // A named version is checked first, so an unknown id answers with its own message even
+        // when nothing is deployed under its key: a REST client tells it from an unknown key (#1239).
+        if (processDefinitionId is not null && !_byId.ContainsKey(processDefinitionId))
             throw new KeyNotFoundException($"Process definition with id '{processDefinitionId}' is not registered.");
+
+        var latest = GetLatestDefinitionOrThrow(key);
+        var definition = processDefinitionId is null ? latest : _byId[processDefinitionId];
 
         // Enabled/disabled is a property of the process key, held on its latest version.
         if (!latest.IsActive)
