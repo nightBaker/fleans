@@ -323,6 +323,26 @@ public abstract class EventStoreContractTests
     }
 
     [TestMethod]
+    public async Task Snapshot_UnusedCollections_CanBePopulatedAfterReactivation()
+    {
+        var store = await CreateStoreAsync();
+        var id = Guid.NewGuid();
+        await store.WriteSnapshotAsync(id, version: 1, CreateTestState(id));
+
+        var (restored, _) = await store.ReadSnapshotAsync(id);
+        Assert.IsNotNull(restored);
+        restored.RecordAppliedOperation("op", null);
+        restored.RecordMessageDelivery(id, "listener", "delivery");
+        await store.WriteSnapshotAsync(id, version: 2, restored);
+
+        var (reloaded, version) = await store.ReadSnapshotAsync(id);
+        Assert.IsNotNull(reloaded);
+        Assert.AreEqual(2, version);
+        Assert.IsTrue(reloaded.TryGetAppliedOperation("op", out _));
+        Assert.IsTrue(reloaded.IsMessageDeliveryApplied(id, "listener", "delivery"));
+    }
+
+    [TestMethod]
     public async Task WriteAndReadSnapshot_RoundTrip_KeepsVariableValues()
     {
         // Variables reach the snapshot through the production ExpandoObject codec
