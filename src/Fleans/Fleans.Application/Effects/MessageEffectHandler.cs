@@ -28,7 +28,7 @@ public partial class MessageEffectHandler : IEffectHandler
                 try
                 {
                     // Key building is inside the try too: an invalid key is a cleanup failure.
-                    var unsubMsgKey = MessageCorrelationKey.Build(unsubMsg.MessageName, unsubMsg.CorrelationKey);
+                    var unsubMsgKey = MessageCorrelationKey.BuildForValue(unsubMsg.MessageName, unsubMsg.CorrelationKey);
                     var unsubMsgGrain = context.GrainFactory.GetGrain<IMessageCorrelationGrain>(unsubMsgKey);
                     await unsubMsgGrain.Unsubscribe();
                 }
@@ -55,11 +55,11 @@ public partial class MessageEffectHandler : IEffectHandler
             // Key building is inside the try: an invalid key (e.g. empty correlation key) is a
             // registration-path failure and MUST route to FailActivity, not escape and stall
             // the workflow (#761).
-            var grainKey = MessageCorrelationKey.Build(subMsg.MessageName, subMsg.CorrelationKey);
+            var grainKey = MessageCorrelationKey.BuildForValue(subMsg.MessageName, subMsg.CorrelationKey);
             var corrGrain = context.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
 
             await context.PersistStateAsync(); // persist before external call
-            await corrGrain.Subscribe(subMsg.WorkflowInstanceId, subMsg.ActivityId, subMsg.HostActivityInstanceId);
+            await corrGrain.Subscribe(subMsg.WorkflowInstanceId, subMsg.ActivityId, subMsg.HostActivityInstanceId, subMsg.BusinessId);
             LogMessageSubscriptionRegistered(subMsg.ActivityId, subMsg.MessageName, subMsg.CorrelationKey);
         }
         // The persist found the instance retiring (#845): not a registration failure — the turn

@@ -176,6 +176,7 @@ internal static class FleanModelConfiguration
             // Unescaped key part of MessageName, so never longer than it.
             sub.Property(s => s.CorrelationKey).HasMaxLength(MessageCorrelationKey.MaxLength);
             sub.Property(s => s.ActivityId).HasMaxLength(256);
+            sub.Property(s => s.BusinessId).HasMaxLength(BusinessIdRules.MaxLength);
         });
 
         modelBuilder.Entity<SignalCorrelationState>(entity =>

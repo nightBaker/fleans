@@ -248,9 +248,9 @@
                         <div>
                             <FluentLabel Typo="Typography.Body" Weight="FontWeight.Bold">Correlation Key</FluentLabel>
                             <FluentTextField Value="@correlationKey" @oninput="OnCorrelationKeyInput" @onchange="OnCorrelationKeyChange"
-                                             Disabled="@ReadOnly" Placeholder="e.g. orderId" Style="width: 100%;" />
+                                             Disabled="@ReadOnly" Placeholder="e.g. orderId or businessId, signActionId" Style="width: 100%;" />
                             <FluentLabel Style="color: var(--neutral-foreground-hint); margin-top: 4px; font-size: 12px;">
-                                Variable name used to correlate incoming messages to this workflow instance
+                                Variable name used to correlate incoming messages to this workflow instance; list several, separated by commas, to match on all of them (businessId is the instance's business id)
                             </FluentLabel>
                         </div>
                     }
@@ -369,7 +369,7 @@
                                 <div>
                                     <FluentLabel Typo="Typography.Body" Weight="FontWeight.Bold">Correlation Key</FluentLabel>
                                     <FluentTextField Value="@correlationKey" @oninput="OnCorrelationKeyInput" @onchange="OnCorrelationKeyChange"
-                                                     Disabled="@ReadOnly" Placeholder="e.g. orderId" Style="width: 100%;" />
+                                                     Disabled="@ReadOnly" Placeholder="e.g. orderId or businessId, signActionId" Style="width: 100%;" />
                                 </div>
                             }
                         }

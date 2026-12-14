@@ -79,7 +79,8 @@ public class EfCoreMessageCorrelationGrainStorage : IGrainStorage
                     WorkflowInstanceId = state.Subscription.WorkflowInstanceId,
                     ActivityId = state.Subscription.ActivityId,
                     HostActivityInstanceId = state.Subscription.HostActivityInstanceId,
-                    CorrelationKey = state.Subscription.CorrelationKey
+                    CorrelationKey = state.Subscription.CorrelationKey,
+                    BusinessId = state.Subscription.BusinessId
                 };
             }
         }

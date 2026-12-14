@@ -56,7 +56,8 @@ namespace Fleans.Api.Controllers
             var variables = VariableConverter.ToExpandoObject(request.Variables);
 
             var result = await _commandService.SendMessage(
-                request.MessageName, request.CorrelationKey, variables, request.BusinessId, request.IdempotencyKey);
+                request.MessageName, request.CorrelationKey, variables, request.BusinessId, request.IdempotencyKey,
+                request.CorrelationKeys);
 
             if (!result.Delivered)
                 return NotFound(new ErrorResponse(

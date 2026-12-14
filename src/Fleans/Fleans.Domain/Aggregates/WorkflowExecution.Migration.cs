@@ -185,7 +185,7 @@ public partial class WorkflowExecution
                 // by then the grain runs on the target definition, which this aggregate does not.
                 registrations.Add(new SubscribeMessageEffect(
                     wait.Message!.Name, TryResolveCorrelationKey(wait.Message!, entry.ExecutionVariablesId) ?? string.Empty,
-                    _state.Id, wait.ActivityId, entry.ActivityInstanceId));
+                    _state.Id, wait.ActivityId, entry.ActivityInstanceId, _state.BusinessId));
                 break;
             case WaitKind.Signal:
                 registrations.Add(new SubscribeSignalEffect(wait.SignalName!, _state.Id, wait.ActivityId, entry.ActivityInstanceId));

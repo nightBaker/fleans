@@ -446,6 +446,10 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<string>("BusinessId")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("CorrelationKey")
                         .IsRequired()
                         .HasMaxLength(1024)
