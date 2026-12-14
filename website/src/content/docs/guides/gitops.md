@@ -43,6 +43,18 @@ is rejected; split it.
 even whitespace, makes a new version. If people on Windows edit the files, add
 `*.bpmn text eol=lf` to `.gitattributes` so line endings don't count as changes.
 
+## Markdown reports for pull requests
+
+Use `--output markdown` with `validate`, `plan` or `apply` to generate a review table.
+
+```bash
+fleans plan processes/ --server https://fleans.example.com --output markdown > plan.md
+```
+
+The CLI writes the report to stdout. Your CI job can publish it as a comment or save it
+as an artifact. The plan shows actions and current versions. The apply report also shows
+deployment results, versions and request IDs. Exit codes are the same as for text and JSON.
+
 ## JSON output for CI
 
 `validate`, `plan` and `apply` accept `--output json`. The default is `--output text`.

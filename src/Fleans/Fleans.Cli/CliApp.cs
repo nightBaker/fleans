@@ -36,7 +36,7 @@ internal static class CliApp
             return UsageError;
         }
 
-        var report = options.JsonOutput ? new JsonReport(options.Command, output) : null;
+        var report = options.OutputFormat == "text" ? null : new CliReport(options.Command, output, options.OutputFormat);
         if (report is not null)
             output = TextWriter.Null;
 
@@ -128,7 +128,7 @@ internal static class CliApp
     }
 
     private static async Task<int> ApplyAsync(List<PlanEntry> changes, FleansApiClient api, CliOptions options,
-        Func<string, string?> env, TextWriter output, TextWriter error, JsonReport? report, CancellationToken ct)
+        Func<string, string?> env, TextWriter output, TextWriter error, CliReport? report, CancellationToken ct)
     {
         if (changes.Count == 0)
         {
