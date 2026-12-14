@@ -11,15 +11,19 @@ internal static class MessageDelivery
     /// specific first (#1238):
     /// <list type="bullet">
     /// <item><paramref name="correlationKeys"/> with a <paramref name="businessId"/>: the composite of
-    /// both (a subscription keyed by <c>businessId</c> and the variables), then the variables alone.</item>
-    /// <item><paramref name="correlationKeys"/> alone: their composite, or the bare value when there is one.</item>
+    /// both (a subscription keyed by <c>businessId</c> and the variables), then, for two or more
+    /// variables, their composite alone.</item>
+    /// <item><paramref name="correlationKeys"/> alone: their composite. One entry alone is rejected:
+    /// a one-variable subscription is keyed by the value only, so its name could not be checked; that
+    /// send uses <paramref name="correlationKey"/>.</item>
     /// <item><paramref name="correlationKey"/>: its single value.</item>
     /// <item>Only a <paramref name="businessId"/>: the subscription keyed by <c>businessId</c> alone.</item>
     /// </list>
     /// Empty when the send names nothing to correlate by. Throws <see cref="ArgumentException"/>
     /// (HTTP 400) when both key forms are given, or <paramref name="correlationKeys"/> is empty, has
-    /// a blank name or value, or names <c>businessId</c> (that one comes only from
-    /// <paramref name="businessId"/>, so a caller's verified business id cannot be overridden).
+    /// a blank name or value, names <c>businessId</c> (that one comes only from
+    /// <paramref name="businessId"/>, so a caller's verified business id cannot be overridden), or has
+    /// one entry and no <paramref name="businessId"/>.
     /// </summary>
     public static List<string> CorrelationValues(
         string? correlationKey, IReadOnlyDictionary<string, string>? correlationKeys, string? businessId)
@@ -35,13 +39,18 @@ internal static class MessageDelivery
                     $"CorrelationKeys must not contain '{MessageCorrelationValue.BusinessIdName}'; pass it as BusinessId.",
                     nameof(correlationKeys));
 
+            if (correlationKeys.Count == 1 && businessId is null)
+                throw new ArgumentException(
+                    "CorrelationKeys with one entry needs a BusinessId (a key of businessId and that variable); " +
+                    "for a one-variable key, send CorrelationKey.", nameof(correlationKeys));
+
+            // Every value names its variables, so a name the subscription does not list never matches.
             var values = new List<string>();
             if (businessId is not null)
                 values.Add(MessageCorrelationValue.Composite(correlationKeys.Append(
                     KeyValuePair.Create(MessageCorrelationValue.BusinessIdName, businessId))));
-            values.Add(correlationKeys.Count == 1
-                ? Single(correlationKeys.Single())
-                : MessageCorrelationValue.Composite(correlationKeys));
+            if (correlationKeys.Count > 1)
+                values.Add(MessageCorrelationValue.Composite(correlationKeys));
             return values;
         }
 
@@ -49,13 +58,6 @@ internal static class MessageDelivery
             return [MessageCorrelationValue.Single(correlationKey)];
 
         return businessId is null ? [] : [MessageCorrelationValue.Single(businessId)];
-    }
-
-    private static string Single(KeyValuePair<string, string> pair)
-    {
-        if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
-            throw new ArgumentException("CorrelationKeys must not have an empty name or value.", "correlationKeys");
-        return MessageCorrelationValue.Single(pair.Value);
     }
 
     /// <summary>

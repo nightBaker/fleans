@@ -192,6 +192,22 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task CorrelationKeys_NameTheSubscriptionDoesNotList_IsNotDelivered()
+    {
+        // Arrange — a key of businessId and signActionId, and a one-variable key with the same value
+        await Deploy("names-composite", "businessId, signActionId");
+        var composite = await Start("names-composite", "ORDER-N", signActionId: "sign-8");
+
+        // Act — the right value under another name, with the right business id
+        var result = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: "ORDER-N", correlationKeys: Keys(("otherName", "sign-8")));
+
+        // Assert — names are part of every value CorrelationKeys can match (#1238)
+        Assert.IsFalse(result.Delivered);
+        await AssertWaiting(composite);
+    }
+
+    [TestMethod]
     public async Task SendMessage_InvalidCorrelationKeys_AreRejected()
     {
         // Arrange
@@ -206,6 +222,9 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
             MessageName, null, vars, correlationKeys: new Dictionary<string, string>()));
         await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
             MessageName, null, vars, correlationKeys: Keys(("signActionId", " "), ("tenantRef", "t"))));
+        // One entry without a business id: a one-variable key could not check its name
+        await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
+            MessageName, null, vars, correlationKeys: Keys(("signActionId", "s"))));
     }
 
     private static Dictionary<string, string> Keys(params (string Name, string Value)[] keys)
