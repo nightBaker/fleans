@@ -218,6 +218,21 @@ namespace Fleans.Application.Tests
         }
 
         [TestMethod]
+        public async Task GetStartableDefinition_UnknownVersionOfAnUnregisteredKey_NamesTheVersion()
+        {
+            // Arrange — a REST client tells an unknown version from an unknown key (#1239)
+            const string processDefinitionId = "never-deployed:1:20260101T000000.0000000Z";
+            var processGrain = _cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>("never-deployed");
+
+            // Act
+            var ex = await Assert.ThrowsAsync<KeyNotFoundException>(
+                () => processGrain.GetStartableDefinition(processDefinitionId));
+
+            // Assert
+            StringAssert.Contains(ex.Message, $"Process definition with id '{processDefinitionId}'");
+        }
+
+        [TestMethod]
         public async Task DeployVersion_ShouldPreserveMessages_WhenWorkflowHasMessageDefinitions()
         {
             // Arrange

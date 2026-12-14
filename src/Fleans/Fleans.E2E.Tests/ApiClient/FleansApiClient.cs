@@ -49,6 +49,25 @@ public sealed partial class FleansApiClient
         return started ?? throw new InvalidOperationException("Start returned an empty body.");
     }
 
+    /// <summary>POST /Execution/start with a ProcessDefinitionId: starts exactly that version (#1239).</summary>
+    public async Task<StartWorkflowResponse> StartByDefinitionIdAsync(
+        string processDefinitionId, CancellationToken ct = default)
+    {
+        using var response = await StartByDefinitionIdRawAsync(processDefinitionId, ct);
+        response.EnsureSuccessStatusCode();
+        var started = await response.Content.ReadFromJsonAsync<StartWorkflowResponse>(JsonOptions, ct);
+        return started ?? throw new InvalidOperationException("Start returned an empty body.");
+    }
+
+    /// <summary>POST /Execution/start with a ProcessDefinitionId, without <c>EnsureSuccessStatusCode</c>.</summary>
+    public Task<HttpResponseMessage> StartByDefinitionIdRawAsync(
+        string processDefinitionId, CancellationToken ct = default)
+        => _http.PostAsJsonAsync(
+            "/Execution/start",
+            new StartWorkflowRequest(null, ProcessDefinitionId: processDefinitionId),
+            JsonOptions,
+            ct);
+
     public async Task<HttpResponseMessage> DisableAsync(string processDefinitionKey, CancellationToken ct = default)
     {
         return await _http.PostAsJsonAsync(

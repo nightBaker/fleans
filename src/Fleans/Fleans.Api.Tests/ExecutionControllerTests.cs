@@ -40,6 +40,60 @@ public class ExecutionControllerTests
     }
 
     [TestMethod]
+    public async Task StartWorkflow_WithProcessDefinitionId_StartsThatVersion()
+    {
+        // Arrange — the client pins the version it resolved earlier (#1239)
+        const string v1 = "order:1:20260101T000000.0000000Z";
+        _commands.StartWorkflowByProcessDefinitionId(v1, "ORDER-1", Arg.Any<ExpandoObject?>())
+            .Returns(InstanceId);
+
+        // Act
+        var result = await _controller.StartWorkflow(new StartWorkflowRequest(
+            null, new() { ["product"] = "loan" }, "ORDER-1", ProcessDefinitionId: v1));
+
+        // Assert
+        var ok = Assert.IsInstanceOfType<OkObjectResult>(result);
+        Assert.AreEqual(InstanceId, ((StartWorkflowResponse)ok.Value!).WorkflowInstanceId);
+        await _commands.Received(1).StartWorkflowByProcessDefinitionId(v1, "ORDER-1",
+            Arg.Is<ExpandoObject?>(v => Equals(((IDictionary<string, object?>)v!)["product"], "loan")));
+        await _commands.DidNotReceiveWithAnyArgs().StartWorkflow(default!, default, default);
+    }
+
+    [TestMethod]
+    public async Task StartWorkflow_ByProcessDefinitionId_WhenTheStartTimesOut_Answers202WithTheInstanceId()
+    {
+        // Arrange
+        const string v1 = "order:1:20260101T000000.0000000Z";
+        _commands.StartWorkflowByProcessDefinitionId(v1, Arg.Any<string?>(), Arg.Any<ExpandoObject?>())
+            .Returns<Guid>(_ => throw new StartOutcomeUnknownException(InstanceId, new TimeoutException()));
+
+        // Act
+        var result = await _controller.StartWorkflow(new StartWorkflowRequest(null, ProcessDefinitionId: v1));
+
+        // Assert
+        var accepted = Assert.IsInstanceOfType<AcceptedResult>(result);
+        Assert.AreEqual(InstanceId, ((StartWorkflowResponse)accepted.Value!).WorkflowInstanceId);
+    }
+
+    [TestMethod]
+    [DataRow(null, null, "WorkflowId or ProcessDefinitionId is required")]
+    [DataRow("  ", " ", "WorkflowId or ProcessDefinitionId is required")]
+    [DataRow("order", "order:1:20260101T000000.0000000Z", "not both")]
+    public async Task StartWorkflow_WithoutExactlyOneOfTheIds_Answers400(
+        string? workflowId, string? processDefinitionId, string expectedError)
+    {
+        // Act
+        var result = await _controller.StartWorkflow(
+            new StartWorkflowRequest(workflowId, ProcessDefinitionId: processDefinitionId));
+
+        // Assert
+        var badRequest = Assert.IsInstanceOfType<BadRequestObjectResult>(result);
+        StringAssert.Contains(((ErrorResponse)badRequest.Value!).Error, expectedError);
+        await _commands.DidNotReceiveWithAnyArgs().StartWorkflow(default!, default, default);
+        await _commands.DidNotReceiveWithAnyArgs().StartWorkflowByProcessDefinitionId(default!, default, default);
+    }
+
+    [TestMethod]
     public async Task CompleteActivity_WithActivityInstanceId_CompletesThatInstance()
     {
         // Act

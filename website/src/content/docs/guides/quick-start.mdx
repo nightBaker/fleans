@@ -121,6 +121,10 @@ HTTP `200` with a JSON body like:
 The `<guid>` is new for every run.
 :::
 
+`WorkflowId` starts the latest version of the process. To start one particular version, send its
+id as `ProcessDefinitionId` instead, for example `{"ProcessDefinitionId":"my-process:1:…"}`; see
+[Starting a specific version](/fleans/reference/api/#starting-a-specific-version).
+
 Because `my-process` contains only a script task, the instance runs to completion
 immediately. Verify the result in the admin UI: on the **Workflows** page, click
 **Instances** on the `my-process` row to open the process-instances list. The instance appears as
