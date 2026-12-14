@@ -24,3 +24,13 @@ Authentication: a bearer token in `FLEANS_TOKEN`, or OAuth2 client credentials w
 `--token-url`, `--client-id` and the secret in `FLEANS_CLIENT_SECRET`.
 
 Full guide: https://nightbaker.github.io/fleans/guides/gitops/
+
+## JSON output
+
+Pass `--output json` to `validate`, `plan` or `apply` to write one JSON document to stdout.
+Diagnostics go to stderr. The default format is `text`. Both formats use the same exit codes.
+
+```bash
+fleans plan processes/ --server https://fleans.example.com --output json > plan.json
+jq '.workflows[] | select(.action == "update")' plan.json
+```

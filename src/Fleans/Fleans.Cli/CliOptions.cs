@@ -12,7 +12,8 @@ internal sealed record CliOptions(
     string? Comment,
     string? RequestedBy,
     bool DeployDisabled,
-    bool DetailedExitCode)
+    bool DetailedExitCode,
+    bool JsonOutput)
 {
     public static readonly string[] Commands = ["validate", "plan", "apply"];
 
@@ -38,7 +39,7 @@ internal sealed record CliOptions(
                 case "--detailed-exitcode":
                     detailedExitCode = true;
                     break;
-                case "--server" or "--comment" or "--requested-by" or "--token-url" or "--client-id" or "--scope":
+                case "--output" or "--server" or "--comment" or "--requested-by" or "--token-url" or "--client-id" or "--scope":
                     if (i + 1 >= args.Length)
                         throw new UsageException($"{arg} needs a value");
                     values[arg] = args[++i];
@@ -65,9 +66,13 @@ internal sealed record CliOptions(
         if (auth.TokenUrl is not null && auth.ClientId is null)
             throw new UsageException("--token-url needs --client-id (or FLEANS_CLIENT_ID)");
 
+        var format = values.GetValueOrDefault("--output", "text");
+        if (format is not ("json" or "text"))
+            throw new UsageException("--output must be text or json");
+
         var options = new CliOptions(command, paths, Value("--server", "FLEANS_SERVER"), auth,
             values.GetValueOrDefault("--comment"), Value("--requested-by", "FLEANS_REQUESTED_BY"),
-            deployDisabled, detailedExitCode);
+            deployDisabled, detailedExitCode, format == "json");
         if (command != "validate" && options.Server is null)
             throw new UsageException($"{command} needs --server (or FLEANS_SERVER), the Fleans API address");
         if (options.Server is not null
@@ -101,6 +106,7 @@ internal sealed record CliOptions(
           --requested-by <user>   Requester when the API has no authentication (env FLEANS_REQUESTED_BY)
           --deploy-disabled       Deploy new versions disabled (no new instances until enabled);
                                   sent as deployment requests, which carry that flag
+          --output <format>       text (default) or json for CI pipelines
           --detailed-exitcode     plan: exit 2 for changes. apply: exit 3 for pending approvals.
 
         A bearer token can be given in FLEANS_TOKEN instead of client credentials.
