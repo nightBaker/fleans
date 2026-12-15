@@ -1627,58 +1627,73 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     }
 
     /// <summary>
-    /// #1223: the instance-list indexes exist on Postgres and the planner uses them for the
-    /// newest-first page of one process, the running-instance count and the keyset migration batches. Seeded and analyzed
-    /// first, with sequential scans off, so the plan reflects the index rather than a tiny table.
+    /// #1223: on Postgres the newest-first page of one version is read from the index in order,
+    /// with no sort over the version's instances, and the running-instance count and keyset
+    /// migration batches use the partial index. The page plan is that of the query the service
+    /// builds (<c>InstancesOf</c> + <c>NewestFirst</c>), with planner defaults, and a second version
+    /// is seeded alongside. Seeded and analyzed first, so the plan does not reflect a tiny table.
     /// </summary>
     [DataTestMethod]
     [DataRow(PersistenceProvider.Postgres)]
-    public async Task InstanceListIndexes_ExistAndServeTheListAndRunningCount_OnPostgres(PersistenceProvider provider)
+    public async Task InstanceListIndexes_ServeTheVersionPageAndRunningQueries_OnPostgres(PersistenceProvider provider)
     {
         Skip.IfPostgresUnavailable(provider);
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
         await using var db = await fixture.CommandFactory.CreateDbContextAsync();
         await SeedProcessDefinition(db, "plan:1:ts", "plan", 1);
+        await SeedProcessDefinition(db, "plan:2:ts", "plan", 2);
 
         var connection = db.Database.GetDbConnection();
         await connection.OpenAsync();
         await using (var setup = connection.CreateCommand())
         {
-            // 1 in 50 instances is still running; the rest are finished history.
+            // Two versions; 1 in 50 instances is still running, the rest are finished history.
             setup.CommandText = """
                 INSERT INTO "WorkflowInstances" ("Id", "ProcessDefinitionId", "IsStarted", "IsCompleted",
                     "IsCancelled", "IsFailed", "CreatedAt", "ProjectedVersion")
-                SELECT gen_random_uuid(), 'plan:1:ts', true, i % 50 <> 0, false, false,
+                SELECT gen_random_uuid(), 'plan:' || (i % 2 + 1) || ':ts', true, i % 50 <> 0, false, false,
                     now() - i * interval '1 second', 0
-                FROM generate_series(1, 5000) AS i;
+                FROM generate_series(1, 20000) AS i;
                 ANALYZE "WorkflowInstances";
-                SET enable_seqscan = off;
                 """;
             await setup.ExecuteNonQueryAsync();
         }
 
-        foreach (var (query, index) in new[]
+        // The version page exactly as the service builds it.
+        await using (var page = WorkflowQueryService
+                         .NewestFirst(WorkflowQueryService.InstancesOf(db.WorkflowInstances, ["plan:1:ts"]))
+                         .Take(20)
+                         .CreateDbCommand())
+        {
+            page.CommandText = "EXPLAIN " + page.CommandText;
+            var plan = await ReadPlan(page);
+            Assert.IsTrue(plan.Any(line => line.Contains("IX_WorkflowInstances_ProcessDefinitionId_CreatedAt_Id")),
+                $"Expected the page to read the list index; got:\n{string.Join("\n", plan)}");
+            Assert.IsFalse(plan.Any(line => line.Contains("Sort")),
+                $"Expected no sort: the index gives the order; got:\n{string.Join("\n", plan)}");
+        }
+
+        foreach (var query in new[]
                  {
-                     ("SELECT * FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' ORDER BY \"CreatedAt\" DESC LIMIT 20",
-                         "IX_WorkflowInstances_ProcessDefinitionId_CreatedAt"),
-                     ("SELECT count(*) FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' AND \"IsStarted\" AND NOT \"IsCompleted\"",
-                         "IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted"),
-                     ("SELECT \"Id\" FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' AND \"IsStarted\" AND NOT \"IsCompleted\" AND \"Id\" > '00000000-0000-0000-0000-000000000000' ORDER BY \"Id\" LIMIT 100",
-                         "IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted"),
+                     "SELECT count(*) FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' AND \"IsStarted\" AND NOT \"IsCompleted\"",
+                     "SELECT \"Id\" FROM \"WorkflowInstances\" WHERE \"ProcessDefinitionId\" = 'plan:1:ts' AND \"IsStarted\" AND NOT \"IsCompleted\" AND \"Id\" > '00000000-0000-0000-0000-000000000000' ORDER BY \"Id\" LIMIT 100",
                  })
         {
             await using var explain = connection.CreateCommand();
             explain.CommandText = "EXPLAIN " + query;
-            var plan = new List<string>();
-            await using (var reader = await explain.ExecuteReaderAsync())
-            {
-                while (await reader.ReadAsync())
-                    plan.Add(reader.GetString(0));
-            }
-
-            Assert.IsTrue(plan.Any(line => line.Contains(index)),
-                $"Expected the plan to use {index}; got:\n{string.Join("\n", plan)}");
+            var plan = await ReadPlan(explain);
+            Assert.IsTrue(plan.Any(line => line.Contains("IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted")),
+                $"Expected the running-instance index; got:\n{string.Join("\n", plan)}");
         }
+    }
+
+    private static async Task<List<string>> ReadPlan(System.Data.Common.DbCommand explain)
+    {
+        var plan = new List<string>();
+        await using var reader = await explain.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            plan.Add(reader.GetString(0));
+        return plan;
     }
 
     private static async Task SeedWorkflowInstances(FleanCommandDbContext db, string processDefinitionId, int count)

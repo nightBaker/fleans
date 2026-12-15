@@ -702,12 +702,12 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
                     b.HasIndex("CompletedAt");
 
-                    b.HasIndex("ProcessDefinitionId", "CreatedAt")
-                        .IsDescending(false, true);
-
                     b.HasIndex("ProcessDefinitionId", "Id")
                         .HasDatabaseName("IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted")
                         .HasFilter("NOT \"IsCompleted\"");
+
+                    b.HasIndex("ProcessDefinitionId", "CreatedAt", "Id")
+                        .IsDescending(false, true, false);
 
                     b.ToTable("WorkflowInstances", (string)null);
                 });

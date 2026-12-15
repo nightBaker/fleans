@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Fleans.Persistence.PostgreSql.Migrations.Command
 {
     [DbContext(typeof(FleanCommandDbContext))]
-    [Migration("20261214130756_AddWorkflowInstanceListIndexes")]
+    [Migration("20261215070627_AddWorkflowInstanceListIndexes")]
     partial class AddWorkflowInstanceListIndexes
     {
         /// <inheritdoc />
@@ -705,12 +705,12 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
                     b.HasIndex("CompletedAt");
 
-                    b.HasIndex("ProcessDefinitionId", "CreatedAt")
-                        .IsDescending(false, true);
-
                     b.HasIndex("ProcessDefinitionId", "Id")
                         .HasDatabaseName("IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted")
                         .HasFilter("NOT \"IsCompleted\"");
+
+                    b.HasIndex("ProcessDefinitionId", "CreatedAt", "Id")
+                        .IsDescending(false, true, false);
 
                     b.ToTable("WorkflowInstances", (string)null);
                 });
