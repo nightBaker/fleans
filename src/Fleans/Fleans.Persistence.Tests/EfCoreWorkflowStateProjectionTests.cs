@@ -231,6 +231,53 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
+    public async Task WriteBatch_CompletedDetailsKeepTheirInstancesRetentionTimestamp(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var writes = new List<ProjectionWrite>();
+        foreach (var completedAt in new[] { At, At.AddMonths(1) })
+        {
+            var state = RunningInstance(Guid.NewGuid());
+            var gateway = Guid.NewGuid();
+            state.AddConditionSequenceStates(gateway, ["flow"]);
+            state.SetConditionSequenceResult(gateway, "flow", true);
+            state.CompleteEntry(state.Entries.Single().ActivityInstanceId, completedAt);
+            state.Complete(completedAt);
+            writes.Add(new ProjectionWrite(state.Id.ToString(), state, 1));
+        }
+
+        await projection.WriteBatchAsync(writes);
+
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var rows = await db.WorkflowInstances
+            .Include(s => s.Entries)
+            .Include(s => s.VariableStates)
+            .Include(s => s.ConditionSequenceStates)
+            .AsSplitQuery()
+            .ToListAsync();
+        Assert.HasCount(2, rows);
+        foreach (var row in rows)
+        {
+            var original = writes.Single(w => w.State.Id == row.Id).State;
+            // SQLite retains all ticks on details. PostgreSQL timestamps have microsecond precision.
+            var expected = provider == PersistenceProvider.Sqlite
+                ? original.CompletedAt!.Value
+                : WorkflowInstanceRow.From(original).CompletedAt!.Value;
+            Assert.AreEqual(expected, RetentionTimestamp(row.Entries.Single()));
+            Assert.AreEqual(expected, RetentionTimestamp(row.VariableStates.Single()));
+            Assert.AreEqual(expected, RetentionTimestamp(row.ConditionSequenceStates.Single()));
+        }
+
+        DateTimeOffset RetentionTimestamp<T>(T detail) where T : class
+        {
+            return db.Entry(detail).Property<DateTimeOffset>(IReadModelRetention.InstanceCompletedAt).CurrentValue;
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
     public async Task Write_OlderVersion_DoesNotRollTheRowBack(PersistenceProvider provider)
     {
         // Arrange — the row already reflects version 5 (started, completed)

@@ -209,16 +209,15 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
     private static WorkflowInstanceState AddRow(FleanCommandDbContext db, Guid id, WorkflowInstanceRow row, int version)
     {
         var entity = new WorkflowInstanceState();
-        db.WorkflowInstances.Add(entity);
-        var entry = db.Entry(entity);
+        var entry = db.WorkflowInstances.Add(entity);
         entry.CurrentValues.SetValues(row);
         entry.Property(s => s.Id).CurrentValue = id;
         entry.Property<int>(ProjectedVersion).CurrentValue = version;
         return entity;
     }
 
-    private static void SetInstanceCompletedAt(FleanCommandDbContext db, object detail, DateTimeOffset completedAt) =>
-        db.Entry(detail).Property(IReadModelRetention.InstanceCompletedAt).CurrentValue = completedAt;
+    private static void AddDetail<T>(FleanCommandDbContext db, T detail, DateTimeOffset completedAt) where T : class =>
+        db.Add(detail).Property<DateTimeOffset>(IReadModelRetention.InstanceCompletedAt).CurrentValue = completedAt;
 
     private static void DiffEntries(FleanCommandDbContext db, WorkflowInstanceState existing, WorkflowInstanceState incoming, Guid instanceId, DateTimeOffset completedAt)
     {
@@ -239,8 +238,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             else
             {
                 db.Entry(entry).Property(e => e.WorkflowInstanceId).CurrentValue = instanceId;
-                db.Add(entry);
-                SetInstanceCompletedAt(db, entry, completedAt);
+                AddDetail(db, entry, completedAt);
             }
         }
     }
@@ -262,8 +260,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             else
             {
                 db.Entry(vs).Property(v => v.WorkflowInstanceId).CurrentValue = instanceId;
-                db.Add(vs);
-                SetInstanceCompletedAt(db, vs, completedAt);
+                AddDetail(db, vs, completedAt);
             }
         }
     }
@@ -288,8 +285,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             else
             {
                 db.Entry(cs).Property(c => c.WorkflowInstanceId).CurrentValue = instanceId;
-                db.Add(cs);
-                SetInstanceCompletedAt(db, cs, completedAt);
+                AddDetail(db, cs, completedAt);
             }
         }
     }
