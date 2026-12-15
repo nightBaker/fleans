@@ -339,6 +339,36 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
+    public async Task WriteBatch_UpdatesExistingActivitiesAlongsideFirstCompletions(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var first = CompletedInstance(Guid.NewGuid());
+        var second = CompletedInstance(Guid.NewGuid());
+        var added = CompletedInstance(Guid.NewGuid());
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(first.Id.ToString(), first, 1),
+            new ProjectionWrite(second.Id.ToString(), second, 1)
+        ]);
+
+        first.Entries.Single().SetActivityType("userTask");
+        second.Entries.Single().SetActivityType("serviceTask");
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(first.Id.ToString(), first, 2),
+            new ProjectionWrite(added.Id.ToString(), added, 1),
+            new ProjectionWrite(second.Id.ToString(), second, 2)
+        ]);
+
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var entries = await db.WorkflowActivityInstanceEntries.ToDictionaryAsync(e => e.WorkflowInstanceId);
+        Assert.AreEqual("userTask", entries[first.Id].ActivityType);
+        Assert.AreEqual("serviceTask", entries[second.Id].ActivityType);
+        Assert.AreEqual(added.Entries.Single().ActivityInstanceId, entries[added.Id].ActivityInstanceId);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
     public async Task WriteBatch_OlderAndNewerOfOneInstance_KeepsTheNewer(PersistenceProvider provider)
     {
         // Arrange — two instances, each projected twice in the batch: newer first for one, older
