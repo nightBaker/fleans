@@ -65,6 +65,10 @@ Redis streaming (the default provider) uses a third-party Orleans stream-provide
 
 The user-task list query is paginated via [Sieve](https://github.com/Biarity/Sieve) and applies the assignee/candidate-group filter at the SQL level on PostgreSQL (via `FromSqlInterpolated` + an array containment match on the candidate columns). On PostgreSQL the filter, sort and count are served by partial indexes over live (created or claimed) tasks only, so finished tasks kept until their instance is purged do not slow the inbox down; the PostgreSQL path (`PostgresUserTaskFilterStrategy`) avoids materializing the full table. SQLite users with similar-scale workloads should switch to PostgreSQL (`Persistence__Provider=Postgres` plus a `ConnectionStrings__fleans` connection string — see [Persistence](/fleans/reference/persistence/)).
 
+### Instance lists
+
+The per-process instance lists (management UI, `GET /Definitions/{key}/instances`) are served by an index on process definition and creation time, so the newest-first page of one version reads only its own rows (the all-versions list of a key with several versions still sorts that key's instances), and the running-instance count used by instance migration reads only unfinished instances. The total is counted up to 10,000 (or the end of the requested page): a process with more instances shows "10,000+" and the response sets `isTotalCountCapped`. Paging still works past the cap.
+
 ### Event store reads
 
 `EfCoreEventStore.ReadEventsAsync` honors a configurable row limit. The default is `MaxEventsPerLoad = 1000` (from `FleansPersistenceOptions`).

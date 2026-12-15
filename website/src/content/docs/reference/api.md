@@ -459,7 +459,7 @@ Content-Type: application/json
 
 ### Read endpoints
 
-Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s}`. An unknown key or version returns an empty page (200), not 404.
+Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count.
 
 | Verb | Path | Returns |
 | --- | --- | --- |
@@ -556,7 +556,8 @@ GET /UserTasks?assignee=alice&candidateGroup=approvers&page=1&pageSize=20&sorts=
   ],
   "totalCount": 1,
   "page": 1,
-  "pageSize": 20
+  "pageSize": 20,
+  "isTotalCountCapped": false
 }
 ```
 
