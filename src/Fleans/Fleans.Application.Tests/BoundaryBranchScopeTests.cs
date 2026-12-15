@@ -54,7 +54,7 @@ public class BoundaryBranchScopeTests : WorkflowTestBase
     {
         var key = MessageCorrelationKey.Build(MessageName, OrderId);
         var delivered = await Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(key)
-            .DeliverMessage(new ExpandoObject());
+            .DeliverMessage(new ExpandoObject()) is not null;
         Assert.IsTrue(delivered, "Message should be delivered");
     }
 

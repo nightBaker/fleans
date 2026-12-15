@@ -91,7 +91,7 @@ public class MultipleBoundaryEventTests : WorkflowTestBase
 
         // Act — message A twice, then the signal twice.
         Assert.IsTrue(await DeliverMessageWhenSubscribed("multiBoundaryUpdateA", orderId), "first message A");
-        Assert.IsTrue(await messageA.DeliverMessage(new ExpandoObject()), "second message A");
+        Assert.IsNotNull(await messageA.DeliverMessage(new ExpandoObject()), "second message A");
         Assert.AreEqual(1, await BroadcastSignalWhenSubscribed(signalName), "first signal");
         await WaitForCondition(instanceId, s => s.ActiveActivities.Count(a => a.ActivityId == "record") == 3);
         Assert.AreEqual(1, await BroadcastSignalWhenSubscribed(signalName, timeoutMs: 5000), "second signal");
@@ -105,8 +105,8 @@ public class MultipleBoundaryEventTests : WorkflowTestBase
         // Completing the task releases every definition: message B was never delivered, A was re-armed.
         await instance.CompleteActivity("task1", new ExpandoObject());
         await WaitForCondition(instanceId, s => s.CompletedActivityIds.Contains("end"));
-        Assert.IsFalse(await messageA.DeliverMessage(new ExpandoObject()), "message A is released");
-        Assert.IsFalse(await messageB.DeliverMessage(new ExpandoObject()), "message B is released");
+        Assert.IsNull(await messageA.DeliverMessage(new ExpandoObject()), "message A is released");
+        Assert.IsNull(await messageB.DeliverMessage(new ExpandoObject()), "message B is released");
         Assert.AreEqual(0, await BroadcastSignal(signalName), "the signal is released");
     }
 
@@ -161,7 +161,7 @@ public class MultipleBoundaryEventTests : WorkflowTestBase
         {
             var late = await Cluster.GrainFactory
                 .GetGrain<IMessageCorrelationGrain>(MessageCorrelationKey.Build(MessageName, run.OrderId))
-                .DeliverMessage(new ExpandoObject());
+                .DeliverMessage(new ExpandoObject()) is not null;
             Assert.IsFalse(late, "the message subscription is released");
         }
         Assert.AreEqual(0, await BroadcastSignal(run.SignalName), "the signal subscription is released");

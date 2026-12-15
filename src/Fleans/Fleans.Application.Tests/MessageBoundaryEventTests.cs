@@ -26,7 +26,7 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
     {
         var grainKey = MessageCorrelationKey.Build("cancelOrder", "order-456");
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject()) is not null;
         Assert.IsTrue(delivered, "Message should be delivered");
     }
 
@@ -70,7 +70,7 @@ public class MessageBoundaryEventTests : BoundaryEventTestBase
         // Act — deliver boundary message (non-interrupting)
         var grainKey = MessageCorrelationKey.Build("cancelOrder", "order-ni-msg");
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert — task1 should still be active (NOT cancelled)
         Assert.IsTrue(delivered, "Message should be delivered");

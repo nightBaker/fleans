@@ -43,6 +43,29 @@ public class EfCoreMessageDeduplicationGrainStorageTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
+    public async Task Correlated_RoundTripsTheReceivingInstance(PersistenceProvider provider)
+    {
+        // Arrange
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var storage = new EfCoreMessageDeduplicationGrainStorage(fixture.CommandFactory);
+        var grainId = GrainId.Create("messagededuplication", $"orderPaid/req-{Guid.NewGuid():N}");
+        var receiverId = Guid.NewGuid();
+        var write = new TestGrainState<MessageDeduplicationState> { State = new MessageDeduplicationState() };
+        write.State.RecordCorrelated(DateTimeOffset.UtcNow, receiverId);
+
+        // Act
+        await storage.WriteStateAsync("state", grainId, write);
+        var read = new TestGrainState<MessageDeduplicationState> { State = new MessageDeduplicationState() };
+        await storage.ReadStateAsync("state", grainId, read);
+
+        // Assert — a repeat of the send answers with this id (#1250)
+        Assert.AreEqual(MessageDeduplicationStatus.Correlated, read.State.Status);
+        Assert.AreEqual(receiverId, read.State.CorrelatedInstanceId);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
     public async Task Write_WithAStaleETag_Throws(PersistenceProvider provider)
     {
         // Arrange
@@ -50,7 +73,7 @@ public class EfCoreMessageDeduplicationGrainStorageTests : PersistenceTestBase
         var storage = new EfCoreMessageDeduplicationGrainStorage(fixture.CommandFactory);
         var grainId = GrainId.Create("messagededuplication", $"orderPlaced/req-{Guid.NewGuid():N}");
         var write = new TestGrainState<MessageDeduplicationState> { State = new MessageDeduplicationState() };
-        write.State.RecordCorrelated(DateTimeOffset.UtcNow);
+        write.State.RecordCorrelated(DateTimeOffset.UtcNow, Guid.NewGuid());
         await storage.WriteStateAsync("state", grainId, write);
         var stale = new TestGrainState<MessageDeduplicationState> { State = write.State, ETag = "stale" };
 

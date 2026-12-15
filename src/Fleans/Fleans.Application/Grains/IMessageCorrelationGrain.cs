@@ -15,7 +15,11 @@ public interface IMessageCorrelationGrain : IGrainWithStringKey
     /// instance acknowledges it instead of applying it twice if the failed attempt had applied it
     /// (#1155). <c>null</c> mints an id for this call, which covers only its own retries.
     /// A non-null <paramref name="businessId"/> delivers only to a subscriber with that business id;
-    /// any other gets <c>false</c>, as if there were no subscription (#1238).
+    /// any other gets <c>null</c>, as if there were no subscription (#1238).
     /// </summary>
-    ValueTask<bool> DeliverMessage(ExpandoObject variables, string? operationId = null, string? businessId = null);
+    /// <returns>
+    /// The id of the instance that holds the subscription and received the message (for a catch in a
+    /// called process, that child instance), or <c>null</c> when nothing received it (#1250).
+    /// </returns>
+    ValueTask<Guid?> DeliverMessage(ExpandoObject variables, string? operationId = null, string? businessId = null);
 }
