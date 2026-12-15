@@ -29,8 +29,8 @@ public class MessageDeduplicationState
     /// <summary>The instances that did start — what a retry returns.</summary>
     [Id(4)] public List<Guid> StartedInstanceIds { get; set; } = new();
     [Id(5)] public string? ETag { get; set; }
-    /// <summary>The instance a correlated send was delivered to — what a retry returns (#1250).</summary>
-    [Id(6)] public Guid CorrelatedInstanceId { get; set; }
+    /// <summary>The instance a correlated send was delivered to — what a retry returns (#1250); null otherwise.</summary>
+    [Id(6)] public Guid? CorrelatedInstanceId { get; set; }
 
     /// <summary>Whether a send within the last <see cref="Window"/> left an outcome to return.</summary>
     public bool IsRecorded(DateTimeOffset now)
@@ -93,7 +93,7 @@ public class MessageDeduplicationState
         ReceivedAt = at;
         PlannedStarts = new List<PlannedStart>();
         StartedInstanceIds = new List<Guid>();
-        CorrelatedInstanceId = Guid.Empty;
+        CorrelatedInstanceId = null;
     }
 }
 

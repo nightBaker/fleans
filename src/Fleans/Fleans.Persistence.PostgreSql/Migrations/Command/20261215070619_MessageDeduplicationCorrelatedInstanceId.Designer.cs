@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Fleans.Persistence.PostgreSql.Migrations.Command
 {
     [DbContext(typeof(FleanCommandDbContext))]
-    [Migration("20261214130737_MessageDeduplicationCorrelatedInstanceId")]
+    [Migration("20261215070619_MessageDeduplicationCorrelatedInstanceId")]
     partial class MessageDeduplicationCorrelatedInstanceId
     {
         /// <inheritdoc />
@@ -395,7 +395,7 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
-                    b.Property<Guid>("CorrelatedInstanceId")
+                    b.Property<Guid?>("CorrelatedInstanceId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("ETag")

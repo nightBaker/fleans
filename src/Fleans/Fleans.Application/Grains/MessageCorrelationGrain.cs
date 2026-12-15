@@ -163,7 +163,10 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
 
                 // A repeat of the delivery that failed after its instance applied it and moved on to
                 // the subscriber it buffered meanwhile (#1171): delivered, and not to that subscriber.
-                // That subscriber is the same instance, so its id names the receiver (#1250).
+                // That subscriber is the same instance, so its id names the receiver (#1250):
+                // AppliedOperationId is set only when the buffered subscriber has the failed delivery's
+                // WorkflowInstanceId (see the catch block below), and while Subscribed another
+                // instance's Subscribe throws instead of replacing it.
                 case MessageSubscriptionStatus.Subscribed when _state.State.AppliedOperationId == operationId:
                     LogRepeatAcknowledged(grainKey, operationId);
                     return _state.State.Subscription!.WorkflowInstanceId;

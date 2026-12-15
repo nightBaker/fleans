@@ -51,7 +51,7 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
             {
                 case MessageDeduplicationStatus.Correlated:
                     LogDuplicateAnswered(key, Record.Status, Record.ReceivedAt);
-                    return SendMessageResult.CorrelatedTo(Record.CorrelatedInstanceId);
+                    return SendMessageResult.CorrelatedTo(Record.CorrelatedInstanceId!.Value);
                 case MessageDeduplicationStatus.Started:
                     LogDuplicateAnswered(key, Record.Status, Record.ReceivedAt);
                     return new SendMessageResult(Delivered: true, WorkflowInstanceIds: Record.StartedInstanceIds.ToList());
