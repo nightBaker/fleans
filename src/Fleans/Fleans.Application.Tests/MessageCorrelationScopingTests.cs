@@ -118,6 +118,35 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task SingleKey_ForeignBusinessId_WhileTheOwnersDeliveryIsInFlight_IsNotDelivered()
+    {
+        // Arrange — ORDER-A waits on sign-9, and a send from another business object arrives while
+        // ORDER-A's own delivery is in flight
+        await Deploy("single-biz-inflight", "signActionId");
+        var a = await Start("single-biz-inflight", "ORDER-A", signActionId: "sign-9");
+        await AssertWaiting(a);
+        var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.BuildForValue(MessageName, MessageCorrelationValue.Single("sign-9")));
+        bool? foreignDelivered = null;
+        MessageDeliveryFaults.FailNextDeliveryBeforeApply(a,
+            during: async () => foreignDelivered = (await CommandService.SendMessage(
+                MessageName, "sign-9", new ExpandoObject(), businessId: "ORDER-X")).Delivered,
+            error: () => new TimeoutException("Injected failure before apply"));
+
+        // Act
+        await Assert.ThrowsExactlyAsync<TimeoutException>(
+            () => correlation.DeliverMessage(new ExpandoObject(), "send-1", "ORDER-A").AsTask());
+
+        // Assert — the same outcome as no subscription, not "Concurrent delivery" (409), so the
+        // caller cannot tell that another business id's instance waits on the key (#1238)
+        Assert.AreEqual(false, foreignDelivered);
+        await AssertWaiting(a);
+        var own = await CommandService.SendMessage(MessageName, "sign-9", new ExpandoObject(), businessId: "ORDER-A");
+        Assert.IsTrue(own.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
     public async Task BusinessIdOnlyKey_CorrelatesByBusinessIdAlone()
     {
         // Arrange
