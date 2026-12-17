@@ -321,7 +321,7 @@ Content-Type: application/json
 }
 ```
 
-- **`correlated: true`** — the message was delivered to a waiting instance, and `workflowInstanceIds` holds that one instance: the instance whose catch event, boundary event or event sub-process received it. For a catch in a process started by a call activity, that is the child instance, not the root. Since v1.0.4-beta.
+- **`correlated: true`** — the message was delivered to a waiting instance, and `workflowInstanceIds` holds that one instance: the instance whose catch event, boundary event or event sub-process received it. For a catch in a process started by a call activity, that is the child instance, not the root. Since v1.0.5-beta.
 - **`correlated: false`** — no instance was waiting, and `workflowInstanceIds` lists the instances that message start events created.
 
 **Error responses**
@@ -463,7 +463,7 @@ Content-Type: application/json
 
 ### Read endpoints
 
-Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count.
+Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count. `isTotalCountCapped` since v1.0.5-beta.
 
 | Verb | Path | Returns |
 | --- | --- | --- |

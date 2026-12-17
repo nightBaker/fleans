@@ -67,7 +67,7 @@ The user-task list query is paginated via [Sieve](https://github.com/Biarity/Sie
 
 ### Instance lists
 
-The per-process instance lists (management UI, `GET /Definitions/{key}/instances`) are served by an index on process definition and creation time, so the newest-first page of one version reads only its own rows (the all-versions list of a key with several versions still sorts that key's instances), and the running-instance count used by instance migration reads only unfinished instances. The total is counted up to 10,000 (or the end of the requested page): a process with more instances shows "10,000+" and the response sets `isTotalCountCapped`. Paging still works past the cap.
+The per-process instance lists (management UI, `GET /Definitions/{key}/instances`) are served by an index on process definition and creation time, so the newest-first page of one version reads only its own rows (the all-versions list of a key with several versions still sorts that key's instances), and the running-instance count used by instance migration reads only unfinished instances. The total is counted up to 10,000 (or the end of the requested page): a process with more instances shows "10,000+" and the response sets `isTotalCountCapped`. Paging still works past the cap. Since v1.0.5-beta.
 
 ### Event store reads
 
