@@ -231,6 +231,58 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
+    public async Task WriteBatch_DuplicateAndOlderCompletions_ReadOnlyInstanceRows(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(first.ToString(), CompletedInstance(first), 5),
+            new ProjectionWrite(second.ToString(), CompletedInstance(second), 5)
+        ]);
+
+        using var counter = EfCommandCounter.Start();
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(first.ToString(), CompletedInstance(first), 5),
+            new ProjectionWrite(second.ToString(), CompletedInstance(second), 4)
+        ]);
+
+        var commands = counter.Commands;
+        Assert.HasCount(1, commands, string.Join(Environment.NewLine, commands));
+        StringAssert.StartsWith(commands[0].TrimStart(), "SELECT");
+        StringAssert.Contains(commands[0], "WorkflowInstances");
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task WriteBatch_ReplayDoesNotSuppressNewerCompletionInSameBatch(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var replay = CompletedInstance(Guid.NewGuid());
+        var update = CompletedInstance(Guid.NewGuid());
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(replay.Id.ToString(), replay, 5),
+            new ProjectionWrite(update.Id.ToString(), update, 5)
+        ]);
+
+        var newer = CompletedInstance(update.Id);
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(replay.Id.ToString(), CompletedInstance(replay.Id), 5),
+            new ProjectionWrite(update.Id.ToString(), newer, 6)
+        ]);
+
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var entries = await db.WorkflowActivityInstanceEntries.ToDictionaryAsync(e => e.WorkflowInstanceId);
+        Assert.AreEqual(replay.Entries.Single().ActivityInstanceId, entries[replay.Id].ActivityInstanceId);
+        Assert.AreEqual(newer.Entries.Single().ActivityInstanceId, entries[update.Id].ActivityInstanceId);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
     public async Task Write_OlderVersion_DoesNotRollTheRowBack(PersistenceProvider provider)
     {
         // Arrange — the row already reflects version 5 (started, completed)
