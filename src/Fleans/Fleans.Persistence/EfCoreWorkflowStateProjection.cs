@@ -173,7 +173,8 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
                 .LoadAsync();
         }
 
-        // Accessing Local can run change detection. Get it once for the loaded batch.
+        // With automatic change detection enabled, accessing Local runs DetectChanges over
+        // all tracked entities. Keep it outside the loop to scan the batch only once.
         var activities = withDetails.Count > 0 ? db.WorkflowActivityInstanceEntries.Local : null;
         foreach (var (id, write) in completed)
         {
@@ -238,6 +239,8 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         {
             if (existingDict.TryGetValue(entry.ActivityInstanceId, out var tracked))
             {
+                // This context loaded the activity and ActivityInstanceId is its entire key,
+                // so FindEntry should succeed. The db.Entry fallback is defensive.
                 var trackedEntry = activities?.FindEntry(entry.ActivityInstanceId) ?? db.Entry(tracked);
                 trackedEntry.CurrentValues.SetValues(entry);
             }
