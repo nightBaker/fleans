@@ -3,6 +3,7 @@ using System.Reflection;
 using Fleans.Domain.Events;
 using Fleans.Domain.States;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -185,6 +186,9 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
                 .LoadAsync();
         }
 
+        // With automatic change detection enabled, accessing Local runs DetectChanges over
+        // all tracked entities. Keep it outside the loop to scan the batch only once.
+        var activities = withDetails.Count > 0 ? db.WorkflowActivityInstanceEntries.Local : null;
         foreach (var (id, write) in completed)
         {
             var row = WorkflowInstanceRow.From(write.State);
@@ -202,7 +206,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
 
             // The month the details are kept in (#980): set on every added row, never changed after.
             var completedAt = write.State.CompletedAt!.Value;
-            DiffEntries(db, existing, write.State, id, completedAt);
+            DiffEntries(db, existing, write.State, id, completedAt, activities);
             DiffVariableStates(db, existing, write.State, id, completedAt);
             DiffConditionSequenceStates(db, existing, write.State, id, completedAt);
         }
@@ -235,7 +239,8 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         entry.Property<DateTimeOffset>(IReadModelRetention.InstanceCompletedAt).CurrentValue = completedAt;
     }
 
-    private static void DiffEntries(FleanCommandDbContext db, WorkflowInstanceState existing, WorkflowInstanceState incoming, Guid instanceId, DateTimeOffset completedAt)
+    private static void DiffEntries(FleanCommandDbContext db, WorkflowInstanceState existing, WorkflowInstanceState incoming, Guid instanceId, DateTimeOffset completedAt,
+        LocalView<ActivityInstanceEntry>? activities)
     {
         var existingDict = existing.GetEntriesByIdCache();
         var incomingDict = incoming.GetEntriesByIdCache();
@@ -249,7 +254,10 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         {
             if (existingDict.TryGetValue(entry.ActivityInstanceId, out var tracked))
             {
-                db.Entry(tracked).CurrentValues.SetValues(entry);
+                // This context loaded the activity and ActivityInstanceId is its entire key,
+                // so FindEntry should succeed. The db.Entry fallback is defensive.
+                var trackedEntry = activities?.FindEntry(entry.ActivityInstanceId) ?? db.Entry(tracked);
+                trackedEntry.CurrentValues.SetValues(entry);
             }
             else
             {
