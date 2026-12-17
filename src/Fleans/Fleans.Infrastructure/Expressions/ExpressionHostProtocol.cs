@@ -137,7 +137,7 @@ internal static class ExpressionHostProtocol
     {
         using var buffer = new MemoryStream();
         buffer.Write(stackalloc byte[4]);
-        using (var text = new StreamWriter(buffer, Utf8, bufferSize: 4096, leaveOpen: true))
+        using (var text = new StreamWriter(buffer, Utf8, bufferSize: 512, leaveOpen: true))
         using (var writer = new JsonTextWriter(text) { Formatting = Formatting.None })
         {
             writer.WriteStartObject();
