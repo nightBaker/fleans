@@ -145,9 +145,9 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
     /// <remarks>
     /// Details are only ever written in the same <c>SaveChanges</c> as <c>IsCompleted</c>, so a stored
     /// row that is still running has none to load or diff against — the usual case, the instance's
-    /// first completed projection. Only a replayed completion loads them. Should a running row have
-    /// details anyway, the insert hits their keys and the batch is written again with every row's
-    /// details loaded.
+    /// first completed projection. Only a newer version of a completed row loads them.
+    /// If a running row has details anyway, the insert hits their keys and the batch is
+    /// retried with details loaded for all pending updates.
     /// </remarks>
     private static async Task WriteCompletedAsync(
         FleanCommandDbContext db, List<(Guid Id, ProjectionWrite Write)> completed, bool loadAllDetails = false)
@@ -159,8 +159,21 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         // context is gone once the write returns.
         var stored = await db.WorkflowInstances
             .Where(e => ids.Contains(e.Id))
-            .ToDictionaryAsync(e => e.Id);
-        var withDetails = stored.Values.Where(e => loadAllDetails || e.IsCompleted).Select(e => e.Id).ToList();
+            .ToDictionaryAsync(e => e.Id, e => db.Entry(e));
+
+        // Drop replays before loading their history. The list is local to this batch and
+        // contains only the newest write per instance, including on the retry below.
+        completed.RemoveAll(item => stored.TryGetValue(item.Id, out var entry)
+            && entry.Property<int>(ProjectedVersion).CurrentValue >= item.Write.Version);
+        if (completed.Count == 0)
+            return;
+
+        var withDetails = new List<Guid>();
+        foreach (var (id, _) in completed)
+        {
+            if (stored.TryGetValue(id, out var entry) && (loadAllDetails || entry.Entity.IsCompleted))
+                withDetails.Add(id);
+        }
         if (withDetails.Count > 0)
         {
             // Same tracked rows: the collections fill in on them.
@@ -179,15 +192,14 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         foreach (var (id, write) in completed)
         {
             var row = WorkflowInstanceRow.From(write.State);
-            if (!stored.TryGetValue(id, out var existing))
+            WorkflowInstanceState existing;
+            if (!stored.TryGetValue(id, out var entry))
             {
                 existing = AddRow(db, id, row, write.Version);
             }
             else
             {
-                var entry = db.Entry(existing);
-                if (entry.Property<int>(ProjectedVersion).CurrentValue >= write.Version)
-                    continue;
+                existing = entry.Entity;
                 entry.CurrentValues.SetValues(row);
                 entry.Property<int>(ProjectedVersion).CurrentValue = write.Version;
             }
@@ -213,16 +225,19 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
     private static WorkflowInstanceState AddRow(FleanCommandDbContext db, Guid id, WorkflowInstanceRow row, int version)
     {
         var entity = new WorkflowInstanceState();
-        db.WorkflowInstances.Add(entity);
-        var entry = db.Entry(entity);
+        var entry = db.WorkflowInstances.Add(entity);
         entry.CurrentValues.SetValues(row);
         entry.Property(s => s.Id).CurrentValue = id;
         entry.Property<int>(ProjectedVersion).CurrentValue = version;
         return entity;
     }
 
-    private static void SetInstanceCompletedAt(FleanCommandDbContext db, object detail, DateTimeOffset completedAt) =>
-        db.Entry(detail).Property(IReadModelRetention.InstanceCompletedAt).CurrentValue = completedAt;
+    private static void AddDetail<T>(FleanCommandDbContext db, T detail, Guid instanceId, DateTimeOffset completedAt) where T : class
+    {
+        var entry = db.Add(detail);
+        entry.Property<Guid>(nameof(ActivityInstanceEntry.WorkflowInstanceId)).CurrentValue = instanceId;
+        entry.Property<DateTimeOffset>(IReadModelRetention.InstanceCompletedAt).CurrentValue = completedAt;
+    }
 
     private static void DiffEntries(FleanCommandDbContext db, WorkflowInstanceState existing, WorkflowInstanceState incoming, Guid instanceId, DateTimeOffset completedAt,
         LocalView<ActivityInstanceEntry>? activities)
@@ -246,9 +261,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             }
             else
             {
-                db.Entry(entry).Property(e => e.WorkflowInstanceId).CurrentValue = instanceId;
-                db.Add(entry);
-                SetInstanceCompletedAt(db, entry, completedAt);
+                AddDetail(db, entry, instanceId, completedAt);
             }
         }
     }
@@ -269,9 +282,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             }
             else
             {
-                db.Entry(vs).Property(v => v.WorkflowInstanceId).CurrentValue = instanceId;
-                db.Add(vs);
-                SetInstanceCompletedAt(db, vs, completedAt);
+                AddDetail(db, vs, instanceId, completedAt);
             }
         }
     }
@@ -295,9 +306,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             }
             else
             {
-                db.Entry(cs).Property(c => c.WorkflowInstanceId).CurrentValue = instanceId;
-                db.Add(cs);
-                SetInstanceCompletedAt(db, cs, completedAt);
+                AddDetail(db, cs, instanceId, completedAt);
             }
         }
     }

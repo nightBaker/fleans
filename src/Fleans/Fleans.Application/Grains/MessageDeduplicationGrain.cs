@@ -51,7 +51,7 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
             {
                 case MessageDeduplicationStatus.Correlated:
                     LogDuplicateAnswered(key, Record.Status, Record.ReceivedAt);
-                    return new SendMessageResult(Delivered: true);
+                    return SendMessageResult.CorrelatedTo(Record.CorrelatedInstanceId!.Value);
                 case MessageDeduplicationStatus.Started:
                     LogDuplicateAnswered(key, Record.Status, Record.ReceivedAt);
                     return new SendMessageResult(Delivered: true, WorkflowInstanceIds: Record.StartedInstanceIds.ToList());
@@ -67,10 +67,10 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
         // failed after the instance applied it is acknowledged there instead of applied again, while
         // the same key after the window is a new message (#1155).
         var sentAt = Record.DeliveryWindowStart(now);
-        bool correlated;
+        Guid? receiverId;
         try
         {
-            correlated = await MessageDelivery.TryCorrelate(
+            receiverId = await MessageDelivery.TryCorrelate(
                 _grainFactory, messageName, correlationValues, businessId, variables,
                 operationId: $"message-send:{key}:{sentAt.UtcTicks}");
         }
@@ -80,12 +80,12 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
             throw;
         }
 
-        if (correlated)
+        if (receiverId is { } receiver)
         {
-            Record.RecordCorrelated(sentAt);
+            Record.RecordCorrelated(sentAt, receiver);
             await _state.WriteStateAsync();
-            LogCorrelatedRecorded(key);
-            return new SendMessageResult(Delivered: true);
+            LogCorrelatedRecorded(key, receiver);
+            return SendMessageResult.CorrelatedTo(receiver);
         }
 
         var plan = await _startEvents.PlanMessageStarts(messageName);
@@ -140,8 +140,8 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
     private partial void LogDuplicateAnswered(string deduplicationKey, MessageDeduplicationStatus status, DateTimeOffset receivedAt);
 
     [LoggerMessage(EventId = 14401, Level = LogLevel.Debug,
-        Message = "Message {DeduplicationKey} delivered to a running instance; recorded")]
-    private partial void LogCorrelatedRecorded(string deduplicationKey);
+        Message = "Message {DeduplicationKey} delivered to running instance {WorkflowInstanceId}; recorded")]
+    private partial void LogCorrelatedRecorded(string deduplicationKey, Guid workflowInstanceId);
 
     [LoggerMessage(EventId = 14402, Level = LogLevel.Debug,
         Message = "Message {DeduplicationKey} will start {ProcessCount} process(es); instance ids recorded")]

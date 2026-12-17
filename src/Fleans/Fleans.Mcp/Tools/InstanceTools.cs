@@ -41,7 +41,7 @@ public static class InstanceTools
         }
     }
 
-    [McpServerTool, Description("List workflow instances for a given process definition key with optional pagination. Returns paginated results with instance IDs, status, and timestamps.")]
+    [McpServerTool, Description("List workflow instances for a given process definition key with optional pagination. Returns paginated results with instance IDs, status, and timestamps, newest first unless sorted. totalCount is exact unless isTotalCountCapped is true: then the count stopped at a cap and there are at least totalCount instances.")]
     public static async Task<string> ListInstances(
         McpAccess access,
         IWorkflowQueryService queryService,

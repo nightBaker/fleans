@@ -316,9 +316,13 @@ Content-Type: application/json
 ```json
 {
   "delivered": true,
-  "workflowInstanceIds": ["3fa85f64-5717-4562-b3fc-2c963f66afa6"]
+  "workflowInstanceIds": ["3fa85f64-5717-4562-b3fc-2c963f66afa6"],
+  "correlated": true
 }
 ```
+
+- **`correlated: true`** — the message was delivered to a waiting instance, and `workflowInstanceIds` holds that one instance: the instance whose catch event, boundary event or event sub-process received it. For a catch in a process started by a call activity, that is the child instance, not the root. Since v1.0.4-beta.
+- **`correlated: false`** — no instance was waiting, and `workflowInstanceIds` lists the instances that message start events created.
 
 **Error responses**
 
@@ -361,10 +365,10 @@ Content-Type: application/json
 }
 ```
 
-- **A repeat does nothing and returns the first outcome.** A request with the same `MessageName` and `IdempotencyKey` within **24 hours** of the first returns its response: the same `workflowInstanceIds` when it started instances, or `"delivered": true` when it was delivered to a waiting instance. It does not start, correlate or merge variables again. The first request wins: a repeat with other `Variables`, `CorrelationKey` or `BusinessId` still gets the first outcome.
+- **A repeat does nothing and returns the first outcome.** A request with the same `MessageName` and `IdempotencyKey` within **24 hours** of the first returns its response: the same `workflowInstanceIds` and `correlated` value: the started instances, or the waiting instance that received it. It does not start, correlate or merge variables again. The first request wins: a repeat with other `Variables`, `CorrelationKey` or `BusinessId` still gets the first outcome.
 - **Concurrent repeats are safe.** Requests with one key run one at a time; the others wait and get the first outcome.
 - **An interrupted request resumes.** The instance ids are recorded before the first instance starts, so a retry after a crash or timeout starts the same instances, not new ones.
-- **A delivery that failed late is not applied twice.** If the first request reached a waiting instance and applied the message but failed before answering (a timeout, say), the repeat is recognised by the instance and answers `"delivered": true` without applying it again. A non-interrupting message boundary event or event sub-process fires once for the message and keeps waiting for the next one. This holds while fewer than 10 other messages have reached the same listener since; a repeat after that is applied again. Without a key, a retried request is a new message and fires it again.
+- **A delivery that failed late is not applied twice.** If the first request reached a waiting instance and applied the message but failed before answering (a timeout, say), the repeat is recognised by the instance and answers `"delivered": true` with that instance's id, without applying it again. A non-interrupting message boundary event or event sub-process fires once for the message and keeps waiting for the next one. This holds while fewer than 10 other messages have reached the same listener since; a repeat after that is applied again. Without a key, a retried request is a new message and fires it again.
 - **A request that delivered nothing is not recorded** (404, or every subscribed process disabled): a retry is tried again, for example after you deploy or enable the process.
 - **The key is scoped to the message name.** The same `IdempotencyKey` on another message name is another message.
 - **Only requests with a key pay for it**: one extra grain call and one or two writes to the `MessageDeduplications` table. After 24 hours the key starts afresh. Expired rows are not deleted yet.
@@ -459,7 +463,7 @@ Content-Type: application/json
 
 ### Read endpoints
 
-Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s}`. An unknown key or version returns an empty page (200), not 404.
+Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count.
 
 | Verb | Path | Returns |
 | --- | --- | --- |
@@ -556,7 +560,8 @@ GET /UserTasks?assignee=alice&candidateGroup=approvers&page=1&pageSize=20&sorts=
   ],
   "totalCount": 1,
   "page": 1,
-  "pageSize": 20
+  "pageSize": 20,
+  "isTotalCountCapped": false
 }
 ```
 

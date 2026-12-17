@@ -102,10 +102,10 @@ Field semantics:
 
 Responses:
 
-- **200 OK** with `{"delivered": true, "workflowInstanceIds": [...]}` — `workflowInstanceIds` lists the affected instances (one for an intermediate catch, possibly multiple for start-event correlations). Like every response body, it is camelCase.
+- **200 OK** with `{"delivered": true, "workflowInstanceIds": [...], "correlated": true|false}`. With `correlated: true` the message reached a waiting instance, and `workflowInstanceIds` names that one instance: the one that holds the catch, boundary or event sub-process, which is the child instance when the catch is in a process started by a call activity. With `correlated: false` message start events created the instances listed (possibly several). Like every response body, it is camelCase.
 - **400 Bad Request** if `MessageName` is null or whitespace, or `CorrelationKeys` is empty, has a blank name or value, contains `businessId`, has one entry without `BusinessId`, or comes together with `CorrelationKey`.
 - **Key length limit:** `MessageName` plus the URL-escaped `CorrelationKey` (joined by `/`) may be at most 1024 characters, on every database provider. A catch or boundary event whose key is longer fails at subscribe time. A request with a longer key cannot match any subscription, so it goes straight to message start events (404 if there are none).
-- **404 Not Found** with `{"error": "No subscription or start event found for message '...'"}` if no subscriber is waiting on that `(name, key)` pair and no process starts on that message. A subscription whose instance no longer waits on it (the catch already finished, its scope was cancelled, or the instance was purged) does not count as a delivery: it is cleared, and the request goes on to message start events — `200` with the started instances if one matches, otherwise `404`. One exception keeps retries safe: if an earlier attempt to deliver to that subscription failed (a timeout, say), it may have applied the message before failing, so the retry answers `200` with `delivered: true` rather than starting anything.
+- **404 Not Found** with `{"error": "No subscription or start event found for message '...'"}` if no subscriber is waiting on that `(name, key)` pair and no process starts on that message. A subscription whose instance no longer waits on it (the catch already finished, its scope was cancelled, or the instance was purged) does not count as a delivery: it is cleared, and the request goes on to message start events — `200` with the started instances if one matches, otherwise `404`. One exception keeps retries safe: if an earlier attempt to deliver to that subscription failed (a timeout, say), it may have applied the message before failing, so the retry answers `200` with `delivered: true` and that subscription's instance id rather than starting anything. In this one case the id names the instance the message was addressed to: check its state if you need to know whether it applied the message.
 
 The endpoint is rate-limited under the `workflow-mutation` policy.
 
@@ -138,7 +138,7 @@ curl -X POST http://localhost:8081/Execution/start \
 curl -X POST http://localhost:8081/Execution/message \
   -H "Content-Type: application/json" \
   -d '{"MessageName":"approvalReceived","CorrelationKey":"req-456","Variables":{"approvalDecision":"approved"}}'
-# → {"delivered":true,"workflowInstanceIds":["..."]}
+# → {"delivered":true,"workflowInstanceIds":["<the waiting instance>"],"correlated":true}
 # The workflow resumes, "afterApproval" runs, and the instance reaches <endEvent>.
 ```
 

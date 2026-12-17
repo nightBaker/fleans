@@ -28,7 +28,9 @@ public static class EfCorePersistenceDependencyInjection
     {
         services.AddDbContextFactory<FleanCommandDbContext>(configureCommandDb);
         services.AddDbContextFactory<FleanQueryDbContext>(configureQueryDb ?? configureCommandDb);
-        services.AddDbContextFactory<FleanJournalDbContext>(configureJournalDb ?? configureCommandDb);
+        // Pooling reuses instances across leases. Keep the journal context stateless
+        // with a single options-only constructor, no injected services and no per-lease settings.
+        services.AddPooledDbContextFactory<FleanJournalDbContext>(configureJournalDb ?? configureCommandDb);
 
         // CQRS read-side wrapper (see #661): wraps the EF Core factory in an
         // IFleanQueryContextFactory that returns IQueryable<T>-only views. Singleton lifetime

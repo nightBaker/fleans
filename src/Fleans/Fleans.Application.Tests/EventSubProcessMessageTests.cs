@@ -173,7 +173,7 @@ public class EventSubProcessMessageTests : WorkflowTestBase
         // B's key is free: delivering it reaches nobody.
         var delivered = await Cluster.GrainFactory
             .GetGrain<IMessageCorrelationGrain>(MessageCorrelationKey.Build("keyedMessage", key))
-            .DeliverMessage(new ExpandoObject());
+            .DeliverMessage(new ExpandoObject()) is not null;
         Assert.IsFalse(delivered, "The failed instance must not stay subscribed to keyedMessage");
     }
 }

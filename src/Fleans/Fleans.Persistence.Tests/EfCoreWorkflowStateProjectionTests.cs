@@ -231,6 +231,126 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
+    public async Task WriteBatch_DuplicateAndOlderCompletions_ReadOnlyInstanceRows(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(first.ToString(), CompletedInstance(first), 5),
+            new ProjectionWrite(second.ToString(), CompletedInstance(second), 5)
+        ]);
+
+        using var counter = EfCommandCounter.Start();
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(first.ToString(), CompletedInstance(first), 5),
+            new ProjectionWrite(second.ToString(), CompletedInstance(second), 4)
+        ]);
+
+        var commands = counter.Commands;
+        Assert.HasCount(1, commands, string.Join(Environment.NewLine, commands));
+        StringAssert.StartsWith(commands[0].TrimStart(), "SELECT");
+        StringAssert.Contains(commands[0], "WorkflowInstances");
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task WriteBatch_ReplayDoesNotSuppressNewerCompletionInSameBatch(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var replay = CompletedInstance(Guid.NewGuid());
+        var update = CompletedInstance(Guid.NewGuid());
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(replay.Id.ToString(), replay, 5),
+            new ProjectionWrite(update.Id.ToString(), update, 5)
+        ]);
+
+        var newer = CompletedInstance(update.Id);
+        await projection.WriteBatchAsync([
+            new ProjectionWrite(replay.Id.ToString(), CompletedInstance(replay.Id), 5),
+            new ProjectionWrite(update.Id.ToString(), newer, 6)
+        ]);
+
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var entries = await db.WorkflowActivityInstanceEntries.ToDictionaryAsync(e => e.WorkflowInstanceId);
+        Assert.AreEqual(replay.Entries.Single().ActivityInstanceId, entries[replay.Id].ActivityInstanceId);
+        Assert.AreEqual(newer.Entries.Single().ActivityInstanceId, entries[update.Id].ActivityInstanceId);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task Write_ActivityWithoutInstanceId_UsesProjectedInstanceId(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var state = RunningInstance(Guid.NewGuid());
+        var activityId = Guid.NewGuid();
+        state.AddEntries([new ActivityInstanceEntry(activityId, "task2", Guid.Empty)]);
+        foreach (var activity in state.Entries)
+            state.CompleteEntry(activity.ActivityInstanceId, At);
+        state.Complete(At);
+
+        await projection.WriteAsync(state.Id.ToString(), state, version: 1);
+
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var saved = await db.WorkflowActivityInstanceEntries.SingleAsync(e => e.ActivityInstanceId == activityId);
+        Assert.AreEqual(state.Id, saved.WorkflowInstanceId);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task WriteBatch_CompletedDetailsKeepTheirInstancesRetentionTimestamp(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var writes = new List<ProjectionWrite>();
+        foreach (var completedAt in new[] { At, At.AddMonths(1) })
+        {
+            var state = RunningInstance(Guid.NewGuid());
+            var gateway = Guid.NewGuid();
+            state.AddConditionSequenceStates(gateway, ["flow"]);
+            state.SetConditionSequenceResult(gateway, "flow", true);
+            state.CompleteEntry(state.Entries.Single().ActivityInstanceId, completedAt);
+            state.Complete(completedAt);
+            writes.Add(new ProjectionWrite(state.Id.ToString(), state, 1));
+        }
+
+        await projection.WriteBatchAsync(writes);
+
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var rows = await db.WorkflowInstances
+            .Include(s => s.Entries)
+            .Include(s => s.VariableStates)
+            .Include(s => s.ConditionSequenceStates)
+            .AsSplitQuery()
+            .ToListAsync();
+        Assert.HasCount(2, rows);
+        foreach (var row in rows)
+        {
+            var original = writes.Single(w => w.State.Id == row.Id).State;
+            // SQLite retains all ticks on details. PostgreSQL timestamps have microsecond precision.
+            var expected = provider == PersistenceProvider.Sqlite
+                ? original.CompletedAt!.Value
+                : WorkflowInstanceRow.From(original).CompletedAt!.Value;
+            Assert.AreEqual(expected, RetentionTimestamp(row.Entries.Single()));
+            Assert.AreEqual(expected, RetentionTimestamp(row.VariableStates.Single()));
+            Assert.AreEqual(expected, RetentionTimestamp(row.ConditionSequenceStates.Single()));
+        }
+
+        DateTimeOffset RetentionTimestamp<T>(T detail) where T : class
+        {
+            return db.Entry(detail).Property<DateTimeOffset>(IReadModelRetention.InstanceCompletedAt).CurrentValue;
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
     public async Task Write_OlderVersion_DoesNotRollTheRowBack(PersistenceProvider provider)
     {
         // Arrange — the row already reflects version 5 (started, completed)

@@ -78,7 +78,7 @@ The two subscription sections have an **Actions** column, so you can unblock a w
 - **Send** on an **Active Message Subscriptions** row opens a dialog with the message name and the row's correlation key. Enter the message variables as a **JSON object** (for example `{"amount": 42}`), or leave the box empty; anything that is not a JSON object is rejected before sending. The message is delivered the same way as `POST /Execution/message` with that name and correlation key.
 - **Broadcast** on an **Active Signal Subscriptions** row sends the signal by name, the same as `POST /Execution/signal`. A signal is not addressed to one row: it reaches **every** instance waiting on that signal and starts every process with a matching signal start event.
 
-A message bar then reports the outcome — delivered, delivered to *N* subscriptions, or no matching subscription — and the page refreshes. If the call fails without a confirmation, check the instance before sending again: the delivery may still have happened. Both actions need the same `operator` (or `admin`) role as the page itself.
+A message bar then reports the outcome — delivered (for a message, with the id of the instance that received it, or of the instances a message start event started), delivered to *N* subscriptions, or no matching subscription — and the page refreshes. If the call fails without a confirmation, check the instance before sending again: the delivery may still have happened. Both actions need the same `operator` (or `admin`) role as the page itself.
 
 ## What it does not do
 

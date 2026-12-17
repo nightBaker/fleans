@@ -230,7 +230,7 @@ public abstract class WorkflowTestBase
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (true)
         {
-            if (await correlationGrain.DeliverMessage(variables ?? new ExpandoObject()))
+            if (await correlationGrain.DeliverMessage(variables ?? new ExpandoObject()) is not null)
                 return true;
             if (DateTime.UtcNow >= deadline)
                 return false;

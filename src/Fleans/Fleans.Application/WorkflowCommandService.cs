@@ -159,8 +159,9 @@ public partial class WorkflowCommandService : IWorkflowCommandService
 
         // Correlation-based delivery first, when the send names something to correlate by. A business
         // id restricts it to an instance with that business id (#1238).
-        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationValues, businessId, variables))
-            return new SendMessageResult(Delivered: true);
+        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationValues, businessId, variables)
+            is { } receiverId)
+            return SendMessageResult.CorrelatedTo(receiverId);
 
         // Fallthrough: message start events, which give the instances they create the businessId (#824).
         var instanceIds = await _startEvents.StartByMessage(messageName, variables, businessId);

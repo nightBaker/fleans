@@ -100,7 +100,7 @@ public class BoundaryOnCatchEventTests : WorkflowTestBase
         // Act — deliver boundary message
         var grainKey = MessageCorrelationKey.Build("cancelRequest", "req-789");
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert — boundary path taken, timer catch interrupted
         Assert.IsTrue(delivered, "Message should be delivered");
@@ -220,7 +220,7 @@ public class BoundaryOnCatchEventTests : WorkflowTestBase
         // next instance correlating on the same key fails with "Duplicate subscription".
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
             MessageCorrelationKey.Build("neverArrives", "never-match"));
-        Assert.IsFalse(await correlationGrain.DeliverMessage(new ExpandoObject()),
+        Assert.IsNull(await correlationGrain.DeliverMessage(new ExpandoObject()),
             "Interrupted message catch subscription should have been cleaned up");
         Assert.IsTrue(snapshot.CompletedActivities.Any(a => a.ActivityId == "timeoutEnd"),
             "Should complete via timeout end");
@@ -261,7 +261,7 @@ public class BoundaryOnCatchEventTests : WorkflowTestBase
         // Act — deliver the message (catch event's own trigger fires first)
         var grainKey = MessageCorrelationKey.Build("approval", "req-100");
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert — normal flow, boundary not taken
         Assert.IsTrue(delivered, "Message should be delivered");
@@ -322,7 +322,7 @@ public class BoundaryOnCatchEventTests : WorkflowTestBase
         // Verify boundary message subscription is gone
         var grainKey = MessageCorrelationKey.Build("cancelRequest", "req-normal");
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject()) is not null;
         Assert.IsFalse(delivered, "Boundary message subscription should have been cleaned up");
     }
 
