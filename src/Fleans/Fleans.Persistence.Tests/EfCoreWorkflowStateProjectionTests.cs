@@ -231,6 +231,27 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
+    public async Task Write_ActivityWithoutInstanceId_UsesProjectedInstanceId(PersistenceProvider provider)
+    {
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var state = RunningInstance(Guid.NewGuid());
+        var activityId = Guid.NewGuid();
+        state.AddEntries([new ActivityInstanceEntry(activityId, "task2", Guid.Empty)]);
+        foreach (var activity in state.Entries)
+            state.CompleteEntry(activity.ActivityInstanceId, At);
+        state.Complete(At);
+
+        await projection.WriteAsync(state.Id.ToString(), state, version: 1);
+
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var saved = await db.WorkflowActivityInstanceEntries.SingleAsync(e => e.ActivityInstanceId == activityId);
+        Assert.AreEqual(state.Id, saved.WorkflowInstanceId);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
     public async Task WriteBatch_CompletedDetailsKeepTheirInstancesRetentionTimestamp(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);

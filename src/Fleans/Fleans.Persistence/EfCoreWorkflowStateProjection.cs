@@ -216,8 +216,12 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         return entity;
     }
 
-    private static void AddDetail<T>(FleanCommandDbContext db, T detail, DateTimeOffset completedAt) where T : class =>
-        db.Add(detail).Property<DateTimeOffset>(IReadModelRetention.InstanceCompletedAt).CurrentValue = completedAt;
+    private static void AddDetail<T>(FleanCommandDbContext db, T detail, Guid instanceId, DateTimeOffset completedAt) where T : class
+    {
+        var entry = db.Add(detail);
+        entry.Property<Guid>(nameof(ActivityInstanceEntry.WorkflowInstanceId)).CurrentValue = instanceId;
+        entry.Property<DateTimeOffset>(IReadModelRetention.InstanceCompletedAt).CurrentValue = completedAt;
+    }
 
     private static void DiffEntries(FleanCommandDbContext db, WorkflowInstanceState existing, WorkflowInstanceState incoming, Guid instanceId, DateTimeOffset completedAt)
     {
@@ -237,8 +241,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             }
             else
             {
-                db.Entry(entry).Property(e => e.WorkflowInstanceId).CurrentValue = instanceId;
-                AddDetail(db, entry, completedAt);
+                AddDetail(db, entry, instanceId, completedAt);
             }
         }
     }
@@ -259,8 +262,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             }
             else
             {
-                db.Entry(vs).Property(v => v.WorkflowInstanceId).CurrentValue = instanceId;
-                AddDetail(db, vs, completedAt);
+                AddDetail(db, vs, instanceId, completedAt);
             }
         }
     }
@@ -284,8 +286,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             }
             else
             {
-                db.Entry(cs).Property(c => c.WorkflowInstanceId).CurrentValue = instanceId;
-                AddDetail(db, cs, completedAt);
+                AddDetail(db, cs, instanceId, completedAt);
             }
         }
     }
