@@ -61,7 +61,7 @@ public class EventBasedGatewayTests : WorkflowTestBase
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
         dynamic msgVars = new ExpandoObject();
         msgVars.paymentStatus = "confirmed";
-        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars);
+        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars) is not null;
 
         // Assert — workflow completed via message path
         Assert.IsTrue(delivered, "Message should be delivered");
@@ -257,7 +257,7 @@ public class EventBasedGatewayTests : WorkflowTestBase
         var done = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted);
         var delivered = await Cluster.GrainFactory
             .GetGrain<IMessageCorrelationGrain>(MessageCorrelationKey.Build("paymentReceived", "order-ebg-timer"))
-            .DeliverMessage(new ExpandoObject());
+            .DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert
         Assert.IsFalse(delivered, "the message subscription is gone once the timer won");

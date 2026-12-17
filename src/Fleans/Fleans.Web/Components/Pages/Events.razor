@@ -280,7 +280,8 @@
             {
                 var result = await CommandService.SendMessage(delivery.Name, delivery.SendCorrelationKey, variables,
                     delivery.BusinessId, correlationKeys: delivery.CorrelationKeys);
-                ShowDeliveryResult(delivery, result.Delivered, L["Delivery.Message"], result.WorkflowInstanceIds);
+                ShowDeliveryResult(delivery, result.Delivered, L["Delivery.Message"], result.WorkflowInstanceIds,
+                    receivedByWaitingInstance: result.Correlated);
             }
 
             pendingDelivery = null;
@@ -299,7 +300,7 @@
     }
 
     private void ShowDeliveryResult(EventDelivery delivery, bool delivered, string success,
-        List<Guid>? instanceIds, List<string>? errors = null)
+        List<Guid>? instanceIds, List<string>? errors = null, bool receivedByWaitingInstance = false)
     {
         var hasErrors = errors is { Count: > 0 };
         deliveryIntent = delivered
@@ -308,8 +309,10 @@
         deliveryStatus = delivered ? success : hasErrors
             ? L["Error.Delivery", delivery.Name]
             : L["Error.NoMatch", delivery.Name];
+        // A correlated message names the waiting instance that received it, not instances it started (#1250).
         if (instanceIds is { Count: > 0 })
-            deliveryStatus += " " + L["Delivery.Started", string.Join(", ", instanceIds)];
+            deliveryStatus += " " + L[receivedByWaitingInstance ? "Delivery.ReceivedBy" : "Delivery.Started",
+                string.Join(", ", instanceIds)];
         if (hasErrors)
             deliveryStatus += $" {string.Join(" ", errors!)}";
     }

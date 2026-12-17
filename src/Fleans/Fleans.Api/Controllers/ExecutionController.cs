@@ -72,7 +72,7 @@ namespace Fleans.Api.Controllers
                 return NotFound(new ErrorResponse(
                     $"No subscription or start event found for message '{request.MessageName}'"));
 
-            return Ok(new SendMessageResponse(result.Delivered, result.WorkflowInstanceIds));
+            return Ok(new SendMessageResponse(result.Delivered, result.WorkflowInstanceIds, result.Correlated));
         }
 
         [EnableRateLimiting("workflow-mutation")]

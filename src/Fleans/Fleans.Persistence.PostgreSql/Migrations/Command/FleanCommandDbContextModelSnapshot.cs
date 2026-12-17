@@ -392,6 +392,9 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)");
 
+                    b.Property<Guid?>("CorrelatedInstanceId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ETag")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -702,7 +705,12 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
                     b.HasIndex("CompletedAt");
 
-                    b.HasIndex("ProcessDefinitionId");
+                    b.HasIndex("ProcessDefinitionId", "Id")
+                        .HasDatabaseName("IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted")
+                        .HasFilter("NOT \"IsCompleted\"");
+
+                    b.HasIndex("ProcessDefinitionId", "CreatedAt", "Id")
+                        .IsDescending(false, true, false);
 
                     b.ToTable("WorkflowInstances", (string)null);
                 });

@@ -126,6 +126,9 @@
   <data name="Error.NoMatch" xml:space="preserve">
     <value>No subscription or start event found for '{0}'.</value>
   </data>
+  <data name="Delivery.ReceivedBy" xml:space="preserve">
+    <value>Received by workflow instance: {0}.</value>
+  </data>
   <data name="Delivery.Started" xml:space="preserve">
     <value>Started workflow instances: {0}.</value>
   </data>

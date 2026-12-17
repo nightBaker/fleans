@@ -88,7 +88,15 @@ internal static class FleanModelConfiguration
             entity.Ignore(e => e.ComplexGatewayJoinStates);
             entity.Ignore(e => e.TimerCycleTracking);
 
-            entity.HasIndex(e => e.ProcessDefinitionId);
+            // Instance lists (#1223) filter by ProcessDefinitionId and sort newest first (Id breaks
+            // ties), so a version's first page is read straight from this index instead of sorting
+            // every instance of it. Its ProcessDefinitionId prefix also serves the foreign key and equality lookups.
+            entity.HasIndex(e => new { e.ProcessDefinitionId, e.CreatedAt, e.Id }).IsDescending(false, true, false);
+            // Running-instance queries (migration count and keyset batches by Id, #1223) skip
+            // finished instances, which are most of the table and stay until retention purges them.
+            entity.HasIndex(e => new { e.ProcessDefinitionId, e.Id })
+                .HasDatabaseName("IX_WorkflowInstances_ProcessDefinitionId_Id_NotCompleted")
+                .HasFilter("NOT \"IsCompleted\"");
             // Retention purge (#862) selects finished instances by CompletedAt, oldest first.
             entity.HasIndex(e => e.CompletedAt);
 

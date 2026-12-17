@@ -74,8 +74,19 @@ public interface IWorkflowCommandService
 
 public record EvaluateConditionsResult(List<Guid> StartedInstanceIds, List<string>? Errors = null);
 
+/// <summary>
+/// The outcome of a message send. <see cref="WorkflowInstanceIds"/> names the instance that received
+/// a correlated delivery (<see cref="Correlated"/>, #1250) or the instances message start events
+/// created.
+/// </summary>
 [GenerateSerializer]
 public record SendMessageResult(
     [property: Id(0)] bool Delivered,
-    [property: Id(1)] List<Guid>? WorkflowInstanceIds = null);
+    [property: Id(1)] List<Guid>? WorkflowInstanceIds = null,
+    [property: Id(2)] bool Correlated = false)
+{
+    /// <summary>Delivered to the running instance <paramref name="receiverId"/>.</summary>
+    public static SendMessageResult CorrelatedTo(Guid receiverId)
+        => new(Delivered: true, WorkflowInstanceIds: new List<Guid> { receiverId }, Correlated: true);
+}
 public record SendSignalResult(int DeliveredCount, List<Guid>? WorkflowInstanceIds = null, List<string>? Errors = null);

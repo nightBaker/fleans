@@ -100,15 +100,16 @@
     @if (pagination.TotalItemCount is { } count)
     {
         <div class="process-instances-pagination" data-testid="process-instances-pagination">
-            <span>@L["Pagination.Total", count]</span>
+            @* A capped count (#1223) means "at least": the server stopped counting past the cap. *@
+            <span data-testid="instances-total">@(totalIsCapped ? L["Pagination.TotalCapped", count - 1] : L["Pagination.Total", count])</span>
             @if (count > 0)
             {
                 <nav aria-label="@L["Pagination.Label"]" class="process-instances-pagination__nav">
                     <FluentButton Disabled="@(pagination.CurrentPageIndex == 0)" @onclick="() => pagination.SetCurrentPageIndexAsync(0)" data-testid="instances-first-page">@L["Pagination.First"]</FluentButton>
                     <FluentButton Disabled="@(pagination.CurrentPageIndex == 0)" @onclick="() => pagination.SetCurrentPageIndexAsync(pagination.CurrentPageIndex - 1)" data-testid="instances-previous-page">@L["Pagination.Previous"]</FluentButton>
-                    <span data-testid="instances-page-number" aria-live="polite">@L["Pagination.Page", pagination.CurrentPageIndex + 1, (pagination.LastPageIndex ?? 0) + 1]</span>
+                    <span data-testid="instances-page-number" aria-live="polite">@(totalIsCapped ? L["Pagination.PageCapped", pagination.CurrentPageIndex + 1, (pagination.LastPageIndex ?? 0) + 1] : L["Pagination.Page", pagination.CurrentPageIndex + 1, (pagination.LastPageIndex ?? 0) + 1])</span>
                     <FluentButton Disabled="@(pagination.CurrentPageIndex >= pagination.LastPageIndex)" @onclick="() => pagination.SetCurrentPageIndexAsync(pagination.CurrentPageIndex + 1)" data-testid="instances-next-page">@L["Pagination.Next"]</FluentButton>
-                    <FluentButton Disabled="@(pagination.CurrentPageIndex >= pagination.LastPageIndex)" @onclick="() => pagination.SetCurrentPageIndexAsync(pagination.LastPageIndex ?? 0)" data-testid="instances-last-page">@L["Pagination.Last"]</FluentButton>
+                    <FluentButton Disabled="@(totalIsCapped || pagination.CurrentPageIndex >= pagination.LastPageIndex)" @onclick="() => pagination.SetCurrentPageIndexAsync(pagination.LastPageIndex ?? 0)" data-testid="instances-last-page">@L["Pagination.Last"]</FluentButton>
                 </nav>
             }
         </div>
@@ -122,6 +123,7 @@
     private PaginationState pagination = new() { ItemsPerPage = 20 };
     private GridItemsProvider<WorkflowInstanceInfo>? instancesProvider;
     private bool isLoading;
+    private bool totalIsCapped;
     private string? errorMessage;
 
     private TemplateColumn<WorkflowInstanceInfo>? createdAtColumn;
@@ -144,6 +146,7 @@
             {
                 isLoading = true;
                 errorMessage = null;
+                totalIsCapped = false;
                 
                 var sortString = BuildSortString(request);
                 var page = new PageRequest(
@@ -159,6 +162,7 @@
                         ProcessDefinitionKey, page);
 
                 isLoading = false;
+                totalIsCapped = result.IsTotalCountCapped;
                 return GridItemsProviderResult.From(
                     result.Items.ToList(), result.TotalCount);
             }

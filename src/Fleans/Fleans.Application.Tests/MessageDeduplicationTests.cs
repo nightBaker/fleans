@@ -69,8 +69,10 @@ public class MessageDeduplicationTests : WorkflowTestBase
 
         // Assert
         Assert.IsTrue(first.Delivered);
+        Assert.IsFalse(first.Correlated, "a start event started it (#1250)");
         Assert.HasCount(1, first.WorkflowInstanceIds!);
         Assert.IsTrue(retry.Delivered);
+        Assert.IsFalse(retry.Correlated);
         CollectionAssert.AreEqual(first.WorkflowInstanceIds, retry.WorkflowInstanceIds);
         Assert.AreEqual(1, StartsOf("dedup-same"));
     }
@@ -205,9 +207,11 @@ public class MessageDeduplicationTests : WorkflowTestBase
 
         // Assert
         Assert.IsTrue(first.Delivered);
-        Assert.IsNull(first.WorkflowInstanceIds);
+        Assert.IsTrue(first.Correlated);
+        CollectionAssert.AreEqual(new[] { waitingId }, first.WorkflowInstanceIds);
         Assert.IsTrue(retry.Delivered);
-        Assert.IsNull(retry.WorkflowInstanceIds);
+        Assert.IsTrue(retry.Correlated);
+        CollectionAssert.AreEqual(new[] { waitingId }, retry.WorkflowInstanceIds);
         Assert.AreEqual(0, StartsOf("dedup-started-by-paid"));
         var snapshot = await QueryService.GetStateSnapshot(waitingId);
         Assert.IsTrue(snapshot!.ActiveActivities.Any(a => a.ActivityId == "task1"));

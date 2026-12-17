@@ -52,7 +52,7 @@ public class MessageIntermediateCatchEventTests : WorkflowTestBase
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
         dynamic msgVars = new ExpandoObject();
         msgVars.paymentStatus = "confirmed";
-        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars);
+        var delivered = await correlationGrain.DeliverMessage((ExpandoObject)msgVars) is not null;
 
         // Assert — workflow completed, variables merged
         Assert.IsTrue(delivered, "Message should be delivered successfully");
@@ -214,7 +214,7 @@ public class MessageIntermediateCatchEventTests : WorkflowTestBase
         // Act — deliver with wrong key
         var grainKey = MessageCorrelationKey.Build("paymentReceived", "order-999");
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
-        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject());
+        var delivered = await correlationGrain.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert — not delivered, workflow still waiting
         Assert.IsFalse(delivered, "Should not find a matching subscription");

@@ -30,8 +30,10 @@
   <data name="Sort.Ascending" xml:space="preserve"><value>По возрастанию</value></data>
   <data name="Sort.Descending" xml:space="preserve"><value>По убыванию</value></data>
   <data name="Pagination.Total" xml:space="preserve"><value>Всего: {0:N0}</value></data>
+  <data name="Pagination.TotalCapped" xml:space="preserve"><value>Всего: более {0:N0}</value></data>
   <data name="Pagination.Label" xml:space="preserve"><value>Пагинация экземпляров</value></data>
   <data name="Pagination.Page" xml:space="preserve"><value>Страница {0} из {1}</value></data>
+  <data name="Pagination.PageCapped" xml:space="preserve"><value>Страница {0} из {1}+</value></data>
   <data name="Pagination.First" xml:space="preserve"><value>Первая</value></data>
   <data name="Pagination.Previous" xml:space="preserve"><value>Предыдущая</value></data>
   <data name="Pagination.Next" xml:space="preserve"><value>Следующая</value></data>

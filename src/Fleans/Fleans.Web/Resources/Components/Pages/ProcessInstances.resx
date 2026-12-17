@@ -30,8 +30,10 @@
   <data name="Sort.Ascending" xml:space="preserve"><value>Sort (ascending)</value></data>
   <data name="Sort.Descending" xml:space="preserve"><value>Sort (descending)</value></data>
   <data name="Pagination.Total" xml:space="preserve"><value>Total: {0:N0}</value></data>
+  <data name="Pagination.TotalCapped" xml:space="preserve"><value>Total: {0:N0}+</value></data>
   <data name="Pagination.Label" xml:space="preserve"><value>Instance pagination</value></data>
   <data name="Pagination.Page" xml:space="preserve"><value>Page {0} of {1}</value></data>
+  <data name="Pagination.PageCapped" xml:space="preserve"><value>Page {0} of {1}+</value></data>
   <data name="Pagination.First" xml:space="preserve"><value>First</value></data>
   <data name="Pagination.Previous" xml:space="preserve"><value>Previous</value></data>
   <data name="Pagination.Next" xml:space="preserve"><value>Next</value></data>

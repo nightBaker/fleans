@@ -208,13 +208,11 @@ public class WorkflowQueryService : IWorkflowQueryService
         page = page.Normalize();
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
-        var definitionIds = db.ProcessDefinitions
+        var definitionIds = await db.ProcessDefinitions
             .Where(p => p.ProcessDefinitionKey == processDefinitionKey)
-            .Select(p => p.ProcessDefinitionId);
-
-        var baseQuery = db.WorkflowInstances
-            .Where(w => w.ProcessDefinitionId != null
-                && definitionIds.Contains(w.ProcessDefinitionId));
+            .Select(p => p.ProcessDefinitionId)
+            .ToListAsync();
+        var baseQuery = InstancesOf(db.WorkflowInstances, definitionIds);
 
         return await ApplySieveAndProject(baseQuery, page, businessId);
     }
@@ -225,15 +223,39 @@ public class WorkflowQueryService : IWorkflowQueryService
         page = page.Normalize();
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
-        var definitionIds = db.ProcessDefinitions
+        var definitionIds = await db.ProcessDefinitions
             .Where(p => p.ProcessDefinitionKey == key && p.Version == version)
-            .Select(p => p.ProcessDefinitionId);
-
-        var baseQuery = db.WorkflowInstances
-            .Where(w => definitionIds.Contains(w.ProcessDefinitionId));
+            .Select(p => p.ProcessDefinitionId)
+            .ToListAsync();
+        var baseQuery = InstancesOf(db.WorkflowInstances, definitionIds);
 
         return await ApplySieveAndProject(baseQuery, page, businessId);
     }
+
+    /// <summary>
+    /// The instances of the given definition versions. The ids are resolved first rather than joined
+    /// in SQL: with one version the filter is an equality, so the newest-first page and the capped
+    /// count read <c>(ProcessDefinitionId, CreatedAt DESC, Id)</c> in order. A semi-join or
+    /// <c>= ANY</c> over several versions still sorts every instance of the key (#1257).
+    /// </summary>
+    internal static IQueryable<WorkflowInstanceState> InstancesOf(
+        IQueryable<WorkflowInstanceState> instances, IReadOnlyList<string> definitionIds)
+    {
+        if (definitionIds.Count == 1)
+        {
+            var id = definitionIds[0];
+            return instances.Where(w => w.ProcessDefinitionId == id);
+        }
+
+        return instances.Where(w => w.ProcessDefinitionId != null && definitionIds.Contains(w.ProcessDefinitionId));
+    }
+
+    /// <summary>The default list order, newest first; <c>Id</c> makes it total. The index serves it as is.</summary>
+    internal static IOrderedQueryable<WorkflowInstanceState> NewestFirst(IQueryable<WorkflowInstanceState> query) =>
+        query.OrderByDescending(w => w.CreatedAt).ThenBy(w => w.Id);
+
+    /// <summary>Instance lists count at most this many matches past the requested page (#1223).</summary>
+    public const int InstanceCountCap = 10_000;
 
     private async Task<PagedResult<WorkflowInstanceInfo>> ApplySieveAndProject(
         IQueryable<WorkflowInstanceState> baseQuery, PageRequest page, string? businessId)
@@ -251,9 +273,20 @@ public class WorkflowQueryService : IWorkflowQueryService
             PageSize = page.PageSize
         };
 
-        // Apply filters and sorting without pagination to get total count
-        var filteredQuery = _sieveProcessor.Apply(sieveModel, baseQuery, applyPagination: false);
-        var totalCount = await filteredQuery.CountAsync();
+        // An exact COUNT(*) reads every matching instance on every page (#1223). Count one past
+        // the cap instead: the cap is at least the end of the requested page, so the caller always
+        // knows whether a next page exists, and a capped count is reported as "at least".
+        // The count has no ORDER BY, so its LIMIT stops after that many rows whatever the sort.
+        var countQuery = _sieveProcessor.Apply(sieveModel, baseQuery, applySorting: false, applyPagination: false);
+        var countLimit = (int)Math.Min(int.MaxValue - 1, Math.Max(InstanceCountCap, (long)page.Page * page.PageSize));
+        var totalCount = await countQuery.Take(countLimit + 1).CountAsync();
+        var isCapped = totalCount > countLimit;
+
+        // With no sort the pages had no ORDER BY, so rows could repeat or go missing across pages.
+        // Default to newest first, the order the (ProcessDefinitionId, CreatedAt DESC, Id) index serves.
+        var filteredQuery = string.IsNullOrWhiteSpace(page.Sorts)
+            ? NewestFirst(countQuery)
+            : _sieveProcessor.Apply(sieveModel, baseQuery, applyPagination: false);
 
         // Apply pagination manually on the already-filtered-and-sorted query
         var pagedQuery = filteredQuery
@@ -266,7 +299,7 @@ public class WorkflowQueryService : IWorkflowQueryService
             EF.Property<int>(w, FleanModelConfiguration.ProjectedVersion))).ToListAsync();
 
         return new PagedResult<WorkflowInstanceInfo>(
-            items, totalCount, page.Page, page.PageSize);
+            items, totalCount, page.Page, page.PageSize, isCapped);
     }
 
     public async Task<string?> GetBpmnXml(Guid instanceId)
