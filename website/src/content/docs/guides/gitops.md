@@ -9,7 +9,7 @@ and deploys only the ones that changed. Running it again on the same commit chan
 you can run it on every push or every few minutes.
 
 ```bash
-dotnet tool install --global Fleans.Cli --version 1.0.4-beta
+dotnet tool install --global Fleans.Cli --version 1.0.5-beta
 
 fleans validate processes/
 fleans plan processes/ --server https://fleans.example.com
@@ -136,7 +136,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 11.0.x
-      - run: dotnet tool install --global Fleans.Cli --version 1.0.4-beta
+      - run: dotnet tool install --global Fleans.Cli --version 1.0.5-beta
       - run: fleans validate processes/
       - run: fleans apply processes/
         env:
@@ -175,7 +175,7 @@ spec:
                 - |
                   set -e
                   git clone --depth 1 --branch "$BRANCH" "$REPOSITORY" /work
-                  dotnet tool install --tool-path /tools Fleans.Cli --version 1.0.4-beta
+                  dotnet tool install --tool-path /tools Fleans.Cli --version 1.0.5-beta
                   cd /work
                   FLEANS_COMMIT=$(git rev-parse HEAD) FLEANS_REPOSITORY="$REPOSITORY" /tools/fleans apply processes/
               env:
