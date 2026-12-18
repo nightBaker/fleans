@@ -21,7 +21,7 @@ namespace Fleans.Persistence;
 /// The running instances of a batch write only their rows, all in one set-based upsert and without
 /// reading them first; their details are read from the grain. The completed ones also write the
 /// details the read side serves — entries, variable scopes and condition results — in one
-/// <c>SaveChanges</c> with their <c>IsCompleted</c>, so a reader that sees the flag sees them.
+/// transaction with their <c>IsCompleted</c>, so a reader that sees the flag sees them.
 /// Gateway forks and complex-join states are cleared on completion and timer cycles are never read,
 /// so those stay with the grain. The two parts commit separately: a batch that fails after the
 /// first is retried as a whole, and the version guard makes the repeated upsert a no-op.
@@ -34,9 +34,15 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
     private static readonly PropertyInfo[] RowProperties = typeof(WorkflowInstanceRow).GetProperties();
 
     private readonly IDbContextFactory<FleanCommandDbContext> _dbContextFactory;
+    private readonly IProjectionDetailWriter? _detailWriter;
 
     public EfCoreWorkflowStateProjection(IDbContextFactory<FleanCommandDbContext> dbContextFactory)
+        : this(dbContextFactory, null) { }
+
+    public EfCoreWorkflowStateProjection(IDbContextFactory<FleanCommandDbContext> dbContextFactory,
+        IProjectionDetailWriter? detailWriter)
     {
+        _detailWriter = detailWriter;
         _dbContextFactory = dbContextFactory;
     }
 
@@ -99,7 +105,7 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
     /// its column's type mapping, so value converters (SQLite's DateTimeOffset-as-string) apply as
     /// in any EF write.
     /// </summary>
-    private static async Task UpsertRowsAsync(FleanCommandDbContext db, List<(Guid Id, ProjectionWrite Write)> rows)
+    private static async Task<int> UpsertRowsAsync(FleanCommandDbContext db, List<(Guid Id, ProjectionWrite Write)> rows)
     {
         var entityType = db.Model.FindEntityType(typeof(WorkflowInstanceState))!;
         var table = StoreObjectIdentifier.Table(entityType.GetTableName()!, entityType.GetSchema());
@@ -135,21 +141,21 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             $"VALUES {string.Join(", ", values)} " +
             $"ON CONFLICT ({Column(key)}) DO UPDATE SET {string.Join(", ", updated.Select(c => $"{Column(c)} = excluded.{Column(c)}"))} " +
             $"WHERE {tableName}.{Column(version)} < excluded.{Column(version)}";
-        await db.Database.ExecuteSqlRawAsync(statement, parameters);
+        return await db.Database.ExecuteSqlRawAsync(statement, parameters);
     }
 
     /// <summary>
     /// The batch's completed instances: their stored rows, the details of the rows that were already
-    /// completed, the diffs, and one <c>SaveChanges</c>.
+    /// completed, then either bulk insertion or tracked diffs.
     /// </summary>
     /// <remarks>
-    /// Details are only ever written in the same <c>SaveChanges</c> as <c>IsCompleted</c>, so a stored
+    /// Details are only ever written in the same transaction as <c>IsCompleted</c>, so a stored
     /// row that is still running has none to load or diff against — the usual case, the instance's
     /// first completed projection. Only a newer version of a completed row loads them.
     /// If a running row has details anyway, the insert hits their keys and the batch is
     /// retried with details loaded for all pending updates.
     /// </remarks>
-    private static async Task WriteCompletedAsync(
+    private async Task WriteCompletedAsync(
         FleanCommandDbContext db, List<(Guid Id, ProjectionWrite Write)> completed, bool loadAllDetails = false)
     {
         var ids = completed.Select(c => c.Id).ToList();
@@ -173,6 +179,16 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         {
             if (stored.TryGetValue(id, out var entry) && (loadAllDetails || entry.Entity.IsCompleted))
                 withDetails.Add(id);
+        }
+        // Fast path only for first completions. A replay or a legacy row with
+        // conflicting details uses the original diff after rolling back the whole batch.
+        if (!loadAllDetails && withDetails.Count == 0 && _detailWriter is not null)
+        {
+            if (await TryWriteFirstCompletionsAsync(db, completed, _detailWriter))
+                return;
+            db.ChangeTracker.Clear();
+            await WriteCompletedAsync(db, completed, loadAllDetails: true);
+            return;
         }
         if (withDetails.Count > 0)
         {
@@ -220,6 +236,20 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             db.ChangeTracker.Clear();
             await WriteCompletedAsync(db, completed, loadAllDetails: true);
         }
+    }
+
+    private static async Task<bool> TryWriteFirstCompletionsAsync(FleanCommandDbContext db,
+        List<(Guid Id, ProjectionWrite Write)> batch, IProjectionDetailWriter writer)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync();
+        // If another projector advanced even one version after our SELECT, roll the
+        // whole batch back before retrying against the current rows and details.
+        if (await UpsertRowsAsync(db, batch) != batch.Count ||
+            !await writer.TryInsertAsync(db, batch))
+            return false;
+
+        await tx.CommitAsync();
+        return true;
     }
 
     private static WorkflowInstanceState AddRow(FleanCommandDbContext db, Guid id, WorkflowInstanceRow row, int version)
