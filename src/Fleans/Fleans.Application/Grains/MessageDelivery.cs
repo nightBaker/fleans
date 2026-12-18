@@ -44,18 +44,24 @@ internal static class MessageDelivery
                     "CorrelationKeys with one entry needs a BusinessId (a key of businessId and that variable); " +
                     "for a one-variable key, send CorrelationKey.", nameof(correlationKeys));
 
+            // The text the subscription built from its variables (#1266); a business id is an
+            // identifier, taken as given on both sides.
+            var variables = correlationKeys
+                .Select(k => KeyValuePair.Create(k.Key, MessageCorrelationValue.TextOf(k.Value)))
+                .ToList();
+
             // Every value names its variables, so a name the subscription does not list never matches.
             var values = new List<string>();
             if (businessId is not null)
-                values.Add(MessageCorrelationValue.Composite(correlationKeys.Append(
+                values.Add(MessageCorrelationValue.Composite(variables.Append(
                     KeyValuePair.Create(MessageCorrelationValue.BusinessIdName, businessId))));
-            if (correlationKeys.Count > 1)
-                values.Add(MessageCorrelationValue.Composite(correlationKeys));
+            if (variables.Count > 1)
+                values.Add(MessageCorrelationValue.Composite(variables));
             return values;
         }
 
         if (!string.IsNullOrWhiteSpace(correlationKey))
-            return [MessageCorrelationValue.Single(correlationKey)];
+            return [MessageCorrelationValue.Single(MessageCorrelationValue.TextOf(correlationKey))];
 
         return businessId is null ? [] : [MessageCorrelationValue.Single(businessId)];
     }

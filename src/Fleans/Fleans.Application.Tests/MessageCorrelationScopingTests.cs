@@ -213,6 +213,59 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task CompositeKey_IsoDateTimeVariable_CorrelatesByTheTextTheSenderStartedWith()
+    {
+        // Arrange — the REST intake stores an ISO 8601 date-time string as a DateTime (#1038)
+        await Deploy("composite-date", "businessId, signActionId");
+        var a = await CommandService.StartWorkflow("composite-date",
+            RestVariables("""{ "signActionId": "2026-12-18T10:00:00Z" }"""), "ORDER-D");
+        await AssertWaiting(a);
+
+        // Act — the sender passes the string it started the instance with
+        var result = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: "ORDER-D", correlationKeys: Keys(("signActionId", "2026-12-18T10:00:00Z")));
+
+        // Assert
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_IsoDateTimeVariableWithOffset_CorrelatesByTheSameInstant()
+    {
+        // Arrange — the offset is not kept when the variable is stored
+        await Deploy("single-date", "signActionId");
+        var a = await CommandService.StartWorkflow("single-date",
+            RestVariables("""{ "signActionId": "2026-12-18T10:00:00+05:00" }"""), businessId: null);
+        await AssertWaiting(a);
+
+        // Act
+        var otherInstant = await CommandService.SendMessage(MessageName, "2026-12-18T10:00:00Z", new ExpandoObject());
+        var sameText = await CommandService.SendMessage(MessageName, "2026-12-18T10:00:00+05:00", new ExpandoObject());
+
+        // Assert
+        Assert.IsFalse(otherInstant.Delivered, "another instant does not match");
+        Assert.IsTrue(sameText.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_IsoDateTimeKeptAsString_CorrelatesLikeTheStoredDate()
+    {
+        // Arrange — a script or a worker can leave the same text in a string variable
+        await Deploy("single-date-text", "signActionId");
+        var a = await Start("single-date-text", businessId: null, signActionId: "2026-12-18T10:00:00.000Z");
+        await AssertWaiting(a);
+
+        // Act
+        var result = await CommandService.SendMessage(MessageName, "2026-12-18T10:00:00Z", new ExpandoObject());
+
+        // Assert — the sender cannot tell which of the two the variable is
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
     public async Task SendMessage_InvalidCorrelationKeys_AreRejected()
     {
         // Arrange
@@ -231,6 +284,10 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
         await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
             MessageName, null, vars, correlationKeys: Keys(("signActionId", "s"))));
     }
+
+    /// <summary>Request variables as <c>VariableConverter</c> hands them to the engine: parsed by Newtonsoft's defaults.</summary>
+    private static ExpandoObject RestVariables(string json)
+        => Newtonsoft.Json.JsonConvert.DeserializeObject<ExpandoObject>(json)!;
 
     private static Dictionary<string, string> Keys(params (string Name, string Value)[] keys)
         => keys.ToDictionary(k => k.Name, k => k.Value);

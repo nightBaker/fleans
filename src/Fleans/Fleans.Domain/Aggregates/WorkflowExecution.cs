@@ -4450,9 +4450,9 @@ public partial class WorkflowExecution
             return _state.BusinessId ?? throw new InvalidOperationException(
                 $"Message '{messageDef.Name}' correlates by businessId, but the instance has no business id.");
 
-        return _state.GetVariable(variablesId, name)?.ToString()
-            ?? throw new InvalidOperationException(
-                $"Correlation variable '{name}' is null for message '{messageDef.Name}'.");
+        var value = _state.GetVariable(variablesId, name) ?? throw new InvalidOperationException(
+            $"Correlation variable '{name}' is null for message '{messageDef.Name}'.");
+        return MessageCorrelationValue.TextOf(value);
     }
 
     // --- Pending external events durability (#657) ---

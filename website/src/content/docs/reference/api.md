@@ -55,6 +55,8 @@ Every endpoint that takes `Variables` stores a string in ISO 8601 date-time form
 
 A date without a time, such as `"2026-01-01"`, stays a string. To keep a date-time as text, send it in a form that isn't ISO 8601, such as with a prefix (`"at 2026-01-01T10:00:00+05:00"`).
 
+A message still correlates by such a variable. `CorrelationKey` and `CorrelationKeys` values in ISO 8601 date-time form are compared as instants, so `POST /Execution/message` takes the same string that was put in `Variables`. See [Variable resolution semantics](/fleans/guides/message-correlation/#variable-resolution-semantics).
+
 ### `POST /Definitions/deploy`
 
 Deploys a BPMN process definition to the engine. The request body contains the raw BPMN XML as a string. On success the engine parses the XML, registers the process definition, and returns the assigned key and version number. If the same process ID is deployed again with different XML, the version is incremented automatically. Deploying exactly the XML of the latest version again creates no version: the response carries that version and `"unchanged": true`, so a CI job or a sync loop can call deploy on every run. Any change to the text, even whitespace or a comment, counts as a new version.
