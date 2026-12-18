@@ -105,4 +105,88 @@ public class MessageCorrelationValueTests
         Assert.IsNull(MessageCorrelationValue.ParseComposite(MessageCorrelationValue.Single("businessId=B&x=1")));
         Assert.IsNull(MessageCorrelationValue.ParseComposite("sign-1"));
     }
+
+    [TestMethod]
+    // The same instant, however it is written
+    [DataRow("2026-12-18T10:00:00Z", "2026-12-18T10:00:00Z")]
+    [DataRow("2026-12-18T10:00:00.000Z", "2026-12-18T10:00:00Z")]
+    [DataRow("2026-12-18T15:00:00+05:00", "2026-12-18T10:00:00Z")]
+    [DataRow("2026-12-18T10:00:00.25Z", "2026-12-18T10:00:00.25Z")]
+    // No offset: no instant to convert
+    [DataRow("2026-12-18T10:00:00", "2026-12-18T10:00:00")]
+    // Not a date-time for the REST intake either
+    [DataRow("2026-12-18", "2026-12-18")]
+    [DataRow("at 2026-12-18T10:00:00Z", "at 2026-12-18T10:00:00Z")]
+    [DataRow("order-1", "order-1")]
+    [DataRow(" ", " ")]
+    public void TextOf_String_GivesOneFormForADateTime_AndLeavesOtherTextAlone(string text, string expected)
+    {
+        // Act
+        var result = MessageCorrelationValue.TextOf(text);
+
+        // Assert
+        Assert.AreEqual(expected, result);
+        Assert.AreEqual(expected, MessageCorrelationValue.TextOf(result), "the text of a text is itself");
+    }
+
+    [TestMethod]
+    [DataRow("2026-12-18T10:00:00Z")]
+    [DataRow("2026-12-18T10:00:00+05:00")]
+    [DataRow("2026-12-18T10:00:00.1234567-03:30")]
+    [DataRow("2026-12-18T10:00:00")]
+    public void TextOf_VariableStoredByTheRestIntake_EqualsTheTextOfTheStringSent(string sent)
+    {
+        // Arrange — what VariableConverter stores for the string: a DateTime (#1038)
+        var stored = ((IDictionary<string, object?>)Newtonsoft.Json.JsonConvert
+            .DeserializeObject<System.Dynamic.ExpandoObject>($$"""{ "key": "{{sent}}" }""")!)["key"];
+
+        // Act
+        var subscriptionText = MessageCorrelationValue.TextOf(stored);
+        var senderText = MessageCorrelationValue.TextOf(sent);
+
+        // Assert
+        Assert.IsInstanceOfType<DateTime>(stored);
+        Assert.AreEqual(subscriptionText, senderText);
+    }
+
+    [TestMethod]
+    public void TextOf_DateTimeOffset_GivesTheInstantInUtc()
+    {
+        // Act
+        var result = MessageCorrelationValue.TextOf(new DateTimeOffset(2026, 12, 18, 15, 0, 0, TimeSpan.FromHours(5)));
+
+        // Assert
+        Assert.AreEqual("2026-12-18T10:00:00Z", result);
+    }
+
+    [TestMethod]
+    public void TextOf_DoesNotDependOnTheCulture()
+    {
+        // Arrange
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("ru-RU");
+        try
+        {
+            // Act
+            var number = MessageCorrelationValue.TextOf(1.5);
+            var date = MessageCorrelationValue.TextOf(new DateTime(2026, 12, 18, 10, 0, 0, DateTimeKind.Utc));
+
+            // Assert — ru-RU would give "1,5" and "18.12.2026 10:00:00"
+            Assert.AreEqual("1.5", number);
+            Assert.AreEqual("2026-12-18T10:00:00Z", date);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+        }
+    }
+
+    [TestMethod]
+    public void TextOf_OtherValues_GiveTheirText()
+    {
+        // Act + Assert
+        Assert.AreEqual("42", MessageCorrelationValue.TextOf(42L));
+        Assert.AreEqual("True", MessageCorrelationValue.TextOf(true));
+        Assert.AreEqual(string.Empty, MessageCorrelationValue.TextOf(null));
+    }
 }

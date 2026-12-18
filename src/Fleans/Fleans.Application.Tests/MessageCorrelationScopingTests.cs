@@ -213,6 +213,87 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task CompositeKey_IsoDateTimeVariable_CorrelatesByTheTextTheSenderStartedWith()
+    {
+        // Arrange — the REST intake stores an ISO 8601 date-time string as a DateTime (#1038)
+        await Deploy("composite-date", "businessId, signActionId");
+        var a = await CommandService.StartWorkflow("composite-date",
+            RestVariables("""{ "signActionId": "2026-12-18T10:00:00Z" }"""), "ORDER-D");
+        await AssertWaiting(a);
+
+        // Act — the sender passes the string it started the instance with
+        var result = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: "ORDER-D", correlationKeys: Keys(("signActionId", "2026-12-18T10:00:00Z")));
+
+        // Assert
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_IsoDateTimeVariableWithOffset_CorrelatesByTheSameInstant()
+    {
+        // Arrange — the offset is not kept when the variable is stored
+        await Deploy("single-date", "signActionId");
+        var a = await CommandService.StartWorkflow("single-date",
+            RestVariables("""{ "signActionId": "2026-12-18T10:00:00+05:00" }"""), businessId: null);
+        await AssertWaiting(a);
+
+        // Act
+        var otherInstant = await CommandService.SendMessage(MessageName, "2026-12-18T10:00:00Z", new ExpandoObject());
+        var sameText = await CommandService.SendMessage(MessageName, "2026-12-18T10:00:00+05:00", new ExpandoObject());
+
+        // Assert
+        Assert.IsFalse(otherInstant.Delivered, "another instant does not match");
+        Assert.IsTrue(sameText.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_IsoDateTimeKeptAsString_CorrelatesLikeTheStoredDate()
+    {
+        // Arrange — a script or a worker can leave the same text in a string variable
+        await Deploy("single-date-text", "signActionId");
+        var a = await Start("single-date-text", businessId: null, signActionId: "2026-12-18T10:00:00.000Z");
+        await AssertWaiting(a);
+
+        // Act
+        var result = await CommandService.SendMessage(MessageName, "2026-12-18T10:00:00Z", new ExpandoObject());
+
+        // Assert — the sender cannot tell which of the two the variable is
+        Assert.IsTrue(result.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task BusinessIdOnlyKey_BusinessIdShapedLikeADateTime_IsReachedByEveryFormOfSend()
+    {
+        // Arrange — a sender may pass the business id as CorrelationKey too, which is how the admin
+        // UI's Send addresses a single-value subscription
+        const string businessId = "2026-12-18T10:00:00+05:00";
+        await Deploy("biz-only-date", "businessId");
+        await Deploy("biz-composite-date", "businessId, signActionId");
+        var byKey = await Start("biz-only-date", businessId);
+        await AssertWaiting(byKey);
+
+        // Act
+        var asCorrelationKey = await CommandService.SendMessage(MessageName, businessId, new ExpandoObject());
+        var byBusinessId = await Start("biz-only-date", businessId);
+        var asBusinessId = await CommandService.SendMessage(MessageName, null, new ExpandoObject(), businessId: businessId);
+        var composite = await Start("biz-composite-date", businessId, signActionId: "sign-9");
+        var asComposite = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: businessId, correlationKeys: Keys(("signActionId", "sign-9")));
+
+        // Assert
+        Assert.IsTrue(asCorrelationKey.Delivered, "sent as CorrelationKey");
+        Assert.IsTrue((await QueryService.GetStateSnapshot(byKey))!.IsCompleted);
+        Assert.IsTrue(asBusinessId.Delivered, "sent as BusinessId");
+        Assert.IsTrue((await QueryService.GetStateSnapshot(byBusinessId))!.IsCompleted);
+        Assert.IsTrue(asComposite.Delivered, "sent as BusinessId with CorrelationKeys");
+        Assert.IsTrue((await QueryService.GetStateSnapshot(composite))!.IsCompleted);
+    }
+
+    [TestMethod]
     public async Task SendMessage_InvalidCorrelationKeys_AreRejected()
     {
         // Arrange
@@ -231,6 +312,10 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
         await Assert.ThrowsAsync<ArgumentException>(() => CommandService.SendMessage(
             MessageName, null, vars, correlationKeys: Keys(("signActionId", "s"))));
     }
+
+    /// <summary>Request variables as <c>VariableConverter</c> hands them to the engine: parsed by Newtonsoft's defaults.</summary>
+    private static ExpandoObject RestVariables(string json)
+        => Newtonsoft.Json.JsonConvert.DeserializeObject<ExpandoObject>(json)!;
 
     private static Dictionary<string, string> Keys(params (string Name, string Value)[] keys)
         => keys.ToDictionary(k => k.Name, k => k.Value);

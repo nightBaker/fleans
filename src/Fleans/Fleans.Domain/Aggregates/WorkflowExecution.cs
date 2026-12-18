@@ -4446,13 +4446,12 @@ public partial class WorkflowExecution
 
     private string ResolveCorrelationValue(MessageDefinition messageDef, string name, Guid variablesId)
     {
-        if (name == MessageCorrelationValue.BusinessIdName)
-            return _state.BusinessId ?? throw new InvalidOperationException(
-                $"Message '{messageDef.Name}' correlates by businessId, but the instance has no business id.");
-
-        return _state.GetVariable(variablesId, name)?.ToString()
-            ?? throw new InvalidOperationException(
+        var value = name == MessageCorrelationValue.BusinessIdName
+            ? _state.BusinessId ?? throw new InvalidOperationException(
+                $"Message '{messageDef.Name}' correlates by businessId, but the instance has no business id.")
+            : _state.GetVariable(variablesId, name) ?? throw new InvalidOperationException(
                 $"Correlation variable '{name}' is null for message '{messageDef.Name}'.");
+        return MessageCorrelationValue.TextOf(value);
     }
 
     // --- Pending external events durability (#657) ---
