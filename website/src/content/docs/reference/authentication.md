@@ -30,7 +30,7 @@ Add the `Authentication` section to your `appsettings.json`:
 }
 ```
 
-Once `Authority` is set, all API endpoints (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the gRPC external-task service that [external workers](/fleans/guides/external-workers/) connect to require a valid `Authorization: Bearer <token>` header. Requests without a token receive `401 Unauthorized`. The token must also carry a Fleans role (`admin`, `operator`, `user`, `deployer` or `debugger`); without one every endpoint answers `403 Forbidden`. See [Authorization (roles)](/fleans/reference/authorization/).
+Once `Authority` is set, all API endpoints (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the gRPC external-task service that [external workers](/fleans/guides/external-workers/) connect to require a valid `Authorization: Bearer <token>` header. Requests without a token receive `401 Unauthorized`. The token must also carry a Fleans role (`admin`, `operator`, `user`, `deployer`, `debugger` or `worker`); without one every endpoint answers `403 Forbidden`. See [Authorization (roles)](/fleans/reference/authorization/).
 
 **Environment variable equivalent** (for Docker Compose or container deployments):
 
@@ -68,7 +68,7 @@ IdP to issue tokens with the internal URL as its issuer (Keycloak: `KC_HOSTNAME`
 
 ## Behavior when enabled
 
-- **All API endpoints** (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the **gRPC external-task service** require a valid `Authorization: Bearer <token>` header. Unauthenticated requests receive `401 Unauthorized`. A worker sends its token from `Fleans__ExternalTaskWorker__AccessToken` (or `AccessTokenProvider`); it needs the `operator` role.
+- **All API endpoints** (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the **gRPC external-task service** require a valid `Authorization: Bearer <token>` header. Unauthenticated requests receive `401 Unauthorized`. A worker sends its token from `Fleans__ExternalTaskWorker__AccessToken`, `Fleans__ExternalTaskWorker__ClientCredentials__*` or `AccessTokenProvider`; it needs the `worker` role with a [task-type grant](/fleans/reference/authorization/#external-task-workers), or `operator` / `admin`, which may run every task type.
 - **Each endpoint needs a role.** `user` reaches the tasklist, `operator` also runs and inspects instances, `deployer` deploys, `admin` does all of that and manages the cluster. A caller without the endpoint's role receives `403 Forbidden`. The full table is in [Authorization (roles)](/fleans/reference/authorization/).
 - **The MCP server** (`Fleans.Mcp`) reads the same `Authentication` keys and enforces bearer tokens on its MCP endpoint with audience `fleans-mcp`. Its tools need roles too: `deployer` (or `admin`) for `DeployWorkflow`, `operator` (or `admin`) for the others. The Aspire AppHost and the Helm chart pass one `Authority` to the API, the MCP server and the admin UI.
 - **Health endpoints** (`/health`, `/alive`) remain anonymous — they are exempt so that load balancers and orchestrators can probe without credentials. See [`Fleans.ServiceDefaults/Extensions.cs`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.ServiceDefaults/Extensions.cs) for the implementation.
@@ -93,8 +93,11 @@ docker run -p 8180:8080 \
   quay.io/keycloak/keycloak:latest start-dev
 
 # 2. Create realm "fleans", client "fleans-api" with client credentials grant.
-#    Create realm roles admin / operator / user, give the client's service account "admin",
-#    and add a "User Realm Role" mapper with token claim name "roles" (multivalued).
+#    Create realm roles admin / operator / user / deployer / debugger / worker, give the
+#    client's service account "admin", and add to the client's dedicated scope:
+#      - a "User Realm Role" mapper, token claim name "roles" (multivalued);
+#      - an "Audience" mapper, Included Client Audience "fleans-api", Add to access token on.
+#        Without it Keycloak issues aud "account" and the API answers 401 invalid_token.
 #    See /fleans/reference/authorization/#identity-providers.
 
 # 3. Configure Fleans
@@ -261,7 +264,7 @@ The manual regression test plans for authentication live at:
 | Symptom | Likely cause |
 |---------|-------------|
 | `401` with no `WWW-Authenticate` response header | `Authority` URL is unreachable or the OIDC discovery endpoint returned an error at startup |
-| `401` with `invalid_token` in `WWW-Authenticate` | `Audience` mismatch — the token's `aud` claim doesn't match the configured value — or issuer mismatch: the token's `iss` is not the `Authority` URL (see [Issuer and reachability](#issuer-and-reachability)) |
+| `401` with `invalid_token` in `WWW-Authenticate` | `Audience` mismatch — the token's `aud` claim doesn't match the configured value — Keycloak issues `aud` `account` until the client has an Audience mapper (see [Identity providers](/fleans/reference/authorization/#identity-providers)); or issuer mismatch: the token's `iss` is not the `Authority` URL (see [Issuer and reachability](#issuer-and-reachability)) |
 | `401` on `/health` or `/alive` | Not expected — these endpoints are always anonymous; check for a reverse proxy stripping the path |
 | `403` `UserId does not match the authenticated user` on claim/complete | The body `UserId` differs from the token's `UserIdClaim` value. Omit `UserId` or send the token's value |
 | `403` on every endpoint with a valid token | The token has no Fleans role in `Authentication:RoleClaim`. See [Authorization (roles)](/fleans/reference/authorization/#troubleshooting) |
@@ -269,7 +272,7 @@ The manual regression test plans for authentication live at:
 
 ## Related
 
-- [Authorization (roles)](/fleans/reference/authorization/) — the `admin` / `operator` / `user` / `deployer` / `debugger` roles and the role-to-endpoint and role-to-page tables.
+- [Authorization (roles)](/fleans/reference/authorization/) — the `admin` / `operator` / `user` / `deployer` / `debugger` / `worker` roles and the role-to-endpoint and role-to-page tables.
 
 ## See also
 

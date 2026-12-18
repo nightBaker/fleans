@@ -49,7 +49,12 @@ Environment variable: `Authentication__RoleClaim=roles`.
 - **Keycloak** puts realm roles under `realm_access.roles`, which Fleans does not read. Create realm
   roles `admin`, `operator`, `user`, `deployer`, `debugger` and `worker`, then add a **User Realm Role** mapper to the `fleans-api` and
   `fleans-web` clients with *Token Claim Name* `roles`, *Multivalued* on, and *Add to ID token*,
-  *access token* and *userinfo* on.
+  *access token* and *userinfo* on. Keycloak also puts only `account` in the access token's `aud`
+  by default, which the API and the MCP server reject (`401 invalid_token`). Add an **Audience**
+  mapper (*Included Client Audience* `fleans-api`, *Add to access token* on) to every client that
+  calls the API — `fleans-api`, each worker client, any script or service — and one with `fleans-mcp`
+  to the clients that call the MCP server. A shared client scope with these mappers, set as a
+  default scope, saves repeating them per client.
 - **Microsoft Entra ID** sends app roles in the `roles` claim. Define app roles with the values
   `admin`, `operator`, `user`, `deployer`, `debugger` and `worker` on the app registration and assign them to users, groups or service
   principals.
