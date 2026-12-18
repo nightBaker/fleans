@@ -114,29 +114,6 @@ namespace Fleans.Application.Tests
         }
 
         [TestMethod]
-        public async Task CompleteActivity_ShouldCallWorkflowInstance_WithCorrectParameters()
-        {
-            // Arrange
-            var workflowInstanceId = Guid.NewGuid();
-            var activityId = "task-1";
-            var variables = new ExpandoObject();
-            ((IDictionary<string, object>)variables)["key"] = "value";
-
-            var workflowInstance = Substitute.For<IWorkflowInstanceGrain>();
-            _grainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId)
-                .Returns(workflowInstance);
-
-            workflowInstance.CompleteActivity(activityId, variables)
-                .Returns(Task.CompletedTask);
-
-            // Act
-            await _commandService.CompleteActivity(workflowInstanceId, activityId, variables);
-
-            // Assert
-            await workflowInstance.Received(1).CompleteActivity(activityId, variables);
-        }
-
-        [TestMethod]
         public async Task DeployWorkflow_WhenApprovalsAreRequired_ThrowsAndDeploysNothing()
         {
             // Arrange

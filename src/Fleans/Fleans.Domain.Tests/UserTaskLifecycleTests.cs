@@ -218,29 +218,18 @@ public class UserTaskLifecycleTests
     }
 
     [TestMethod]
-    public void ClaimUserTask_AssigneeAndCandidateGroups_MatchesAssigneeNotGroup_ShouldEmitClaimed()
+    [DataRow("alice", "unrelated", DisplayName = "matches assignee, not group")]
+    [DataRow("bob", "managers", DisplayName = "matches group, not assignee")]
+    public void ClaimUserTask_AssigneeAndCandidateGroups_EitherMatch_ShouldEmitClaimed(string userId, string userGroup)
     {
         var (execution, state, taskEntry) = CreateWithExecutingUserTask(
             assignee: "alice",
             candidateGroups: ["managers"]);
 
-        execution.ClaimUserTask(taskEntry.ActivityInstanceId, "alice", ["unrelated"]);
+        execution.ClaimUserTask(taskEntry.ActivityInstanceId, userId, [userGroup]);
 
         var claimed = execution.GetUncommittedEvents().OfType<UserTaskClaimed>().Single();
-        Assert.AreEqual("alice", claimed.UserId);
-    }
-
-    [TestMethod]
-    public void ClaimUserTask_AssigneeAndCandidateGroups_MatchesGroupNotAssignee_ShouldEmitClaimed()
-    {
-        var (execution, state, taskEntry) = CreateWithExecutingUserTask(
-            assignee: "alice",
-            candidateGroups: ["managers"]);
-
-        execution.ClaimUserTask(taskEntry.ActivityInstanceId, "bob", ["managers"]);
-
-        var claimed = execution.GetUncommittedEvents().OfType<UserTaskClaimed>().Single();
-        Assert.AreEqual("bob", claimed.UserId);
+        Assert.AreEqual(userId, claimed.UserId);
     }
 
     [TestMethod]

@@ -15,8 +15,15 @@ public class EventBasedGatewayTests : BpmnConverterTestBase
         // Act
         var workflow = await _converter.ConvertFromXmlAsync(new MemoryStream(Encoding.UTF8.GetBytes(bpmnXml)));
 
-        // Assert
-        var gateway = workflow.Activities.OfType<EventBasedGateway>().FirstOrDefault(g => g.ActivityId == "ebg1");
-        Assert.IsNotNull(gateway, "EventBasedGateway should be parsed");
+        // Assert — the gateway is parsed with both outgoing flows, each to its catch event
+        var gateway = workflow.Activities.OfType<EventBasedGateway>().Single(g => g.ActivityId == "ebg1");
+        var targets = workflow.SequenceFlows
+            .Where(f => f.Source.ActivityId == gateway.ActivityId)
+            .Select(f => f.Target)
+            .ToList();
+        Assert.HasCount(2, targets);
+        Assert.IsTrue(targets.Any(t => t is TimerIntermediateCatchEvent { ActivityId: "timerCatch" }));
+        Assert.IsTrue(targets.Any(t => t is MessageIntermediateCatchEvent { ActivityId: "msgCatch" }));
+        Assert.HasCount(5, workflow.SequenceFlows);
     }
 }

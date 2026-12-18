@@ -546,23 +546,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
     [DataTestMethod]
     [DataRow(PersistenceProvider.Sqlite)]
     [DataRow(PersistenceProvider.Postgres)]
-    public async Task GetMaxVersionByKeyAsync_ReturnsVersion_WhenSingleDeployment(PersistenceProvider provider)
-    {
-        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var (service, commandFactory) = BuildService(fixture, provider);
-
-        using var db = commandFactory.CreateDbContext();
-        await SeedProcessDefinition(db, "x:1:ts", "x", 1);
-
-        var max = await service.GetMaxVersionByKeyAsync("x");
-
-        Assert.AreEqual(1, max);
-    }
-
-    [DataTestMethod]
-    [DataRow(PersistenceProvider.Sqlite)]
-    [DataRow(PersistenceProvider.Postgres)]
-    public async Task GetMaxVersionByKeyAsync_ReturnsHighestVersion_WhenMultipleDeployments(PersistenceProvider provider)
+    public async Task GetMaxVersionByKeyAsync_ReturnsHighestVersionOfThatKey_OrZero(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
         var (service, commandFactory) = BuildService(fixture, provider);
@@ -573,25 +557,9 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "x:3:ts", "x", 3);
         await SeedProcessDefinition(db, "y:1:ts", "y", 1);
 
-        var max = await service.GetMaxVersionByKeyAsync("x");
-
-        Assert.AreEqual(3, max);
-    }
-
-    [DataTestMethod]
-    [DataRow(PersistenceProvider.Sqlite)]
-    [DataRow(PersistenceProvider.Postgres)]
-    public async Task GetMaxVersionByKeyAsync_ReturnsZero_WhenUnknownKey(PersistenceProvider provider)
-    {
-        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var (service, commandFactory) = BuildService(fixture, provider);
-
-        using var db = commandFactory.CreateDbContext();
-        await SeedProcessDefinition(db, "x:1:ts", "x", 1);
-
-        var max = await service.GetMaxVersionByKeyAsync("y");
-
-        Assert.AreEqual(0, max);
+        Assert.AreEqual(3, await service.GetMaxVersionByKeyAsync("x"), "highest of several deployments");
+        Assert.AreEqual(1, await service.GetMaxVersionByKeyAsync("y"), "single deployment");
+        Assert.AreEqual(0, await service.GetMaxVersionByKeyAsync("z"), "unknown key");
     }
 
     // ─────────────────────────────────────────────────

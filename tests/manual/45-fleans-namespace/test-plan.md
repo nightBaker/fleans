@@ -26,7 +26,7 @@ End-to-end coverage that the engine deploys and runs a workflow whose extension 
 ## Out of scope
 
 - The editor's *write* behavior for new BPMN authored from scratch — covered by `tests/manual/38-custom-task-editor/test-plan.md` plus the manual golden-path check in this PR's verification step (export a new diagram, confirm `xmlns:fleans=…/1.0` is the only ext namespace declared and `xmlns:zeebe` is absent).
-- Legacy `http://fleans.io/schema/bpmn/fleans` URI — covered by the unit test `MessageEventTests.ConvertFromXmlAsync_ShouldParseFleansCorrelationKey_LegacyUri`.
+- Legacy `http://fleans.io/schema/bpmn/fleans` URI — covered by the legacy-URI row of the unit test `MessageEventTests.ConvertFromXmlAsync_ShouldParseFleansCorrelationKey`.
 
 ## Verdict
 

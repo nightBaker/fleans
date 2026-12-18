@@ -251,8 +251,9 @@ namespace Fleans.Domain.Tests
             state.MergeState(variablesId, newVariables);
 
             // Assert
-            var mergedState = state.GetVariableState(variablesId);
-            Assert.IsNotNull(mergedState);
+            var merged = (IDictionary<string, object?>)state.GetVariableState(variablesId).Variables;
+            Assert.AreEqual("value1", merged["key1"]);
+            Assert.AreEqual(42, merged["key2"]);
         }
 
         [TestMethod]
