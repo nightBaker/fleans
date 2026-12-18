@@ -53,6 +53,16 @@ public class NonInterruptingBoundaryTests : WorkflowE2ETestBase
         Assert.Contains("longTask", state.ActiveActivityIds,
             "longTask must remain active (non-interrupting boundary).");
         state.AssertVariableEquals("messageReceived", "True");
+
+        // The host completes: the boundary, re-armed after it fired, releases its key (#1258).
+        // It also keeps the spec re-runnable: the dev stack's SQLite file outlives the run, and
+        // an instance left waiting on order-123 makes the next run's subscribe a duplicate.
+        using var completed = await ApiClient.CompleteActivityAsync(started.WorkflowInstanceId, "longTask");
+        completed.EnsureSuccessStatusCode();
+        await ApiClient.WaitForCompletionAsync(started.WorkflowInstanceId);
+        using var late = await ApiClient.SendMessageRawAsync("reminderMessage", correlationKey: "order-123");
+        Assert.AreEqual(System.Net.HttpStatusCode.NotFound, late.StatusCode,
+            "Nothing waits on the key once the host completed.");
     }
 
     [TestMethod]

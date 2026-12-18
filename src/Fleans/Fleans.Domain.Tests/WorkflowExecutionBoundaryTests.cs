@@ -166,6 +166,8 @@ public class WorkflowExecutionBoundaryTests
         var vars = new ExpandoObject();
         ((IDictionary<string, object?>)vars)["corrKey"] = "never-match";
         state.MergeState(catchEntry.VariablesId, vars);
+        execution.ProcessCommands(
+            [new RegisterMessageCommand(catchEntry.VariablesId, "msg1", "catch1", false)], catchEntry.ActivityInstanceId);
 
         var effects = execution.HandleTimerFired("bt1", catchEntry.ActivityInstanceId);
 
@@ -376,6 +378,8 @@ public class WorkflowExecutionBoundaryTests
         var vars = new ExpandoObject();
         ((IDictionary<string, object?>)vars)["orderId"] = "order-999";
         state.MergeState(varsId, vars);
+        execution.ProcessCommands(
+            [new RegisterMessageCommand(varsId, "msgDef1", "bm1", true)], taskEntry.ActivityInstanceId);
 
         var effects = execution.HandleTimerFired("bt1", taskEntry.ActivityInstanceId);
 
@@ -668,6 +672,11 @@ public class WorkflowExecutionBoundaryTests
         var vars = new ExpandoObject();
         ((IDictionary<string, object?>)vars)["orderId"] = "order-1";
         state.MergeState(varsId, vars);
+        execution.ProcessCommands(
+        [
+            new RegisterMessageCommand(varsId, "msgDef1", "bm1", true),
+            new RegisterMessageCommand(varsId, "msgDef2", "bm2", true)
+        ], taskEntry.ActivityInstanceId);
 
         var effects = execution.HandleMessageDelivery(
             "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
@@ -746,9 +755,13 @@ public class WorkflowExecutionBoundaryTests
     }
 
     private static (WorkflowExecution execution, WorkflowInstanceState state, ActivityInstanceEntry taskEntry)
-        CreateNonInterruptingMessageBoundary()
+        CreateNonInterruptingMessageBoundary() => CreateSubscribedMessageBoundary(isInterrupting: false);
+
+    /// <summary>task1 executing, with message boundary bm1 subscribed to OrderMsg with key order-1.</summary>
+    private static (WorkflowExecution execution, WorkflowInstanceState state, ActivityInstanceEntry taskEntry)
+        CreateSubscribedMessageBoundary(bool isInterrupting)
     {
-        var boundaryMsg = new MessageBoundaryEvent("bm1", "task1", "msgDef1", IsInterrupting: false);
+        var boundaryMsg = new MessageBoundaryEvent("bm1", "task1", "msgDef1", IsInterrupting: isInterrupting);
         var handler = new ScriptTask("handler1", "return 'h';");
         var msgDef = new MessageDefinition("msgDef1", "OrderMsg", "= orderId");
         var (execution, state, taskEntry) = CreateWithExecutingTask(
@@ -758,7 +771,142 @@ public class WorkflowExecutionBoundaryTests
         var vars = new ExpandoObject();
         ((IDictionary<string, object?>)vars)["orderId"] = "order-1";
         state.MergeState(state.VariableStates.First().Id, vars);
+        execution.ProcessCommands(
+            [new RegisterMessageCommand(state.VariableStates.First().Id, "msgDef1", "bm1", true)],
+            taskEntry.ActivityInstanceId);
         return (execution, state, taskEntry);
+    }
+
+    private static void SetOrderId(WorkflowInstanceState state, object? value)
+    {
+        var vars = new ExpandoObject();
+        ((IDictionary<string, object?>)vars)["orderId"] = value;
+        state.MergeState(state.VariableStates.First().Id, vars);
+    }
+
+    // =========================================================================
+    // A listener keeps the key it subscribed with (#1258)
+    // =========================================================================
+
+    [TestMethod]
+    public void BoundaryMessage_Subscribing_JournalsTheKeyOfTheListener()
+    {
+        // Arrange / Act
+        var (execution, state, taskEntry) = CreateSubscribedMessageBoundary(isInterrupting: true);
+
+        // Assert
+        var subscribed = execution.GetUncommittedEvents().OfType<MessageSubscribed>().Single();
+        Assert.AreEqual(
+            new MessageSubscribed(taskEntry.ActivityInstanceId, "bm1", "OrderMsg", "order-1") { OccurredAt = subscribed.OccurredAt },
+            subscribed);
+        Assert.AreEqual(
+            new SubscribedMessage(taskEntry.ActivityInstanceId, "bm1", "OrderMsg", "order-1"),
+            state.SubscribedMessages.Single());
+    }
+
+    [TestMethod]
+    public void BoundaryMessage_CorrelationVariableChangedWhileWaiting_CompletionUnsubscribesTheKeyItSubscribedWith()
+    {
+        // Arrange — another branch rewrites the correlation variable while the task runs
+        var (execution, state, taskEntry) = CreateSubscribedMessageBoundary(isInterrupting: true);
+        SetOrderId(state, "order-2");
+
+        // Act
+        var effects = execution.CompleteActivity("task1", taskEntry.ActivityInstanceId, new ExpandoObject());
+
+        // Assert — order-2 may be another instance's subscription; only this host's own key is named
+        Assert.AreEqual(
+            new UnsubscribeMessageEffect("OrderMsg", "order-1", state.Id, taskEntry.ActivityInstanceId),
+            effects.OfType<UnsubscribeMessageEffect>().Single());
+        Assert.IsTrue(state.FindEntry(taskEntry.ActivityInstanceId)!.IsCompleted);
+    }
+
+    [TestMethod]
+    public void BoundaryMessage_CorrelationVariableChangedWhileWaiting_FailureUnsubscribesTheKeyItSubscribedWith()
+    {
+        // Arrange
+        var (execution, state, taskEntry) = CreateSubscribedMessageBoundary(isInterrupting: true);
+        SetOrderId(state, "order-2");
+
+        // Act
+        var effects = execution.FailActivity("task1", taskEntry.ActivityInstanceId, new InvalidOperationException("boom"));
+
+        // Assert
+        Assert.AreEqual(
+            new UnsubscribeMessageEffect("OrderMsg", "order-1", state.Id, taskEntry.ActivityInstanceId),
+            effects.OfType<UnsubscribeMessageEffect>().Single());
+        Assert.IsNotNull(state.FindEntry(taskEntry.ActivityInstanceId)!.ErrorCode);
+    }
+
+    [TestMethod]
+    public void BoundaryMessage_CorrelationVariableRemovedWhileWaiting_CompletionStillUnsubscribes()
+    {
+        // Arrange — the cleanup used to throw: the key could not be resolved again
+        var (execution, state, taskEntry) = CreateSubscribedMessageBoundary(isInterrupting: true);
+        SetOrderId(state, null);
+
+        // Act
+        var effects = execution.CompleteActivity("task1", taskEntry.ActivityInstanceId, new ExpandoObject());
+
+        // Assert
+        Assert.AreEqual("order-1", effects.OfType<UnsubscribeMessageEffect>().Single().CorrelationKey);
+        Assert.IsTrue(state.FindEntry(taskEntry.ActivityInstanceId)!.IsCompleted);
+    }
+
+    [TestMethod]
+    public void NonInterruptingBoundaryMessage_CorrelationVariableChangedWhileWaiting_RearmsOnTheKeyItSubscribedWith()
+    {
+        // Arrange
+        var (execution, state, taskEntry) = CreateNonInterruptingMessageBoundary();
+        SetOrderId(state, "order-2");
+        execution.ClearUncommittedEvents();
+
+        // Act
+        var effects = execution.HandleMessageDelivery("op-1", "bm1", taskEntry.ActivityInstanceId, new ExpandoObject());
+
+        // Assert — the listener stays on its key and journals nothing new for it
+        Assert.AreEqual("order-1", effects.OfType<SubscribeMessageEffect>().Single().CorrelationKey);
+        Assert.IsFalse(execution.GetUncommittedEvents().OfType<MessageSubscribed>().Any());
+        Assert.IsFalse(state.FindEntry(taskEntry.ActivityInstanceId)!.IsCompleted);
+    }
+
+    [TestMethod]
+    public void BoundaryMessage_WhoseKeyDidNotResolve_FailsTheHost_AndUnsubscribesNothing()
+    {
+        // Arrange — no orderId: the registration fails the task, and there is no key to unsubscribe
+        var boundaryMsg = new MessageBoundaryEvent("bm1", "task1", "msgDef1");
+        var handler = new ScriptTask("handler1", "return 'h';");
+        var (execution, state, taskEntry) = CreateWithExecutingTask(
+            [boundaryMsg, handler],
+            [new("seq-bm", boundaryMsg, handler)],
+            messages: [new MessageDefinition("msgDef1", "OrderMsg", "= orderId")]);
+
+        // Act
+        var effects = execution.ProcessCommands(
+            [new RegisterMessageCommand(state.VariableStates.First().Id, "msgDef1", "bm1", true)],
+            taskEntry.ActivityInstanceId);
+
+        // Assert
+        Assert.IsNotNull(state.FindEntry(taskEntry.ActivityInstanceId)!.ErrorCode);
+        Assert.IsFalse(effects.OfType<SubscribeMessageEffect>().Any());
+        Assert.IsFalse(effects.OfType<UnsubscribeMessageEffect>().Any());
+        Assert.AreEqual(0, state.SubscribedMessages.Count);
+    }
+
+    [TestMethod]
+    public void SubscribedMessages_OfAFinishedHost_ArePruned_AndTheInstancesOwnAreKept()
+    {
+        // Arrange — a finished host's key, and one hosted by the instance (a root event sub-process)
+        var (execution, state, taskEntry) = CreateSubscribedMessageBoundary(isInterrupting: true);
+        state.RecordSubscribedMessage(state.Id, "espStart", "Cancel", "order-1");
+        execution.CompleteActivity("task1", taskEntry.ActivityInstanceId, new ExpandoObject());
+
+        // Act
+        var pruned = state.RemoveSubscribedMessagesOfFinishedHosts();
+
+        // Assert
+        Assert.AreEqual(1, pruned);
+        Assert.AreEqual(state.Id, state.SubscribedMessages.Single().HostActivityInstanceId);
     }
 
     [TestMethod]

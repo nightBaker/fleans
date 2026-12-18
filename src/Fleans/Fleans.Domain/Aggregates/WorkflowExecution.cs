@@ -438,6 +438,8 @@ public partial class WorkflowExecution
         _state.RemoveTimerTrackingOfFinishedHosts();
         // So does the record of its last message delivery: every delivery to it is stale (#1155).
         _state.RemoveMessageDeliveriesOfFinishedHosts();
+        // And the keys its message listeners subscribed with: it unsubscribed when it finished (#1258).
+        _state.RemoveSubscribedMessagesOfFinishedHosts();
 
         return _state.RemoveFinishedHistory(entry =>
             entry.ErrorCode is not null
@@ -903,7 +905,6 @@ public partial class WorkflowExecution
                     // Unregister any still-armed root-scope event sub-process listeners.
                     effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
                         _definition, scopeContainerId: null,
-                        scopeVariablesId: _state.GetRootVariablesId(),
                         skipStartEventActivityId: null));
 
                     Emit(new WorkflowCompleted());
@@ -1100,7 +1101,6 @@ public partial class WorkflowExecution
 
         effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
             _definition, scopeContainerId: null,
-            scopeVariablesId: _state.GetRootVariablesId(),
             skipStartEventActivityId: null));
 
         Emit(new WorkflowCompleted());
@@ -1156,7 +1156,6 @@ public partial class WorkflowExecution
         // terminal, so a later timer/message/signal must not re-open it.
         effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
             _definition, scopeContainerId: null,
-            scopeVariablesId: _state.GetRootVariablesId(),
             skipStartEventActivityId: null));
 
         Emit(new WorkflowFailed(
@@ -1683,7 +1682,8 @@ public partial class WorkflowExecution
     /// <summary>
     /// Enumerates event sub-process message start events declared directly in
     /// <paramref name="scope"/> and produces a <see cref="SubscribeMessageEffect"/> for each.
-    /// Correlation key is resolved against the enclosing scope's variables.
+    /// Correlation key is resolved against the enclosing scope's variables, once: the listener
+    /// keeps it until the scope closes (<see cref="BuildMessageSubscribe"/>).
     /// </summary>
     private List<IInfrastructureEffect> BuildEventSubProcessMessageRegistrations(
         IWorkflowDefinition scope, Guid scopeContainerId, Guid scopeVariablesId)
@@ -1693,9 +1693,7 @@ public partial class WorkflowExecution
         {
             var messageDef = _definition.GetMessageDefinition(messageStart.MessageDefinitionId);
             var correlationKey = ResolveCorrelationKey(messageDef, scopeVariablesId);
-            list.Add(new SubscribeMessageEffect(
-                messageDef.Name, correlationKey,
-                _state.Id, messageStart.ActivityId, scopeContainerId, _state.BusinessId));
+            list.Add(BuildMessageSubscribe(messageDef.Name, correlationKey, messageStart.ActivityId, scopeContainerId));
         }
         return list;
     }
@@ -1733,9 +1731,47 @@ public partial class WorkflowExecution
                 $"Message '{messageDef.Name}' has no correlation key. Intermediate catch and boundary " +
                 "message events require a correlation key (zeebe:subscription correlationKey).");
 
+        return BuildMessageSubscribe(messageDef.Name, correlationKey, msg.ActivityId, activityInstanceId);
+    }
+
+    /// <summary>
+    /// The subscribe effect of a message listener — <paramref name="hostActivityInstanceId"/> +
+    /// <paramref name="activityId"/> — that starts waiting. Journals the key it subscribes with: the
+    /// variables are read for it only here, and re-arming or unsubscribing the listener uses the
+    /// journaled key, so a correlation variable that changes while it waits cannot send them to
+    /// another key, which may hold another instance's subscription (#1258). An empty key is not
+    /// journaled: its subscribe is rejected, so there is nothing to unsubscribe.
+    /// </summary>
+    private SubscribeMessageEffect BuildMessageSubscribe(
+        string messageName, string correlationKey, string activityId, Guid hostActivityInstanceId)
+    {
+        if (!string.IsNullOrWhiteSpace(correlationKey))
+            Emit(new MessageSubscribed(hostActivityInstanceId, activityId, messageName, correlationKey));
         return new SubscribeMessageEffect(
-            messageDef.Name, correlationKey,
-            _state.Id, msg.ActivityId, activityInstanceId, _state.BusinessId);
+            messageName, correlationKey, _state.Id, activityId, hostActivityInstanceId, _state.BusinessId);
+    }
+
+    /// <summary>
+    /// Subscribes a listener again with the key it first subscribed with (a non-interrupting
+    /// listener whose subscription a delivery consumed). Nothing for a listener that never subscribed.
+    /// </summary>
+    private void AddMessageResubscribe(
+        List<IInfrastructureEffect> effects, string messageName, string activityId, Guid hostActivityInstanceId)
+    {
+        if (_state.FindSubscribedMessageKey(hostActivityInstanceId, activityId, messageName) is { } correlationKey)
+            effects.Add(new SubscribeMessageEffect(
+                messageName, correlationKey, _state.Id, activityId, hostActivityInstanceId, _state.BusinessId));
+    }
+
+    /// <summary>
+    /// Unsubscribes a listener from the key it subscribed with. Nothing for a listener that never
+    /// subscribed (its key did not resolve, so its activity failed instead).
+    /// </summary>
+    private void AddMessageUnsubscribe(
+        List<IInfrastructureEffect> effects, string messageName, string activityId, Guid hostActivityInstanceId)
+    {
+        if (_state.FindSubscribedMessageKey(hostActivityInstanceId, activityId, messageName) is { } correlationKey)
+            effects.Add(new UnsubscribeMessageEffect(messageName, correlationKey, _state.Id, hostActivityInstanceId));
     }
 
     private StartChildWorkflowEffect ProcessStartChildWorkflow(
@@ -2001,11 +2037,11 @@ public partial class WorkflowExecution
             if (match.EventSubProcess.IsInterrupting || !hostOpen)
                 return [];
 
-            var messageDef = _definition.GetMessageDefinition(messageStart.MessageDefinitionId);
-            var correlationKey = ResolveCorrelationKey(messageDef, ResolveEnclosingScopeVariablesId(containerId));
-            return [new SubscribeMessageEffect(
-                messageDef.Name, correlationKey, _state.Id, messageStart.ActivityId, hostActivityInstanceId,
-                _state.BusinessId)];
+            var rearm = new List<IInfrastructureEffect>();
+            AddMessageResubscribe(
+                rearm, _definition.GetMessageDefinition(messageStart.MessageDefinitionId).Name,
+                messageStart.ActivityId, hostActivityInstanceId);
+            return rearm;
         }
 
         var entry = _state.FindEntry(hostActivityInstanceId);
@@ -2068,7 +2104,6 @@ public partial class WorkflowExecution
             // For message boundaries, the fired message's subscription was already removed
             // by DeliverMessage. Skip it in unsubscribe to avoid deadlocks.
             var firedMessageDef = _definition.GetMessageDefinition(boundaryMessage.MessageDefinitionId);
-            // Resolved before anything is emitted: a key that fails to resolve leaves no half-applied fire.
             var rearm = BuildBoundaryResubscribeEffects(boundaryMessage, entry, messages: true);
             return [.. HandleBoundaryEventFired(
                 boundaryMessage, boundaryMessage.AttachedToActivityId,
@@ -2083,7 +2118,6 @@ public partial class WorkflowExecution
         {
             // Message subscription was already removed by the correlation grain.
             // HandleBoundaryEventFired + boundary unsubscribe will clean up remaining watchers.
-            // Resolved before anything is emitted: a key that fails to resolve leaves no half-applied fire.
             var rearm = BuildBoundaryResubscribeEffects(multiBoundaryMsg, entry, messages: true);
             return [.. HandleBoundaryEventFired(
                 multiBoundaryMsg, multiBoundaryMsg.AttachedToActivityId,
@@ -2363,11 +2397,6 @@ public partial class WorkflowExecution
                         && HostRoutesTokenAfterCompletion(e)))
                     continue;
 
-                // Message ESP listeners in a sub-process are keyed on its own scope.
-                var ownScopeForKeys = _state.ScopeHostExecutionScopes.TryGetValue(entry.ActivityInstanceId, out var keyScopeId)
-                    ? keyScopeId
-                    : entry.VariablesId;
-
                 // A failed child whose error an error event sub-process of this scope caught is
                 // handled: the handler's end closes the scope like any other path (#1123) — unless
                 // that handler failed itself (#1142). So is one a boundary event inside the scope
@@ -2418,7 +2447,6 @@ public partial class WorkflowExecution
                             allEffects.AddRange(BuildBoundaryUnsubscribeEffects(entry.ActivityId, entry));
                         allEffects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
                             (IWorkflowDefinition)(SubProcess)activity, entry.ActivityInstanceId,
-                            scopeVariablesId: ownScopeForKeys,
                             skipStartEventActivityId: null));
                         anyCompleted = true;
                         continue;
@@ -2515,7 +2543,6 @@ public partial class WorkflowExecution
                     var subDef = (IWorkflowDefinition)(SubProcess)activity;
                     allEffects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
                         subDef, entry.ActivityInstanceId,
-                        scopeVariablesId: ownScopeForKeys,
                         skipStartEventActivityId: null));
                 }
 
@@ -2537,7 +2564,6 @@ public partial class WorkflowExecution
             // Unregister any still-armed root-scope event sub-process listeners.
             allEffects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
                 _definition, scopeContainerId: null,
-                scopeVariablesId: _state.GetRootVariablesId(),
                 skipStartEventActivityId: null));
 
             Emit(new WorkflowCompleted());
@@ -3120,7 +3146,6 @@ public partial class WorkflowExecution
 
         effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
             _definition, scopeContainerId: null,
-            scopeVariablesId: _state.GetRootVariablesId(),
             skipStartEventActivityId: null));
 
         Emit(new WorkflowCancelled(reason));
@@ -3168,7 +3193,6 @@ public partial class WorkflowExecution
 
         effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
             _definition, scopeContainerId: null,
-            scopeVariablesId: _state.GetRootVariablesId(),
             skipStartEventActivityId: startEventActivityId));
 
         Emit(new WorkflowFailed(startEventActivityId, _state.Id, errorCode, errorMessage));
@@ -3222,9 +3246,8 @@ public partial class WorkflowExecution
 
         var effects = new List<IInfrastructureEffect>();
 
-        // Unsubscribe boundary subscriptions on this activity. Their correlation keys resolve in
-        // the scope they were registered from, with the values they were registered with: before
-        // the completion merges the activity's result and before its input scope is dropped (#1154).
+        // Unsubscribe boundary subscriptions on this activity. A message boundary unsubscribes from
+        // the key it subscribed with, whatever the completion merges into the variables (#1154, #1258).
         effects.AddRange(BuildBoundaryUnsubscribeEffects(entry.ActivityId, entry));
 
         Emit(new ActivityCompleted(entry.ActivityInstanceId, entry.VariablesId, variables));
@@ -3513,7 +3536,6 @@ public partial class WorkflowExecution
         // interrupted the scope, so any still-armed event-sub listeners must not fire.
         effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
             enclosingScope, enclosingScopeContainerId,
-            scopeVariablesId: enclosingScopeVariablesId,
             skipStartEventActivityId: null));
 
         return true;
@@ -3603,7 +3625,6 @@ public partial class WorkflowExecution
         {
             effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
                 enclosingScope, enclosingScopeContainerId,
-                scopeVariablesId: enclosingScopeVariablesId,
                 skipStartEventActivityId: startEvent.ActivityId));
         }
     }
@@ -3743,17 +3764,14 @@ public partial class WorkflowExecution
             cancelReason: $"Scope cancelled by message event sub-process '{eventSubProcess.ActivityId}'");
 
         // Non-interrupting: DeliverMessage consumed the previous subscription, so
-        // re-subscribe to keep the listener armed for subsequent messages. The
-        // correlation grain is [Reentrant] so this call from within the active
-        // DeliverMessage does not deadlock.
+        // re-subscribe to keep the listener armed for subsequent messages, with the key it
+        // subscribed with when the scope opened. The correlation grain is [Reentrant] so this
+        // call from within the active DeliverMessage does not deadlock.
         if (!eventSubProcess.IsInterrupting)
         {
-            var messageDef = _definition.GetMessageDefinition(messageStart.MessageDefinitionId);
-            var correlationKey = ResolveCorrelationKey(messageDef, enclosingScopeVariablesId);
-            effects.Add(new SubscribeMessageEffect(
-                messageDef.Name, correlationKey,
-                _state.Id, messageStart.ActivityId,
-                enclosingScopeContainerId ?? _state.Id, _state.BusinessId));
+            AddMessageResubscribe(
+                effects, _definition.GetMessageDefinition(messageStart.MessageDefinitionId).Name,
+                messageStart.ActivityId, enclosingScopeContainerId ?? _state.Id);
         }
 
         return effects.AsReadOnly();
@@ -3817,21 +3835,18 @@ public partial class WorkflowExecution
 
     /// <summary>
     /// Produces unregister/unsubscribe effects for every event sub-process listener
-    /// (timer and message) declared directly inside <paramref name="scope"/>, optionally
+    /// (timer, message and signal) declared directly inside <paramref name="scope"/>, optionally
     /// skipping a single start-event activity id (used when an event sub-process fires
     /// and its own listener has already been consumed on the infrastructure side).
     ///
-    /// The message correlation key is re-resolved against <paramref name="scopeVariablesId"/>
-    /// — the same value used at registration — so unsubscribe targets the same
-    /// subscription entry. Callers pass the enclosing scope's variables id (e.g. the
-    /// SubProcess host's variables or the root variables).
+    /// A message listener unsubscribes from the key it subscribed with when the scope opened
+    /// (<see cref="BuildMessageSubscribe"/>).
     ///
     /// Also drops the remaining-repetition count of each unregistered cycle timer, so a closed
     /// scope leaves no cycle tracking behind.
     /// </summary>
     private List<IInfrastructureEffect> BuildEventSubProcessPeerUnregisterEffects(
-        IWorkflowDefinition scope, Guid? scopeContainerId, Guid scopeVariablesId,
-        string? skipStartEventActivityId)
+        IWorkflowDefinition scope, Guid? scopeContainerId, string? skipStartEventActivityId)
     {
         var hostId = scopeContainerId ?? _state.Id;
         var list = new List<IInfrastructureEffect>();
@@ -3847,9 +3862,9 @@ public partial class WorkflowExecution
         foreach (var (_, messageStart) in scope.GetEventSubProcessMessages())
         {
             if (messageStart.ActivityId == skipStartEventActivityId) continue;
-            var messageDef = _definition.GetMessageDefinition(messageStart.MessageDefinitionId);
-            var correlationKey = ResolveCorrelationKey(messageDef, scopeVariablesId);
-            list.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
+            AddMessageUnsubscribe(
+                list, _definition.GetMessageDefinition(messageStart.MessageDefinitionId).Name,
+                messageStart.ActivityId, hostId);
         }
         foreach (var (_, signalStart) in scope.GetEventSubProcessSignals())
         {
@@ -4027,8 +4042,8 @@ public partial class WorkflowExecution
     /// boundary fire again while its host stays active (#1138). For a multiple boundary every
     /// definition of the fired kind subscribes again; a subscriber that is still subscribed is a
     /// no-op in both correlation grains. Both grains are [Reentrant] and buffer a subscribe that
-    /// arrives mid-delivery, as for a non-interrupting event sub-process. The key resolves against
-    /// the host's execution scope, as at registration (<see cref="BoundarableActivity"/>).
+    /// arrives mid-delivery, as for a non-interrupting event sub-process. A message subscribes
+    /// again with the key it subscribed with at registration (<see cref="BuildMessageSubscribe"/>).
     /// </summary>
     private List<IInfrastructureEffect> BuildBoundaryResubscribeEffects(
         Activity boundaryActivity, ActivityInstanceEntry hostEntry, bool messages)
@@ -4048,10 +4063,9 @@ public partial class WorkflowExecution
         {
             if (messages && definition is MessageEventDef msgDef)
             {
-                var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
-                effects.Add(new SubscribeMessageEffect(
-                    messageDef.Name, ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId),
-                    _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId, _state.BusinessId));
+                AddMessageResubscribe(
+                    effects, _definition.GetMessageDefinition(msgDef.MessageDefinitionId).Name,
+                    boundaryActivity.ActivityId, hostEntry.ActivityInstanceId);
             }
             else if (!messages && definition is SignalEventDef sigDef)
             {
@@ -4081,9 +4095,9 @@ public partial class WorkflowExecution
                 break;
 
             case MessageIntermediateCatchEvent msgCatch:
-                var messageDef = _definition.GetMessageDefinition(msgCatch.MessageDefinitionId);
-                var correlationKey = ResolveCorrelationKey(messageDef, catchEntry.ExecutionVariablesId);
-                effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
+                AddMessageUnsubscribe(
+                    effects, _definition.GetMessageDefinition(msgCatch.MessageDefinitionId).Name,
+                    catchActivity.ActivityId, catchEntry.ActivityInstanceId);
                 break;
 
             case SignalIntermediateCatchEvent sigCatch:
@@ -4189,10 +4203,8 @@ public partial class WorkflowExecution
             var scopeActivity = _definition.GetActivityAcrossScopes(scopeEntry.ActivityId);
             if (scopeActivity is SubProcess cancelledSub)
             {
-                // Keys resolve against the sub-process's own scope, where they were registered.
                 effects.AddRange(BuildEventSubProcessPeerUnregisterEffects(
                     cancelledSub, scopeId,
-                    scopeVariablesId: ResolveEnclosingScopeVariablesId(scopeId),
                     skipStartEventActivityId: null));
             }
         }
@@ -4268,8 +4280,7 @@ public partial class WorkflowExecution
         {
             var messageDef = _definition.GetMessageDefinition(boundaryMsg.MessageDefinitionId);
             if (messageDef.Name == skipMessageName) continue;
-            var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
-            effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
+            AddMessageUnsubscribe(effects, messageDef.Name, boundaryMsg.ActivityId, hostEntry.ActivityInstanceId);
         }
 
         // Boundary signal events (skip the fired signal — subscription already removed)
@@ -4352,8 +4363,8 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, completedEntry.ExecutionVariablesId);
-                    effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
+                    AddMessageUnsubscribe(
+                        effects, messageDef.Name, multipleEvent.ActivityId, completedEntry.ActivityInstanceId);
                     break;
 
                 case SignalEventDef sigDef:
@@ -4401,8 +4412,8 @@ public partial class WorkflowExecution
                 case MessageEventDef msgDef:
                     var messageDef = _definition.GetMessageDefinition(msgDef.MessageDefinitionId);
                     if (messageDef.Name == skipMessageName) continue;
-                    var correlationKey = ResolveCorrelationKey(messageDef, hostEntry.ExecutionVariablesId);
-                    effects.Add(new UnsubscribeMessageEffect(messageDef.Name, correlationKey));
+                    AddMessageUnsubscribe(
+                        effects, messageDef.Name, boundaryMulti.ActivityId, hostEntry.ActivityInstanceId);
                     break;
 
                 case SignalEventDef sigDef:
@@ -4729,6 +4740,9 @@ public partial class WorkflowExecution
                 break;
             case MessageDeliveryApplied e:
                 _state.RecordMessageDelivery(e.HostActivityInstanceId, e.ActivityId, e.OperationId);
+                break;
+            case MessageSubscribed e:
+                _state.RecordSubscribedMessage(e.HostActivityInstanceId, e.ActivityId, e.MessageName, e.CorrelationKey);
                 break;
             case ConditionalWatcherRegistered e:
                 _state.AddConditionalWatcher(e.ActivityInstanceId, e.ActivityId, e.ConditionExpression, e.VariablesId);

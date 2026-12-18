@@ -74,7 +74,7 @@ public class MessageEffectHandlerTests
     }
 
     [TestMethod]
-    public async Task HandleAsync_UnsubscribeMessage_CallsUnsubscribe()
+    public async Task HandleAsync_UnsubscribeMessage_CallsUnsubscribeForTheSubscriber()
     {
         // Arrange
         var context = Substitute.For<IEffectContext>();
@@ -90,13 +90,14 @@ public class MessageEffectHandlerTests
         context.GrainFactory.Returns(grainFactory);
 
         var handler = new MessageEffectHandler(Substitute.For<ILogger<MessageEffectHandler>>());
-        var effect = new UnsubscribeMessageEffect(messageName, correlationKey);
+        var (instanceId, hostId) = (Guid.NewGuid(), Guid.NewGuid());
+        var effect = new UnsubscribeMessageEffect(messageName, correlationKey, instanceId, hostId);
 
         // Act
         await handler.HandleAsync(effect, context);
 
         // Assert
-        await corrGrain.Received(1).Unsubscribe();
+        await corrGrain.Received(1).Unsubscribe(instanceId, hostId);
     }
 
     [TestMethod]
@@ -113,12 +114,12 @@ public class MessageEffectHandlerTests
         var grainKey = MessageCorrelationKey.Build(messageName, correlationKey);
         grainFactory.GetGrain<IMessageCorrelationGrain>(grainKey, null)
             .Returns(corrGrain);
-        corrGrain.When(g => g.Unsubscribe())
+        corrGrain.When(g => g.Unsubscribe(Arg.Any<Guid>(), Arg.Any<Guid>()))
             .Do(_ => throw new Exception("connection lost"));
         context.GrainFactory.Returns(grainFactory);
 
         var handler = new MessageEffectHandler(Substitute.For<ILogger<MessageEffectHandler>>());
-        var effect = new UnsubscribeMessageEffect(messageName, correlationKey);
+        var effect = new UnsubscribeMessageEffect(messageName, correlationKey, Guid.NewGuid(), Guid.NewGuid());
 
         await handler.HandleAsync(effect, context);
 
@@ -133,7 +134,8 @@ public class MessageEffectHandlerTests
         // that must stay log-only rather than escape the handler.
         var context = Substitute.For<IEffectContext>();
         var handler = new MessageEffectHandler(Substitute.For<ILogger<MessageEffectHandler>>());
-        var effect = new UnsubscribeMessageEffect("OrderReceived", new string('k', MessageCorrelationKey.MaxLength));
+        var effect = new UnsubscribeMessageEffect(
+            "OrderReceived", new string('k', MessageCorrelationKey.MaxLength), Guid.NewGuid(), Guid.NewGuid());
 
         await handler.HandleAsync(effect, context);
 

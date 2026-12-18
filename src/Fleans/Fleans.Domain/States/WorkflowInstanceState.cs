@@ -34,6 +34,7 @@ public class WorkflowInstanceState
     [Id(30)] private Dictionary<Guid, Guid>? _detachedScopes;
     [Id(32)] private List<MigrationRecord>? _migrations;
     [Id(33)] private List<AppliedMessageDelivery>? _appliedMessageDeliveries;
+    [Id(34)] private List<SubscribedMessage>? _subscribedMessages;
 
     public List<ConditionSequenceState> ConditionSequenceStates => _conditionSequenceStates ??= new();
 
@@ -210,6 +211,15 @@ public class WorkflowInstanceState
     /// </summary>
     public List<AppliedMessageDelivery> AppliedMessageDeliveries => _appliedMessageDeliveries ??= new();
 
+    /// <summary>
+    /// The correlation key each message listener subscribed with (#1258). The key is read from the
+    /// variables once, when the listener subscribes; re-arming and unsubscribing it use the key kept
+    /// here, so a correlation variable that changes while the listener waits cannot point them at
+    /// another key. Rows of finished hosts are pruned with finished history. In-memory — excluded
+    /// from EF Core schema.
+    /// </summary>
+    public List<SubscribedMessage> SubscribedMessages => _subscribedMessages ??= new();
+
     // ── Pending external events (issue #657) ────────────────────────────────────────
 
     public void AddPendingOperation(string opKey, PendingExternalEventPayload payload)
@@ -265,6 +275,31 @@ public class WorkflowInstanceState
     /// </summary>
     public int RemoveMessageDeliveriesOfFinishedHosts()
         => AppliedMessageDeliveries.RemoveAll(d => d.HostActivityInstanceId != Id && !HasActiveEntry(d.HostActivityInstanceId));
+
+    /// <summary>Records the key a listener subscribed with, replacing the one it had.</summary>
+    public void RecordSubscribedMessage(
+        Guid hostActivityInstanceId, string activityId, string messageName, string correlationKey)
+    {
+        SubscribedMessages.RemoveAll(s =>
+            s.HostActivityInstanceId == hostActivityInstanceId
+            && s.ActivityId == activityId
+            && s.MessageName == messageName);
+        SubscribedMessages.Add(new SubscribedMessage(hostActivityInstanceId, activityId, messageName, correlationKey));
+    }
+
+    /// <summary>The key the listener subscribed with; null when it never subscribed.</summary>
+    public string? FindSubscribedMessageKey(Guid hostActivityInstanceId, string activityId, string messageName)
+        => SubscribedMessages.FirstOrDefault(s =>
+            s.HostActivityInstanceId == hostActivityInstanceId
+            && s.ActivityId == activityId
+            && s.MessageName == messageName)?.CorrelationKey;
+
+    /// <summary>
+    /// Drops the subscription keys of hosts no longer active (pruned at snapshots, like finished
+    /// entries): a host unsubscribes in the turn it finishes, so nothing reads its rows afterwards.
+    /// </summary>
+    public int RemoveSubscribedMessagesOfFinishedHosts()
+        => SubscribedMessages.RemoveAll(s => s.HostActivityInstanceId != Id && !HasActiveEntry(s.HostActivityInstanceId));
 
     public IEnumerable<ActivityInstanceEntry> GetActiveActivities()
         => ActiveEntryIds.Select(id => EntriesById[id]);
@@ -733,6 +768,8 @@ public class WorkflowInstanceState
             if (Renamed(entry.ActivityId) is { } id) entry.RenameActivity(id);
         foreach (var timer in TimerCycleTracking)
             if (Renamed(timer.TimerActivityId) is { } id) timer.RenameActivity(id);
+        for (var i = 0; i < SubscribedMessages.Count; i++)
+            if (Renamed(SubscribedMessages[i].ActivityId) is { } id) SubscribedMessages[i] = SubscribedMessages[i] with { ActivityId = id };
         foreach (var watcher in ConditionalWatchers)
             if (Renamed(watcher.ActivityId) is { } id) watcher.ActivityId = id;
         foreach (var join in ComplexGatewayJoinStates)
@@ -829,3 +866,16 @@ public sealed record AppliedMessageDelivery(
     [property: Id(0)] Guid HostActivityInstanceId,
     [property: Id(1)] string ActivityId,
     [property: Id(2)] string OperationId);
+
+/// <summary>
+/// The correlation key a message listener — <paramref name="HostActivityInstanceId"/> (the instance
+/// id for a root event sub-process) + <paramref name="ActivityId"/> + <paramref name="MessageName"/>
+/// (a multiple event waits for several) — subscribed with (#1258).
+/// </summary>
+/// <param name="CorrelationKey">The canonical correlation value (<see cref="MessageCorrelationValue"/>).</param>
+[GenerateSerializer]
+public sealed record SubscribedMessage(
+    [property: Id(0)] Guid HostActivityInstanceId,
+    [property: Id(1)] string ActivityId,
+    [property: Id(2)] string MessageName,
+    [property: Id(3)] string CorrelationKey);

@@ -79,6 +79,12 @@ What this means in practice:
 - **Intermediate catch and boundary message events require a correlation key.** If the `<message>` has no `<fleans:subscription correlationKey>` (or the variable resolves to an empty string), the catch / boundary activity is **failed** with `Message '{name}' has no correlation key. ...` as soon as execution reaches it. Uncorrelated `POST /Execution/message` calls (empty `CorrelationKey`) only ever reach message **start** events.
 - **The same resolution applies to message-event sub-processes**: their subscription is registered when the enclosing scope opens, against that scope's variables. They need a correlation key too: if the subscription can't be registered (no key, or another instance already waits on the same key), an event sub-process inside a sub-process fails that sub-process, and one at the process level fails the **whole instance** as soon as it starts.
 
+:::note[Next release]
+**The key is fixed when the subscription is registered.** If the correlation variable changes while the instance waits — a task inside a sub-process that has a message boundary writes it, or the main flow does while an event sub-process listens — the subscription stays on the original value. A message is matched on that value, a non-interrupting boundary or event sub-process keeps it for later messages, and the subscription is released on it when the listener ends. An instance only ever removes its own subscription.
+
+Up to v1.0.5-beta the key is read again when the listener ends, and when a non-interrupting one fires. After such a change the original key can stay taken — another instance with that value then fails with `Duplicate subscription` until a message is sent to the key — and an instance that waits on the new value can lose its subscription. An instance that fails with `Duplicate subscription` also removes the subscription of the instance that holds the key. On those versions, do not change a correlation variable while a listener that uses it waits, and keep correlation values unique per instance.
+:::
+
 For message **start** events, no correlation key lives on the BPMN definition (the `<message>` has no `<extensionElements>`). Routing for start events is by message *name* alone: when no running instance matches the request's `CorrelationKey`, each process with a matching message start event starts a fresh instance, seeded with the request's `Variables`. The `CorrelationKey` itself is not stored on the new instance — send any value the process needs (an order id, say) in `Variables`.
 
 ## API request shape
