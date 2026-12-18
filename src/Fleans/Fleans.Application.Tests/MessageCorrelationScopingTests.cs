@@ -266,6 +266,34 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task BusinessIdOnlyKey_BusinessIdShapedLikeADateTime_IsReachedByEveryFormOfSend()
+    {
+        // Arrange — a sender may pass the business id as CorrelationKey too, which is how the admin
+        // UI's Send addresses a single-value subscription
+        const string businessId = "2026-12-18T10:00:00+05:00";
+        await Deploy("biz-only-date", "businessId");
+        await Deploy("biz-composite-date", "businessId, signActionId");
+        var byKey = await Start("biz-only-date", businessId);
+        await AssertWaiting(byKey);
+
+        // Act
+        var asCorrelationKey = await CommandService.SendMessage(MessageName, businessId, new ExpandoObject());
+        var byBusinessId = await Start("biz-only-date", businessId);
+        var asBusinessId = await CommandService.SendMessage(MessageName, null, new ExpandoObject(), businessId: businessId);
+        var composite = await Start("biz-composite-date", businessId, signActionId: "sign-9");
+        var asComposite = await CommandService.SendMessage(MessageName, null, new ExpandoObject(),
+            businessId: businessId, correlationKeys: Keys(("signActionId", "sign-9")));
+
+        // Assert
+        Assert.IsTrue(asCorrelationKey.Delivered, "sent as CorrelationKey");
+        Assert.IsTrue((await QueryService.GetStateSnapshot(byKey))!.IsCompleted);
+        Assert.IsTrue(asBusinessId.Delivered, "sent as BusinessId");
+        Assert.IsTrue((await QueryService.GetStateSnapshot(byBusinessId))!.IsCompleted);
+        Assert.IsTrue(asComposite.Delivered, "sent as BusinessId with CorrelationKeys");
+        Assert.IsTrue((await QueryService.GetStateSnapshot(composite))!.IsCompleted);
+    }
+
+    [TestMethod]
     public async Task SendMessage_InvalidCorrelationKeys_AreRejected()
     {
         // Arrange

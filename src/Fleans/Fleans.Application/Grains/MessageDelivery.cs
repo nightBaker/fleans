@@ -44,8 +44,7 @@ internal static class MessageDelivery
                     "CorrelationKeys with one entry needs a BusinessId (a key of businessId and that variable); " +
                     "for a one-variable key, send CorrelationKey.", nameof(correlationKeys));
 
-            // The text the subscription built from its variables (#1266); a business id is an
-            // identifier, taken as given on both sides.
+            // The text the subscription built from its variables (#1266).
             var variables = correlationKeys
                 .Select(k => KeyValuePair.Create(k.Key, MessageCorrelationValue.TextOf(k.Value)))
                 .ToList();
@@ -53,17 +52,17 @@ internal static class MessageDelivery
             // Every value names its variables, so a name the subscription does not list never matches.
             var values = new List<string>();
             if (businessId is not null)
-                values.Add(MessageCorrelationValue.Composite(variables.Append(
-                    KeyValuePair.Create(MessageCorrelationValue.BusinessIdName, businessId))));
+                values.Add(MessageCorrelationValue.Composite(variables.Append(KeyValuePair.Create(
+                    MessageCorrelationValue.BusinessIdName, MessageCorrelationValue.TextOf(businessId)))));
             if (variables.Count > 1)
                 values.Add(MessageCorrelationValue.Composite(variables));
             return values;
         }
 
-        if (!string.IsNullOrWhiteSpace(correlationKey))
-            return [MessageCorrelationValue.Single(MessageCorrelationValue.TextOf(correlationKey))];
-
-        return businessId is null ? [] : [MessageCorrelationValue.Single(businessId)];
+        // A subscription keyed by businessId alone is reached by either form, so every value of a
+        // key, the business id included, gets its text the same way.
+        var single = !string.IsNullOrWhiteSpace(correlationKey) ? correlationKey : businessId;
+        return single is null ? [] : [MessageCorrelationValue.Single(MessageCorrelationValue.TextOf(single))];
     }
 
     /// <summary>

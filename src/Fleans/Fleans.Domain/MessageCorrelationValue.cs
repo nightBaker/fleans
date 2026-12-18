@@ -24,8 +24,9 @@ public static class MessageCorrelationValue
     public const string BusinessIdName = "businessId";
 
     /// <summary>
-    /// The text a value correlates by (#1266). The subscription passes the variable's value and the
-    /// sender the string it has, so both sides go through here and get the same text:
+    /// The text a value correlates by (#1266). The subscription passes the variable's value or the
+    /// business id, and the sender the string it has, so both sides go through here and get the
+    /// same text:
     /// <list type="bullet">
     /// <item>A date-time, and a string that reads as one (ISO 8601 with a time: what the REST intake
     /// stores as a date, #1038), give the instant in one ISO 8601 form, in UTC when the value has an
