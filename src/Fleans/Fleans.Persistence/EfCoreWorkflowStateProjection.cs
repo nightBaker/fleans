@@ -7,6 +7,8 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fleans.Persistence;
 
@@ -26,7 +28,7 @@ namespace Fleans.Persistence;
 /// so those stay with the grain. The two parts commit separately: a batch that fails after the
 /// first is retried as a whole, and the version guard makes the repeated upsert a no-op.
 /// </remarks>
-public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
+public partial class EfCoreWorkflowStateProjection : IWorkflowStateProjection
 {
     private const string ProjectedVersion = FleanModelConfiguration.ProjectedVersion;
 
@@ -35,13 +37,12 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
 
     private readonly IDbContextFactory<FleanCommandDbContext> _dbContextFactory;
     private readonly IProjectionDetailWriter? _detailWriter;
-
-    public EfCoreWorkflowStateProjection(IDbContextFactory<FleanCommandDbContext> dbContextFactory)
-        : this(dbContextFactory, null) { }
+    private readonly ILogger<EfCoreWorkflowStateProjection> _logger;
 
     public EfCoreWorkflowStateProjection(IDbContextFactory<FleanCommandDbContext> dbContextFactory,
-        IProjectionDetailWriter? detailWriter)
+        IProjectionDetailWriter? detailWriter = null, ILogger<EfCoreWorkflowStateProjection>? logger = null)
     {
+        _logger = logger ?? NullLogger<EfCoreWorkflowStateProjection>.Instance;
         _detailWriter = detailWriter;
         _dbContextFactory = dbContextFactory;
     }
@@ -180,12 +181,14 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
             if (stored.TryGetValue(id, out var entry) && (loadAllDetails || entry.Entity.IsCompleted))
                 withDetails.Add(id);
         }
-        // Fast path only for first completions. A replay or a legacy row with
-        // conflicting details uses the original diff after rolling back the whole batch.
+        // Fast path only for first completions. A concurrent write or a running row
+        // that already has details triggers the original diff after rolling back the whole batch.
         if (!loadAllDetails && withDetails.Count == 0 && _detailWriter is not null)
         {
-            if (await TryWriteFirstCompletionsAsync(db, completed, _detailWriter))
+            var reason = await TryWriteFirstCompletionsAsync(db, completed, _detailWriter);
+            if (reason is null)
                 return;
+            LogFirstCompletionRollback(completed.Count, reason);
             db.ChangeTracker.Clear();
             await WriteCompletedAsync(db, completed, loadAllDetails: true);
             return;
@@ -238,18 +241,23 @@ public class EfCoreWorkflowStateProjection : IWorkflowStateProjection
         }
     }
 
-    private static async Task<bool> TryWriteFirstCompletionsAsync(FleanCommandDbContext db,
+    [LoggerMessage(EventId = 15000, Level = LogLevel.Debug,
+        Message = "Rolled back first-completion batch of {BatchSize} instances ({Reason}). Retrying with tracked writes.")]
+    private partial void LogFirstCompletionRollback(int batchSize, string reason);
+
+    private static async Task<string?> TryWriteFirstCompletionsAsync(FleanCommandDbContext db,
         List<(Guid Id, ProjectionWrite Write)> batch, IProjectionDetailWriter writer)
     {
         await using var tx = await db.Database.BeginTransactionAsync();
         // If another projector advanced even one version after our SELECT, roll the
         // whole batch back before retrying against the current rows and details.
-        if (await UpsertRowsAsync(db, batch) != batch.Count ||
-            !await writer.TryInsertAsync(db, batch))
-            return false;
+        if (await UpsertRowsAsync(db, batch) != batch.Count)
+            return "version mismatch";
+        if (!await writer.TryInsertAsync(db, batch))
+            return "detail key conflict";
 
         await tx.CommitAsync();
-        return true;
+        return null;
     }
 
     private static WorkflowInstanceState AddRow(FleanCommandDbContext db, Guid id, WorkflowInstanceRow row, int version)

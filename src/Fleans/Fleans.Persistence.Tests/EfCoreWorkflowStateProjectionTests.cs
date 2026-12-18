@@ -577,6 +577,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     [TestMethod]
     public async Task Copy_ConcurrentDeliveryOfSameCompletion_PersistsOneSetOfDetails()
     {
+        // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(PersistenceProvider.Postgres);
         await using var services = new ServiceCollection()
             .AddPostgresPersistence(PgConnectionString)
@@ -589,8 +590,10 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
         state.Complete(At);
         var id = state.Id.ToString();
 
+        // Act
         await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => projection.WriteAsync(id, state, 5)));
 
+        // Assert
         await using var db = await fixture.CommandFactory.CreateDbContextAsync();
         var saved = await db.WorkflowInstances.Include(x => x.Entries).Include(x => x.VariableStates).SingleAsync();
         Assert.AreEqual(activityId, saved.Entries.Single().ActivityInstanceId);
@@ -601,6 +604,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     [TestMethod]
     public async Task Copy_MatchesEfAndRollsBackOnLastTableFailure()
     {
+        // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(PersistenceProvider.Postgres);
         var projection = CreateProjection(fixture);
         var writes = new List<ProjectionWrite>();
@@ -639,6 +643,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"WorkflowConditionSequenceStates\" ADD CONSTRAINT fail_last CHECK (false) NOT VALID");
         try
         {
+            // Act & Assert — a failure in the last table rolls back the entire batch
             await Assert.ThrowsAsync<Npgsql.PostgresException>(() => projection.WriteBatchAsync(writes));
             Assert.AreEqual(before, await Snapshot());
         }
@@ -646,10 +651,14 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
         {
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"WorkflowConditionSequenceStates\" DROP CONSTRAINT fail_last");
         }
+
+        // Act — write the same batch twice
         await projection.WriteBatchAsync(writes);
         var copy = await Snapshot();
-        Assert.AreNotEqual(before, copy);
         await projection.WriteBatchAsync(writes);
+
+        // Assert — replay is idempotent and COPY matches the tracked writer
+        Assert.AreNotEqual(before, copy);
         Assert.AreEqual(copy, await Snapshot());
         await db.Database.ExecuteSqlRawAsync("TRUNCATE \"WorkflowInstances\", \"WorkflowActivityInstanceEntries\", \"WorkflowVariableStates\", \"WorkflowConditionSequenceStates\"");
         Assert.AreEqual(before, await Snapshot());
