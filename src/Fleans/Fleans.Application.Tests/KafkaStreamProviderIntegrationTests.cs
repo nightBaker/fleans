@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Orleans.Configuration;
 using Orleans.Hosting;
+using Orleans.Providers.Streams.Common;
 using Orleans.Streams;
 using Orleans.TestingHost;
 using Testcontainers.Kafka;
@@ -100,8 +101,12 @@ public class KafkaStreamProviderIntegrationTests
 
         // Phase 2: bring up a fresh silo against the same broker + topic prefix and subscribe.
         // The published event must be redelivered (at-least-once contract).
+        // The silo starts with its pulling agents stopped; they start once the subscription exists.
+        // An explicit subscription does not survive the restart, and an agent that reads the event
+        // before the client has subscribed again hands it to nobody, so the test waited in vain.
         var clusterSub = new TestClusterBuilder(1)
             .AddSiloBuilderConfigurator<KafkaTestSiloConfigurator>()
+            .AddSiloBuilderConfigurator<AgentsStoppedSiloConfigurator>()
             .AddClientBuilderConfigurator<KafkaTestClientConfigurator>()
             .Build();
         await clusterSub.DeployAsync();
@@ -116,6 +121,9 @@ public class KafkaStreamProviderIntegrationTests
                 lock (received) { received.Add(evt); }
                 return Task.CompletedTask;
             });
+            await clusterSub.Client.GetGrain<IManagementGrain>(0)
+                .SendControlCommandToProvider<PersistentStreamProvider>(
+                    ProviderName, (int)PersistentStreamProviderCommand.StartAgents, null);
 
             await WaitForCountAsync(received, 1, TimeSpan.FromSeconds(60));
             Assert.IsTrue(received.Count >= 1, "at-least-once: expected the published event to redeliver after restart");
@@ -176,6 +184,15 @@ public class KafkaStreamProviderIntegrationTests
                 o => o.PubSubType = StreamPubSubType.ExplicitGrainBasedAndImplicit);
             siloBuilder.AddMemoryGrainStorage("PubSubStore");
         }
+    }
+
+    // Starts the stream provider without its pulling agents, so that a test can subscribe before
+    // the first read from the broker; the test starts them with a StartAgents control command.
+    private sealed class AgentsStoppedSiloConfigurator : ISiloConfigurator
+    {
+        public void Configure(ISiloBuilder siloBuilder) =>
+            siloBuilder.Services.Configure<StreamLifecycleOptions>(ProviderName,
+                o => o.StartupState = StreamLifecycleOptions.RunState.AgentsStopped);
     }
 
     // The tests publish/subscribe through cluster.Client, so the client needs the provider
