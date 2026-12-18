@@ -1,7 +1,9 @@
 using Fleans.Domain.Events;
 using Fleans.Domain.States;
 using Fleans.Persistence.Tests.Infrastructure;
+using Fleans.Persistence.PostgreSql;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Fleans.Persistence.Tests;
 
@@ -14,6 +16,10 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
 {
     // Sub-microsecond ticks: finer than Postgres stores, as the clock produces them.
     private static readonly DateTimeOffset At = new DateTimeOffset(2026, 10, 17, 12, 0, 0, TimeSpan.Zero).AddTicks(1234567);
+
+    private static EfCoreWorkflowStateProjection CreateProjection(IPersistenceTestFixture fixture) =>
+        new(fixture.CommandFactory, fixture.Provider == PersistenceProvider.Postgres
+            ? new PostgresProjectionDetailWriter() : null);
 
     private static WorkflowInstanceState RunningInstance(Guid instanceId)
     {
@@ -32,7 +38,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var state = RunningInstance(instanceId);
 
@@ -55,7 +61,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var state = RunningInstance(instanceId);
 
@@ -85,7 +91,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
 
         // Act — a reactivated projector writes the same version again (its insert conflicts),
         // then a newer one, then a stale duplicate repeats the older one
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         await projection.WriteAsync(instanceId.ToString(), created, version: 1);
         await projection.WriteAsync(instanceId.ToString(), started, version: 2);
         await projection.WriteAsync(instanceId.ToString(), created, version: 1);
@@ -104,7 +110,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange — projected while running: a running row has no details stored
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var state = RunningInstance(instanceId);
         await projection.WriteAsync(instanceId.ToString(), state, version: 2);
@@ -134,7 +140,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
         // Arrange — details stored, then the row set back to running at an older version (not
         // something the projection writes, but it must not fail on it forever)
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var state = RunningInstance(instanceId);
         state.CompleteEntry(state.Entries.Single().ActivityInstanceId, At);
@@ -162,7 +168,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange — inserted, then updated in place
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var state = new WorkflowInstanceState();
         state.Initialize(instanceId, null, Guid.NewGuid(), At, businessId: "order-1");
@@ -187,7 +193,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
 
         // Act
         var row = await projection.ReadRowAsync(Guid.NewGuid().ToString());
@@ -203,7 +209,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange — projected while running, then completed
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var state = RunningInstance(instanceId);
         await projection.WriteAsync(instanceId.ToString(), state, version: 2);
@@ -234,7 +240,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     public async Task WriteBatch_DuplicateAndOlderCompletions_ReadOnlyInstanceRows(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         await projection.WriteBatchAsync([
@@ -260,7 +266,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     public async Task WriteBatch_ReplayDoesNotSuppressNewerCompletionInSameBatch(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var replay = CompletedInstance(Guid.NewGuid());
         var update = CompletedInstance(Guid.NewGuid());
         await projection.WriteBatchAsync([
@@ -286,7 +292,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     public async Task Write_ActivityWithoutInstanceId_UsesProjectedInstanceId(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var state = RunningInstance(Guid.NewGuid());
         var activityId = Guid.NewGuid();
         state.AddEntries([new ActivityInstanceEntry(activityId, "task2", Guid.Empty)]);
@@ -307,7 +313,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     public async Task WriteBatch_CompletedDetailsKeepTheirInstancesRetentionTimestamp(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var writes = new List<ProjectionWrite>();
         foreach (var completedAt in new[] { At, At.AddMonths(1) })
         {
@@ -355,7 +361,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange — the row already reflects version 5 (started, completed)
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var completed = RunningInstance(instanceId);
         completed.CompleteEntry(completed.Entries.Single().ActivityInstanceId, At);
@@ -382,7 +388,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange — a completed instance with a variable and two condition results
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var instanceId = Guid.NewGuid();
         var state = RunningInstance(instanceId);
         var gateway = Guid.NewGuid();
@@ -425,7 +431,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     {
         // Arrange — rows already stored for half the instances, none for the others
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var storedRunning = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).ToList();
         var storedCompleting = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).ToList();
         var newRunning = Enumerable.Range(0, 10).Select(_ => Guid.NewGuid()).ToList();
@@ -462,7 +468,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
     public async Task WriteBatch_UpdatesExistingActivitiesAlongsideFirstCompletions(PersistenceProvider provider)
     {
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var first = CompletedInstance(Guid.NewGuid());
         var second = CompletedInstance(Guid.NewGuid());
         var added = CompletedInstance(Guid.NewGuid());
@@ -494,7 +500,7 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
         // Arrange — two instances, each projected twice in the batch: newer first for one, older
         // first for the other; a third whose stored row is ahead of the batch's projection.
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
-        var projection = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        var projection = CreateProjection(fixture);
         var newerFirst = Guid.NewGuid();
         var olderFirst = Guid.NewGuid();
         var ahead = Guid.NewGuid();
@@ -566,5 +572,98 @@ public class EfCoreWorkflowStateProjectionTests : PersistenceTestBase
             .ToList();
 
         CollectionAssert.AreEqual(mapped, row);
+    }
+
+    [TestMethod]
+    public async Task Copy_ConcurrentDeliveryOfSameCompletion_PersistsOneSetOfDetails()
+    {
+        // Arrange
+        await using var fixture = await TestFixtureFactory.CreateAsync(PersistenceProvider.Postgres);
+        await using var services = new ServiceCollection()
+            .AddPostgresPersistence(PgConnectionString)
+            .BuildServiceProvider();
+        Assert.IsInstanceOfType<PostgresProjectionDetailWriter>(services.GetRequiredService<IProjectionDetailWriter>());
+        var projection = services.GetRequiredService<IWorkflowStateProjection>();
+        var state = RunningInstance(Guid.NewGuid());
+        var activityId = state.Entries.Single().ActivityInstanceId;
+        state.CompleteEntry(activityId, At);
+        state.Complete(At);
+        var id = state.Id.ToString();
+
+        // Act
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => projection.WriteAsync(id, state, 5)));
+
+        // Assert
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        var saved = await db.WorkflowInstances.Include(x => x.Entries).Include(x => x.VariableStates).SingleAsync();
+        Assert.AreEqual(activityId, saved.Entries.Single().ActivityInstanceId);
+        Assert.AreEqual(state.GetRootVariablesId(), saved.VariableStates.Single().Id);
+        Assert.AreEqual(5, db.Entry(saved).Property<int>(FleanModelConfiguration.ProjectedVersion).CurrentValue);
+    }
+
+    [TestMethod]
+    public async Task Copy_MatchesEfAndRollsBackOnLastTableFailure()
+    {
+        // Arrange
+        await using var fixture = await TestFixtureFactory.CreateAsync(PersistenceProvider.Postgres);
+        var projection = CreateProjection(fixture);
+        var writes = new List<ProjectionWrite>();
+        for (int i = 0; i < 12; i++)
+        {
+            var id = Guid.NewGuid();
+            var state = RunningInstance(id);
+            var g = Guid.NewGuid();
+            state.AddConditionSequenceStates(g, ["chosen", "other"]);
+            state.SetConditionSequenceResult(g, "chosen", true);
+            state.MergeState(state.GetRootVariablesId(), Variables(("кириллица", "тест\n" + i), ("index", i)));
+            state.CompleteEntry(state.Entries.Single().ActivityInstanceId, At.AddMonths(i));
+            state.Complete(At.AddMonths(i));
+            writes.Add(new ProjectionWrite(id.ToString(), state, 5));
+        }
+        await using var db = await fixture.CommandFactory.CreateDbContextAsync();
+        async Task<string> Snapshot()
+        {
+            await db.Database.OpenConnectionAsync();
+            try
+            {
+                await using var cmd = db.Database.GetDbConnection().CreateCommand();
+                cmd.CommandText = """
+                    SELECT string_agg(v, E'\n' ORDER BY v) FROM (
+                      SELECT 'i' || to_jsonb(t)::text v FROM "WorkflowInstances" t UNION ALL
+                      SELECT 'a' || to_jsonb(t)::text FROM "WorkflowActivityInstanceEntries" t UNION ALL
+                      SELECT 'v' || to_jsonb(t)::text FROM "WorkflowVariableStates" t UNION ALL
+                      SELECT 'c' || to_jsonb(t)::text FROM "WorkflowConditionSequenceStates" t
+                    ) q
+                    """;
+                return (await cmd.ExecuteScalarAsync())?.ToString() ?? "";
+            }
+            finally { await db.Database.CloseConnectionAsync(); }
+        }
+        var before = await Snapshot();
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"WorkflowConditionSequenceStates\" ADD CONSTRAINT fail_last CHECK (false) NOT VALID");
+        try
+        {
+            // Act & Assert — a failure in the last table rolls back the entire batch
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(() => projection.WriteBatchAsync(writes));
+            Assert.AreEqual(before, await Snapshot());
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"WorkflowConditionSequenceStates\" DROP CONSTRAINT fail_last");
+        }
+
+        // Act — write the same batch twice
+        await projection.WriteBatchAsync(writes);
+        var copy = await Snapshot();
+        await projection.WriteBatchAsync(writes);
+
+        // Assert — replay is idempotent and COPY matches the tracked writer
+        Assert.AreNotEqual(before, copy);
+        Assert.AreEqual(copy, await Snapshot());
+        await db.Database.ExecuteSqlRawAsync("TRUNCATE \"WorkflowInstances\", \"WorkflowActivityInstanceEntries\", \"WorkflowVariableStates\", \"WorkflowConditionSequenceStates\"");
+        Assert.AreEqual(before, await Snapshot());
+        var original = new EfCoreWorkflowStateProjection(fixture.CommandFactory);
+        await original.WriteBatchAsync(writes);
+        Assert.AreEqual(copy, await Snapshot());
     }
 }

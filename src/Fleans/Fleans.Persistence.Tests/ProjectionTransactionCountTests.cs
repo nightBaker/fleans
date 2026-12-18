@@ -1,5 +1,6 @@
 using Fleans.Domain.Events;
 using Fleans.Domain.States;
+using Fleans.Persistence.PostgreSql;
 using Fleans.Persistence.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -57,7 +58,8 @@ public class ProjectionTransactionCountTests : PersistenceTestBase
         // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
         var counter = new CommandCounter();
-        var projection = new EfCoreWorkflowStateProjection(counter.Wrap(fixture));
+        var projection = new EfCoreWorkflowStateProjection(counter.Wrap(fixture),
+            provider == PersistenceProvider.Postgres ? new PostgresProjectionDetailWriter() : null);
 
         // Act — one write per projection (Fleans:Projector:MaxBatchSize = 1)
         foreach (var stage in Stages())
@@ -78,7 +80,8 @@ public class ProjectionTransactionCountTests : PersistenceTestBase
         // Arrange
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
         var counter = new CommandCounter();
-        var projection = new EfCoreWorkflowStateProjection(counter.Wrap(fixture));
+        var projection = new EfCoreWorkflowStateProjection(counter.Wrap(fixture),
+            provider == PersistenceProvider.Postgres ? new PostgresProjectionDetailWriter() : null);
 
         // Act — each stage's projections of all instances as one batch, as the batcher groups them
         foreach (var stage in Stages())
