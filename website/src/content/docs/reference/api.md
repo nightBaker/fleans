@@ -258,11 +258,11 @@ Content-Type: application/json
 
 Since v1.0.4-beta.
 
-`WorkflowId` always starts the latest version. If a new version is deployed between the moment a client looks the process up and the moment it starts it, the client gets the new version. A client that records which version it started, retries a start, or keeps starting an older version while a new one is being checked can pin the version with `ProcessDefinitionId`, as Camunda 7 clients do with `POST /process-definition/{id}/start`:
+`WorkflowId` always starts the latest version. If a new version is deployed between the moment a client looks the process up and the moment it starts it, the client gets the new version. A client that records which version it started, or keeps starting an older version while a new one is being checked, can pin the version with `ProcessDefinitionId`, as Camunda 7 clients do with `POST /process-definition/{id}/start`:
 
 1. Look up the version's id: `GET /Definitions?filters=ProcessDefinitionKey==my-process&sorts=-Version&pageSize=1` returns the latest version, with its `processDefinitionId`.
 2. Store that id with your own record, such as the order.
-3. Start it, and on a retry start it again with the same id:
+3. Start it with that id:
 
 ```json
 POST /Execution/start
@@ -274,6 +274,8 @@ Content-Type: application/json
   "BusinessId": "order-123"
 }
 ```
+
+Pinning the version does not make the start safe to repeat: every `POST /Execution/start` creates a new instance, so sending the same request again after a lost response or a `202` starts a second one. Look for the instance first: by the id a `202` returned, or by your business id (`GET /Definitions/my-process/instances?businessId=order-123`).
 
 The instance runs that version even when a newer one has been deployed since. Its `processDefinitionId` on `GET /Instances/{id}/state` and `GET /Definitions/{key}/instances` is the one you sent. The responses and the timeout are the same as for a start by key, and so is the permission (operator role):
 
