@@ -850,6 +850,9 @@ public class WorkflowExecutionTransitionTests
     {
         var (execution, state, joinEntry, _, _, _) =
             CreateForkJoinWithCompletedBranches();
+        // Read before the join resolves: resolving removes the fork
+        var parentTokenId = state.GatewayForks.Single().ConsumedTokenId;
+        Assert.IsNotNull(parentTokenId);
 
         var transitions = new List<CompletedActivityTransitions>
         {
@@ -859,12 +862,9 @@ public class WorkflowExecutionTransitionTests
 
         execution.ResolveTransitions(transitions);
 
-        var events = execution.GetUncommittedEvents();
-        var spawned = events.OfType<ActivitySpawned>().Single();
-
-        // The fork was created with a parentTokenId — spawned activity should have it
-        var fork = events.OfType<GatewayForkRemoved>().Single();
-        Assert.IsNotNull(spawned.TokenId);
+        // The spawned activity carries the token the fork consumed, not a branch token
+        var spawned = execution.GetUncommittedEvents().OfType<ActivitySpawned>().Single();
+        Assert.AreEqual(parentTokenId, spawned.TokenId);
     }
 
     // --- ScopeId propagation ---

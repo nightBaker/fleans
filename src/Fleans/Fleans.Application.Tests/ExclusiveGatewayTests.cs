@@ -15,21 +15,24 @@ namespace Fleans.Application.Tests;
 public class ExclusiveGatewayTests : WorkflowTestBase
 {
     [TestMethod]
-    public async Task ExclusiveGateway_ShouldTakeTrueBranch_WhenFirstConditionIsTrue()
+    [DataRow("true", "false", "end1", "end2", DisplayName = "first condition true")]
+    [DataRow("false", "true", "end2", "end1", DisplayName = "first false, second true")]
+    public async Task ExclusiveGateway_ShouldTakeTheBranchWhoseConditionIsTrue(
+        string seq2, string seq3, string takenEnd, string skippedEnd)
     {
         // Arrange
-        var workflow = CreateWorkflowWithTwoBranches(seq2: "true", seq3: "false");
+        var workflow = CreateWorkflowWithTwoBranches(seq2: seq2, seq3: seq3);
         var workflowInstance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
 
         // Act
         await workflowInstance.StartWorkflow(workflow);
 
-        // Assert — completed via end1 (true branch) without waiting for anything
+        // Assert — completed via the true branch without waiting for anything
         var snapshot = await QueryService.GetStateSnapshot(workflowInstance.GetPrimaryKey());
         Assert.IsNotNull(snapshot);
         Assert.IsTrue(snapshot.IsCompleted);
-        CollectionAssert.Contains(snapshot.CompletedActivityIds, "end1");
-        CollectionAssert.DoesNotContain(snapshot.CompletedActivityIds, "end2");
+        CollectionAssert.Contains(snapshot.CompletedActivityIds, takenEnd);
+        CollectionAssert.DoesNotContain(snapshot.CompletedActivityIds, skippedEnd);
     }
 
     [TestMethod]
@@ -51,24 +54,6 @@ public class ExclusiveGatewayTests : WorkflowTestBase
         CollectionAssert.DoesNotContain(snapshot.CompletedActivityIds, "end2");
         var seq3 = snapshot.ConditionSequences.Single(c => c.SequenceFlowId == "seq3");
         Assert.IsFalse(seq3.Result);
-    }
-
-    [TestMethod]
-    public async Task ExclusiveGateway_ShouldTakeSecondBranch_WhenFirstIsFalseSecondIsTrue()
-    {
-        // Arrange
-        var workflow = CreateWorkflowWithTwoBranches(seq2: "false", seq3: "true");
-        var workflowInstance = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
-
-        // Act
-        await workflowInstance.StartWorkflow(workflow);
-
-        // Assert — completed via end2
-        var snapshot = await QueryService.GetStateSnapshot(workflowInstance.GetPrimaryKey());
-        Assert.IsNotNull(snapshot);
-        Assert.IsTrue(snapshot.IsCompleted);
-        CollectionAssert.Contains(snapshot.CompletedActivityIds, "end2");
-        CollectionAssert.DoesNotContain(snapshot.CompletedActivityIds, "end1");
     }
 
     [TestMethod]

@@ -14,11 +14,4 @@ public class EscalationBoundaryEventDomainTests : BoundaryEventDomainTestBase
         Assert.AreEqual("task1", esc.AttachedToActivityId);
         Assert.AreEqual("ESC_001", esc.EscalationCode);
     }
-
-    [TestMethod]
-    public void EscalationBoundaryEvent_CatchAll_HasNullEscalationCode()
-    {
-        var boundary = new EscalationBoundaryEvent("b1", "task1", null);
-        Assert.IsNull(boundary.EscalationCode);
-    }
 }

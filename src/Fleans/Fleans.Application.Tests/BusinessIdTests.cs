@@ -85,45 +85,25 @@ public class BusinessIdTests : WorkflowTestBase
         Assert.AreEqual("ORDER-DONE", snapshot.BusinessId);
     }
 
+    // Padded ids are rejected rather than trimmed, so exact-match lookups always find the stored id.
+    // The id goes into every log scope; CR/LF would forge log lines.
     [TestMethod]
-    [DataRow("")]
-    [DataRow("   ")]
-    public async Task StartWorkflow_WithBlankBusinessId_IsRejected(string businessId)
+    [DataRow("", DisplayName = "blank: empty")]
+    [DataRow("   ", DisplayName = "blank: whitespace")]
+    [DataRow(" ORDER-1", DisplayName = "padded: leading")]
+    [DataRow("ORDER-1 ", DisplayName = "padded: trailing")]
+    [DataRow("ORDER-1\nforged log line", DisplayName = "control: LF")]
+    [DataRow("ORDER-1\r\n", DisplayName = "control: CRLF")]
+    [DataRow("ORDER\t1", DisplayName = "control: tab")]
+    [DataRow("ORDER\u001b[31m1", DisplayName = "control: escape")]
+    public async Task StartWorkflow_WithInvalidBusinessId_IsRejected(string businessId)
     {
         // Arrange
-        await DeployAsync(CreateSimpleWorkflow("biz-blank"));
+        await DeployAsync(CreateSimpleWorkflow("biz-invalid"));
 
         // Act + Assert
         await Assert.ThrowsAsync<ArgumentException>(
-            () => CommandService.StartWorkflow("biz-blank", businessId: businessId));
-    }
-
-    [TestMethod]
-    [DataRow(" ORDER-1")]
-    [DataRow("ORDER-1 ")]
-    public async Task StartWorkflow_WithPaddedBusinessId_IsRejected(string businessId)
-    {
-        // Arrange
-        await DeployAsync(CreateSimpleWorkflow("biz-padded"));
-
-        // Act + Assert — rejected rather than trimmed, so exact-match lookups always find the stored id
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => CommandService.StartWorkflow("biz-padded", businessId: businessId));
-    }
-
-    [TestMethod]
-    [DataRow("ORDER-1\nforged log line")]
-    [DataRow("ORDER-1\r\n")]
-    [DataRow("ORDER\t1")]
-    [DataRow("ORDER\u001b[31m1")]
-    public async Task StartWorkflow_WithControlCharactersInBusinessId_IsRejected(string businessId)
-    {
-        // Arrange
-        await DeployAsync(CreateSimpleWorkflow("biz-control"));
-
-        // Act + Assert — the id goes into every log scope; CR/LF would forge log lines
-        await Assert.ThrowsAsync<ArgumentException>(
-            () => CommandService.StartWorkflow("biz-control", businessId: businessId));
+            () => CommandService.StartWorkflow("biz-invalid", businessId: businessId));
     }
 
     [TestMethod]

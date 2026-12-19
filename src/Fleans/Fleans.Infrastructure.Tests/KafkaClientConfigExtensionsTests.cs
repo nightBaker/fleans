@@ -186,72 +186,22 @@ public class KafkaClientConfigExtensionsTests
             () => KafkaClientConfigExtensions.ApplySecurity(config, opts));
     }
 
-    // --- Case 9: null SaslUsername → throws ---
+    // --- Cases 9, 9b, 10, 10b: null or empty SaslUsername / SaslPassword → throws ---
 
     [TestMethod]
-    public void SaslPlaintext_Plain_null_username_throws()
+    [DataRow(null, "pass", DisplayName = "null username")]
+    [DataRow("", "pass", DisplayName = "empty username")]
+    [DataRow("user", null, DisplayName = "null password")]
+    [DataRow("user", "", DisplayName = "empty password")]
+    public void SaslPlaintext_Plain_missing_credential_throws(string? username, string? password)
     {
         var config = new ProducerConfig();
         var opts = new KafkaStreamingOptions
         {
             SecurityProtocol = KafkaSecurityProtocol.SaslPlaintext,
             SaslMechanism    = KafkaSaslMechanism.Plain,
-            SaslUsername     = null,
-            SaslPassword     = "pass",
-        };
-
-        Assert.ThrowsExactly<InvalidOperationException>(
-            () => KafkaClientConfigExtensions.ApplySecurity(config, opts));
-    }
-
-    // --- Case 9b: empty SaslUsername → throws ---
-
-    [TestMethod]
-    public void SaslPlaintext_Plain_empty_username_throws()
-    {
-        var config = new ProducerConfig();
-        var opts = new KafkaStreamingOptions
-        {
-            SecurityProtocol = KafkaSecurityProtocol.SaslPlaintext,
-            SaslMechanism    = KafkaSaslMechanism.Plain,
-            SaslUsername     = "",
-            SaslPassword     = "pass",
-        };
-
-        Assert.ThrowsExactly<InvalidOperationException>(
-            () => KafkaClientConfigExtensions.ApplySecurity(config, opts));
-    }
-
-    // --- Case 10: null SaslPassword → throws ---
-
-    [TestMethod]
-    public void SaslPlaintext_Plain_null_password_throws()
-    {
-        var config = new ProducerConfig();
-        var opts = new KafkaStreamingOptions
-        {
-            SecurityProtocol = KafkaSecurityProtocol.SaslPlaintext,
-            SaslMechanism    = KafkaSaslMechanism.Plain,
-            SaslUsername     = "user",
-            SaslPassword     = null,
-        };
-
-        Assert.ThrowsExactly<InvalidOperationException>(
-            () => KafkaClientConfigExtensions.ApplySecurity(config, opts));
-    }
-
-    // --- Case 10b: empty SaslPassword → throws ---
-
-    [TestMethod]
-    public void SaslPlaintext_Plain_empty_password_throws()
-    {
-        var config = new ProducerConfig();
-        var opts = new KafkaStreamingOptions
-        {
-            SecurityProtocol = KafkaSecurityProtocol.SaslPlaintext,
-            SaslMechanism    = KafkaSaslMechanism.Plain,
-            SaslUsername     = "user",
-            SaslPassword     = "",
+            SaslUsername     = username,
+            SaslPassword     = password,
         };
 
         Assert.ThrowsExactly<InvalidOperationException>(

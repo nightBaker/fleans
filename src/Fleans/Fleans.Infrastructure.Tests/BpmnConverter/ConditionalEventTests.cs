@@ -207,33 +207,15 @@ public class ConditionalEventTests : BpmnConverterTestBase
     }
 
     [TestMethod]
-    public async Task ConvertFromXmlAsync_ShouldThrowForEmptyCondition()
+    [DataRow("<conditionalEventDefinition><condition></condition></conditionalEventDefinition>", DisplayName = "empty condition")]
+    [DataRow("<conditionalEventDefinition />", DisplayName = "missing condition element")]
+    public async Task ConvertFromXmlAsync_ShouldThrowForEmptyOrMissingCondition(string definition)
     {
-        var bpmnXml = @"<?xml version=""1.0"" encoding=""UTF-8""?>
+        var bpmnXml = $@"<?xml version=""1.0"" encoding=""UTF-8""?>
 <definitions xmlns=""http://www.omg.org/spec/BPMN/20100524/MODEL"">
   <process id=""process1"">
     <startEvent id=""condStart"">
-      <conditionalEventDefinition>
-        <condition></condition>
-      </conditionalEventDefinition>
-    </startEvent>
-    <endEvent id=""end"" />
-    <sequenceFlow id=""f1"" sourceRef=""condStart"" targetRef=""end"" />
-  </process>
-</definitions>";
-
-        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
-            _converter.ConvertFromXmlAsync(new MemoryStream(Encoding.UTF8.GetBytes(bpmnXml))));
-    }
-
-    [TestMethod]
-    public async Task ConvertFromXmlAsync_ShouldThrowForMissingConditionElement()
-    {
-        var bpmnXml = @"<?xml version=""1.0"" encoding=""UTF-8""?>
-<definitions xmlns=""http://www.omg.org/spec/BPMN/20100524/MODEL"">
-  <process id=""process1"">
-    <startEvent id=""condStart"">
-      <conditionalEventDefinition />
+      {definition}
     </startEvent>
     <endEvent id=""end"" />
     <sequenceFlow id=""f1"" sourceRef=""condStart"" targetRef=""end"" />

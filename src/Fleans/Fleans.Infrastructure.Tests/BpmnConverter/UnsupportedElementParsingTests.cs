@@ -38,8 +38,10 @@ public class UnsupportedElementParsingTests : BpmnConverterTestBase
         // Act
         var (_, error) = await Parse(element);
 
-        // Assert
+        // Assert — rejected for the loop, not for some other reason
         Assert.IsNotNull(error, $"{element} must not deploy as an activity that runs once");
+        Assert.Contains("standardLoopCharacteristics", error.Message);
+        Assert.Contains("'x'", error.Message, "a rejection names the element");
     }
 
     private async Task<(Domain.IWorkflowDefinition? Workflow, Exception? Error)> Parse(string element)
