@@ -7,7 +7,13 @@ public interface IMessageCorrelationGrain : IGrainWithStringKey
     /// <param name="businessId">The subscribing instance's business id, which a send may require (#1238).</param>
     ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId,
         string? businessId = null);
-    ValueTask Unsubscribe();
+
+    /// <summary>
+    /// Removes the subscription of the listener <paramref name="hostActivityInstanceId"/> of
+    /// <paramref name="workflowInstanceId"/> hosts. A no-op when the key holds no subscription or
+    /// another subscriber's: a cleanup never removes a subscription that is not the caller's (#1258).
+    /// </summary>
+    ValueTask Unsubscribe(Guid workflowInstanceId, Guid hostActivityInstanceId);
 
     /// <summary>
     /// Delivers a message to the subscriber. <paramref name="operationId"/> names the message: a

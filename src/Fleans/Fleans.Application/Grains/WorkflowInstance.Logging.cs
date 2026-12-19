@@ -202,6 +202,10 @@ public partial class WorkflowInstance
         Message = "Timer cycle updated: HostActivityInstanceId={HostActivityInstanceId}, TimerActivityId={TimerActivityId}, HasRemainingCycle={HasRemainingCycle}")]
     private partial void LogTimerCycleUpdated(Guid hostActivityInstanceId, string timerActivityId, bool hasRemainingCycle);
 
+    [LoggerMessage(EventId = 3022, Level = LogLevel.Debug,
+        Message = "Message listener subscribes: HostActivityInstanceId={HostActivityInstanceId}, ActivityId={ActivityId}, MessageName={MessageName}, CorrelationKey={CorrelationKey}")]
+    private partial void LogMessageSubscribed(Guid hostActivityInstanceId, string activityId, string messageName, string correlationKey);
+
     [LoggerMessage(EventId = 3017, Level = LogLevel.Information, Message = "Workflow execution started")]
     private partial void LogExecutionStarted();
 

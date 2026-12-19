@@ -22,9 +22,15 @@ public record SubscribeMessageEffect(
     string MessageName, string CorrelationKey,
     Guid WorkflowInstanceId, string ActivityId, Guid HostActivityInstanceId,
     string? BusinessId = null) : IInfrastructureEffect;
-/// <param name="CorrelationKey">The canonical correlation value (<see cref="MessageCorrelationValue"/>).</param>
+/// <summary>
+/// Removes the subscription the listener hosted by <paramref name="HostActivityInstanceId"/> holds
+/// on the key; a subscription of anyone else on that key is left alone (#1258).
+/// </summary>
+/// <param name="CorrelationKey">The canonical correlation value the listener subscribed with
+/// (<see cref="MessageCorrelationValue"/>).</param>
 public record UnsubscribeMessageEffect(
-    string MessageName, string CorrelationKey) : IInfrastructureEffect;
+    string MessageName, string CorrelationKey,
+    Guid WorkflowInstanceId, Guid HostActivityInstanceId) : IInfrastructureEffect;
 
 // Signal
 public record SubscribeSignalEffect(

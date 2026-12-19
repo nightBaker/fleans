@@ -35,7 +35,7 @@ public class WorkflowLifecycleEventMapperTests
         "CompensationHandlerSpawned", "CompensationEntryMarkedCompensated", "CompensationWalkCompleted",
         "CompensationWalkFailed", "CompensationWalkAborted", "TransactionOutcomeSet",
         "InstanceMigrated", "PendingEventEnqueued", "PendingEventDrained", "PendingEventApplied",
-        "MessageDeliveryApplied",
+        "MessageDeliveryApplied", "MessageSubscribed",
     ];
 
     [TestMethod]

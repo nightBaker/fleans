@@ -136,6 +136,6 @@ public class TimerEffectHandlerTests
     {
         var handler = new TimerEffectHandler(Substitute.For<ILogger<TimerEffectHandler>>());
 
-        Assert.IsFalse(handler.CanHandle(new UnsubscribeMessageEffect("msg", "key")));
+        Assert.IsFalse(handler.CanHandle(new UnsubscribeMessageEffect("msg", "key", Guid.NewGuid(), Guid.NewGuid())));
     }
 }
