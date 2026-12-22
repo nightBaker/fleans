@@ -8,8 +8,9 @@ namespace Fleans.ServiceDefaults.Authorization;
 
 /// <summary>
 /// The Fleans roles (#720), as they appear in the caller's role claim. <see cref="Admin"/> ⊇
-/// <see cref="Operator"/> ⊇ <see cref="User"/> is a hierarchy; <see cref="Deployer"/> and
-/// <see cref="Debugger"/> each grant one capability on their own, and <see cref="Admin"/> includes both.
+/// <see cref="Operator"/> ⊇ <see cref="User"/> is a hierarchy; <see cref="Deployer"/>,
+/// <see cref="Debugger"/>, <see cref="Worker"/> and <see cref="Starter"/> each grant one capability on
+/// their own; <see cref="Admin"/> includes all of them, <see cref="Operator"/> the last two.
 /// </summary>
 public static class FleansRoles
 {
@@ -24,6 +25,12 @@ public static class FleansRoles
     /// types in the caller's <c>Authentication:TaskTypesClaim</c> (#1168).
     /// </summary>
     public const string Worker = "worker";
+
+    /// <summary>
+    /// Starts instances and sends messages/signals, and nothing else (#1268): for integrations that
+    /// hand work to a process. Not limited by process: it may start or message any of them.
+    /// </summary>
+    public const string Starter = "starter";
 
     /// <summary>Tasklist only: lists, claims and completes user tasks.</summary>
     public const string User = "user";
@@ -44,6 +51,7 @@ public static class FleansPolicies
     public const string RequireDeploy = nameof(RequireDeploy);
     public const string RequireDebug = nameof(RequireDebug);
     public const string RequireWorker = nameof(RequireWorker);
+    public const string RequireStart = nameof(RequireStart);
 }
 
 public static class FleansAuthorizationExtensions
@@ -72,6 +80,7 @@ public static class FleansAuthorizationExtensions
             builder.AddPolicy(FleansPolicies.RequireDeploy, AllowAll);
             builder.AddPolicy(FleansPolicies.RequireDebug, AllowAll);
             builder.AddPolicy(FleansPolicies.RequireWorker, AllowAll);
+            builder.AddPolicy(FleansPolicies.RequireStart, AllowAll);
             return builder;
         }
 
@@ -82,6 +91,7 @@ public static class FleansAuthorizationExtensions
         builder.AddPolicy(FleansPolicies.RequireDeploy, Require(roleClaim, FleansRoles.Admin, FleansRoles.Deployer));
         builder.AddPolicy(FleansPolicies.RequireDebug, Require(roleClaim, FleansRoles.Admin, FleansRoles.Debugger));
         builder.AddPolicy(FleansPolicies.RequireWorker, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Worker));
+        builder.AddPolicy(FleansPolicies.RequireStart, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Starter));
         return builder;
     }
 

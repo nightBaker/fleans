@@ -51,8 +51,10 @@ public class RoleAuthorizationTests
     private static readonly string[] Deploy = [FleansRoles.Deployer, FleansRoles.Admin];
     private static readonly string[] WorkerUp = [FleansRoles.Worker, FleansRoles.Operator, FleansRoles.Admin];
 
+    private static readonly string[] StarterUp = [FleansRoles.Starter, FleansRoles.Operator, FleansRoles.Admin];
+
     private static readonly string[] AllRoles =
-        [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin, FleansRoles.Deployer, FleansRoles.Debugger, FleansRoles.Worker];
+        [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin, FleansRoles.Deployer, FleansRoles.Debugger, FleansRoles.Worker, FleansRoles.Starter];
 
     /// <summary>Every API endpoint and the roles that may call it.</summary>
     private static readonly (string Method, string Path, string[] Allowed)[] Matrix =
@@ -66,10 +68,12 @@ public class RoleAuthorizationTests
         ("POST", $"/UserTasks/{Id}/fail", UserUp),
         ("POST", $"/UserTasks/{Id}/cancel", OperatorUp),
 
+        // Starting work (#1268) — starter, operator or admin; nothing else is open to starter.
+        ("POST", "/Execution/start", StarterUp),
+        ("POST", "/Execution/message", StarterUp),
+        ("POST", "/Execution/signal", StarterUp),
+
         // Instance lifecycle and read access — operator and above.
-        ("POST", "/Execution/start", OperatorUp),
-        ("POST", "/Execution/message", OperatorUp),
-        ("POST", "/Execution/signal", OperatorUp),
         ("POST", "/Execution/evaluate-conditions", OperatorUp),
         ("POST", "/Execution/complete-activity", OperatorUp),
         ("POST", "/Execution/fail-activity", OperatorUp),
@@ -121,6 +125,7 @@ public class RoleAuthorizationTests
     [DataRow(FleansRoles.Deployer)]
     [DataRow(FleansRoles.Debugger)]
     [DataRow(FleansRoles.Worker)]
+    [DataRow(FleansRoles.Starter)]
     public async Task EachRole_Gets403OutOfRole_AndPassesInRole(string role)
     {
         // Arrange
