@@ -333,6 +333,7 @@ public abstract class EventStoreContractTests
         Assert.IsNotNull(restored);
         restored.RecordAppliedOperation("op", null);
         restored.RecordMessageDelivery(id, "listener", "delivery");
+        restored.RecordSubscribedMessage(id, "listener", "OrderPaid", "o-1");
         await store.WriteSnapshotAsync(id, version: 2, restored);
 
         var (reloaded, version) = await store.ReadSnapshotAsync(id);
@@ -340,6 +341,7 @@ public abstract class EventStoreContractTests
         Assert.AreEqual(2, version);
         Assert.IsTrue(reloaded.TryGetAppliedOperation("op", out _));
         Assert.IsTrue(reloaded.IsMessageDeliveryApplied(id, "listener", "delivery"));
+        Assert.AreEqual("o-1", reloaded.FindSubscribedMessageKey(id, "listener", "OrderPaid"));
     }
 
     [TestMethod]

@@ -1245,6 +1245,9 @@ public partial class WorkflowInstance
             case TimerCycleUpdated timerCycle:
                 LogTimerCycleUpdated(timerCycle.HostActivityInstanceId, timerCycle.TimerActivityId, timerCycle.RemainingCycle is { Type: TimerType.Cycle } remaining && !remaining.IsExhaustedCycle());
                 break;
+            case MessageSubscribed messageSubscribed:
+                LogMessageSubscribed(messageSubscribed.HostActivityInstanceId, messageSubscribed.ActivityId, messageSubscribed.MessageName, messageSubscribed.CorrelationKey);
+                break;
             case ConditionalWatcherRegistered condReg:
                 LogConditionalWatcherRegistered(condReg.ConditionExpression, condReg.ActivityId);
                 break;

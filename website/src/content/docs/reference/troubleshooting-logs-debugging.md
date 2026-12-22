@@ -54,6 +54,7 @@ Ranges are allocated per component. Numbers inside a range that are not listed a
 | 8200–8201 | `/Deployments/*` — body `UserId` differs from the token (8200), token without a user-id claim (8201) (Warning) |
 | 8300–8302 | [Admission control](/fleans/reference/configuration/#admission-control) (`fleans-api`): 8300 limit lowered (Warning), 8301 limit raised, 8302 request rejected with 429 (both Debug) |
 | 9000–9009 | `MessageCorrelationGrain` — message subscriptions registered / removed and deliveries; 9003 the subscription was stale — its instance no longer waits, the message is reported undelivered (Warning) |
+| 9032 | `MessageCorrelationGrain` — an unsubscribe was ignored: the key holds another subscriber's subscription, which stays (Information). Next release. |
 | 9010 | BPMN parsing — activation condition ignored on a fork (Warning) |
 | 9020–9024 | `ScriptExecutorGrain`: 9021 script failed (Error); 9022 the instance rejected the script's result, e.g. variables over the size limit — activity failed (Warning); 9023 reporting the result failed transiently, retrying (Warning); 9024 reporting gave up — the instance dispatches the script again after its result timeout (Critical) |
 | 9100–9125 | `MessageStartEventListenerGrain` (9100–9109), `SignalCorrelationGrain` (9110–9122; 9121 a broadcast's deliveries handed to the stream), `SignalDeliveryGrain` (9123–9125: 9124 a signal delivery failed (Warning) — the instance keeps its subscription for the next broadcast) |

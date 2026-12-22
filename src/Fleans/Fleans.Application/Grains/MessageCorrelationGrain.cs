@@ -104,9 +104,13 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         }
     }
 
-    public async ValueTask Unsubscribe()
+    public async ValueTask Unsubscribe(Guid workflowInstanceId, Guid hostActivityInstanceId)
     {
         var grainKey = this.GetPrimaryKeyString();
+        bool IsCallers(MessageSubscription? subscription)
+            => subscription is not null
+               && subscription.WorkflowInstanceId == workflowInstanceId
+               && subscription.HostActivityInstanceId == hostActivityInstanceId;
 
         await _mutex.WaitAsync();
         try
@@ -116,17 +120,28 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Empty:
                     break;
 
-                case MessageSubscriptionStatus.Subscribed:
+                case MessageSubscriptionStatus.Subscribed when IsCallers(_state.State.Subscription):
                     _state.State.Subscription = null;
                     _state.State.Status = MessageSubscriptionStatus.Empty;
                     await _state.ClearStateAsync();
                     LogUnsubscribed(grainKey);
                     break;
 
-                case MessageSubscriptionStatus.Delivering:
+                // The caller's subscribe that was buffered during the delivery is dropped.
+                case MessageSubscriptionStatus.Delivering when IsCallers(_state.State.Pending?.Subscription):
                     _state.State.Pending = null;
                     await _state.WriteStateAsync();
                     LogUnsubscribeBuffered(grainKey);
+                    break;
+
+                // The message is going to the caller's subscription: the delivery consumes it.
+                case MessageSubscriptionStatus.Delivering when IsCallers(_state.State.Subscription):
+                    break;
+
+                // The key holds another subscriber's subscription: the caller's own was consumed
+                // or never registered (a duplicate), so there is nothing of the caller's to remove.
+                default:
+                    LogUnsubscribeNotOwner(grainKey, workflowInstanceId, hostActivityInstanceId);
                     break;
             }
         }
@@ -351,6 +366,10 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     [LoggerMessage(EventId = 9031, Level = LogLevel.Debug,
         Message = "Message correlation '{GrainKey}' delivery failed: the subscriber has another business id")]
     private partial void LogDeliveryBusinessIdMismatch(string grainKey);
+
+    [LoggerMessage(EventId = 9032, Level = LogLevel.Information,
+        Message = "Message correlation '{GrainKey}': unsubscribe of workflowInstanceId={WorkflowInstanceId}, hostActivityInstanceId={HostActivityInstanceId} ignored — the key holds another subscriber's subscription")]
+    private partial void LogUnsubscribeNotOwner(string grainKey, Guid workflowInstanceId, Guid hostActivityInstanceId);
 
     [LoggerMessage(EventId = 9009, Level = LogLevel.Warning,
         Message = "Message correlation '{GrainKey}': crash recovery — reverted Delivering to Subscribed")]

@@ -30,7 +30,7 @@ public partial class MessageEffectHandler : IEffectHandler
                     // Key building is inside the try too: an invalid key is a cleanup failure.
                     var unsubMsgKey = MessageCorrelationKey.BuildForValue(unsubMsg.MessageName, unsubMsg.CorrelationKey);
                     var unsubMsgGrain = context.GrainFactory.GetGrain<IMessageCorrelationGrain>(unsubMsgKey);
-                    await unsubMsgGrain.Unsubscribe();
+                    await unsubMsgGrain.Unsubscribe(unsubMsg.WorkflowInstanceId, unsubMsg.HostActivityInstanceId);
                 }
                 catch (Exception ex)
                 {

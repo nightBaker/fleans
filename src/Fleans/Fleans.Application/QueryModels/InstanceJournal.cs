@@ -171,6 +171,7 @@ public sealed class InstanceJournal
         UserTaskFailed e => e.ActivityInstanceId,
         UserTaskCancelled e => e.ActivityInstanceId,
         TimerCycleUpdated e => e.HostActivityInstanceId,
+        MessageSubscribed e => e.HostActivityInstanceId,
         ConditionalWatcherRegistered e => e.ActivityInstanceId,
         ConditionalWatcherFired e => e.ActivityInstanceId,
         ConditionalWatcherCleared e => e.ActivityInstanceId,
@@ -246,6 +247,7 @@ public sealed class InstanceJournal
         PendingEventDrained => ("External event taken from the queue", "info"),
         PendingEventApplied => ("External event applied", "info"),
         MessageDeliveryApplied e => ($"{e.ActivityId} message delivery {e.OperationId} recorded", "info"),
+        MessageSubscribed e => ($"{e.ActivityId} subscribes to message {e.MessageName} with key {e.CorrelationKey}", "info"),
         _ => (evt.GetType().Name, "info")
     };
 

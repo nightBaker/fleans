@@ -425,15 +425,40 @@ public class InstanceMigrationTests
     {
         var run = Start(Linear(V1, new MessageIntermediateCatchEvent("paid", "msg")));
         var entry = Wait(run, "paid");
+        run.State.RecordSubscribedMessage(entry.ActivityInstanceId, "paid", "OrderPaid", "o-1");
 
         var effects = run.Execution.Migrate(Plan(mappings: new ActivityMapping("paid", "paymentReceived")),
             Linear(V2, new MessageIntermediateCatchEvent("paymentReceived", "msg")), "m1");
 
         CollectionAssert.AreEqual(new IInfrastructureEffect[]
         {
-            new UnsubscribeMessageEffect("OrderPaid", "o-1"),
+            new UnsubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, entry.ActivityInstanceId),
             new SubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, "paymentReceived", entry.ActivityInstanceId),
         }, effects.ToList());
+        Assert.AreEqual(new SubscribedMessage(entry.ActivityInstanceId, "paymentReceived", "OrderPaid", "o-1"),
+            run.State.SubscribedMessages.Single(), "the key follows the listener to its new id");
+    }
+
+    [TestMethod]
+    public void Migrate_RenamedMessageCatchWhoseCorrelationVariableChanged_UnsubscribesTheKeyItSubscribedWith()
+    {
+        // Arrange — the catch subscribed with o-1 (the helper's value), then the variable changed (#1258)
+        var run = Start(Linear(V1, new MessageIntermediateCatchEvent("paid", "msg")));
+        var entry = Wait(run, "paid");
+        run.State.RecordSubscribedMessage(entry.ActivityInstanceId, "paid", "OrderPaid", "o-0");
+
+        // Act
+        var effects = run.Execution.Migrate(Plan(mappings: new ActivityMapping("paid", "paymentReceived")),
+            Linear(V2, new MessageIntermediateCatchEvent("paymentReceived", "msg")), "m1");
+
+        // Assert — the old key is freed; the moved listener subscribes with today's value and keeps it
+        CollectionAssert.AreEqual(new IInfrastructureEffect[]
+        {
+            new UnsubscribeMessageEffect("OrderPaid", "o-0", run.State.Id, entry.ActivityInstanceId),
+            new SubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, "paymentReceived", entry.ActivityInstanceId),
+        }, effects.ToList());
+        Assert.AreEqual(new SubscribedMessage(entry.ActivityInstanceId, "paymentReceived", "OrderPaid", "o-1"),
+            run.State.SubscribedMessages.Single());
     }
 
     [TestMethod]
@@ -441,6 +466,7 @@ public class InstanceMigrationTests
     {
         var run = Start(Linear(V1, new MessageIntermediateCatchEvent("paid", "msg")));
         var entry = Wait(run, "paid");
+        run.State.RecordSubscribedMessage(entry.ActivityInstanceId, "paid", "OrderPaid", "o-1");
         var target = Linear(V2, new MessageIntermediateCatchEvent("paid", "msg2"));
 
         Assert.IsEmpty(run.Execution.ValidateMigration(Plan(), target));
@@ -448,7 +474,7 @@ public class InstanceMigrationTests
 
         CollectionAssert.AreEqual(new IInfrastructureEffect[]
         {
-            new UnsubscribeMessageEffect("OrderPaid", "o-1"),
+            new UnsubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, entry.ActivityInstanceId),
             new SubscribeMessageEffect("OrderShipped", "o-1", run.State.Id, "paid", entry.ActivityInstanceId),
         }, effects.ToList());
     }

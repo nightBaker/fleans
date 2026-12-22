@@ -96,7 +96,7 @@ public partial class WorkflowExecution
                     conditionalsChanged |= rearm; // a rename alone is applied to the watcher by InstanceMigrated
                     continue;
                 }
-                AddCleanup(entry, sourceWait, cleanups);
+                AddCleanup(entry, sourceWait, plan, cleanups);
                 AddRegistration(entry, targetWait, rearm ? null : sourceWait, target, now, registrations);
             }
             else if (!consumed)
@@ -104,7 +104,7 @@ public partial class WorkflowExecution
                 if (sourceWait.Kind == WaitKind.Conditional)
                     conditionalsChanged = true;
                 else
-                    AddCleanup(entry, sourceWait, cleanups);
+                    AddCleanup(entry, sourceWait, plan, cleanups);
             }
         }
 
@@ -143,7 +143,7 @@ public partial class WorkflowExecution
             || tracked.IsSpent();
     }
 
-    private void AddCleanup(ActivityInstanceEntry entry, Wait wait, List<IInfrastructureEffect> cleanups)
+    private void AddCleanup(ActivityInstanceEntry entry, Wait wait, MigrationPlan plan, List<IInfrastructureEffect> cleanups)
     {
         switch (wait.Kind)
         {
@@ -151,10 +151,9 @@ public partial class WorkflowExecution
                 cleanups.Add(new UnregisterTimerEffect(_state.Id, entry.ActivityInstanceId, wait.ActivityId));
                 break;
             case WaitKind.Message:
-                // Cleanup is best effort: a correlation variable that is gone means the key cannot
-                // be rebuilt; the old subscription then only ever delivers to a stale guard.
-                if (TryResolveCorrelationKey(wait.Message!, entry.ExecutionVariablesId) is { } key)
-                    cleanups.Add(new UnsubscribeMessageEffect(wait.Message!.Name, key));
+                // The key the listener subscribed with, under the id InstanceMigrated just renamed it to.
+                AddMessageUnsubscribe(
+                    cleanups, wait.Message!.Name, plan.MapActivityId(wait.ActivityId), entry.ActivityInstanceId);
                 break;
             case WaitKind.Signal:
                 cleanups.Add(new UnsubscribeSignalEffect(wait.SignalName!, _state.Id, wait.ActivityId, entry.ActivityInstanceId));
@@ -183,9 +182,9 @@ public partial class WorkflowExecution
                 // An unresolvable correlation key goes out empty: the handler rejects it as a
                 // registration failure and fails the activity (docs/conventions/invariants.md) —
                 // by then the grain runs on the target definition, which this aggregate does not.
-                registrations.Add(new SubscribeMessageEffect(
+                registrations.Add(BuildMessageSubscribe(
                     wait.Message!.Name, TryResolveCorrelationKey(wait.Message!, entry.ExecutionVariablesId) ?? string.Empty,
-                    _state.Id, wait.ActivityId, entry.ActivityInstanceId, _state.BusinessId));
+                    wait.ActivityId, entry.ActivityInstanceId));
                 break;
             case WaitKind.Signal:
                 registrations.Add(new SubscribeSignalEffect(wait.SignalName!, _state.Id, wait.ActivityId, entry.ActivityInstanceId));

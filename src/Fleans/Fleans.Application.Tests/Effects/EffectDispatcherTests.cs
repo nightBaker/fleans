@@ -54,7 +54,7 @@ public class EffectDispatcherTests
         IInfrastructureEffect[] cleanups =
         [
             new UnregisterTimerEffect(instanceId, instanceId, "t"),
-            new UnsubscribeMessageEffect("m", "42"),
+            new UnsubscribeMessageEffect("m", "42", instanceId, instanceId),
             new UnsubscribeSignalEffect("s", instanceId, "a", Guid.NewGuid()),
         ];
 

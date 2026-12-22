@@ -177,6 +177,13 @@ public record MessageDeliveryApplied(
     [property: Id(0)] Guid HostActivityInstanceId, [property: Id(1)] string ActivityId,
     [property: Id(2)] string OperationId) : WorkflowEvent;
 
+// The correlation key a message listener subscribes with. Re-arming and unsubscribing the listener
+// use this key instead of reading the variables again, which may have changed meanwhile (#1258).
+[GenerateSerializer, Alias("ev.MessageSubscribed")]
+public record MessageSubscribed(
+    [property: Id(0)] Guid HostActivityInstanceId, [property: Id(1)] string ActivityId,
+    [property: Id(2)] string MessageName, [property: Id(3)] string CorrelationKey) : WorkflowEvent;
+
 // Conditional event watchers
 [GenerateSerializer, Alias("ev.ConditionalWatcherRegistered")]
 public record ConditionalWatcherRegistered(

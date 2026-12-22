@@ -206,6 +206,8 @@ public class WorkflowExecutionActivityLifecycleTests
         ]);
         var taskEntry = state.GetActiveActivities().First(e => e.ActivityId == "task1");
         execution.MarkExecuting(taskEntry.ActivityInstanceId);
+        execution.ProcessCommands(
+            [new RegisterMessageCommand(varsId, "msgDef1", "boundary-msg1", true)], taskEntry.ActivityInstanceId);
         execution.ClearUncommittedEvents();
 
         var effects = execution.CompleteActivity("task1", taskEntry.ActivityInstanceId, new ExpandoObject());
@@ -213,6 +215,8 @@ public class WorkflowExecutionActivityLifecycleTests
         var msgEffect = effects.OfType<UnsubscribeMessageEffect>().Single();
         Assert.AreEqual("OrderMessage", msgEffect.MessageName);
         Assert.AreEqual("order-123", msgEffect.CorrelationKey);
+        Assert.AreEqual(state.Id, msgEffect.WorkflowInstanceId);
+        Assert.AreEqual(taskEntry.ActivityInstanceId, msgEffect.HostActivityInstanceId);
     }
 
     [TestMethod]
@@ -432,6 +436,8 @@ public class WorkflowExecutionActivityLifecycleTests
         execution.MarkExecuting(timerEntry.ActivityInstanceId);
         execution.MarkExecuting(msgEntry.ActivityInstanceId);
         execution.MarkExecuting(sigEntry.ActivityInstanceId);
+        execution.ProcessCommands(
+            [new RegisterMessageCommand(varsId, "msgDef1", "msg-catch1", false)], msgEntry.ActivityInstanceId);
         execution.ClearUncommittedEvents();
 
         // Now complete the timer catch - this should cancel msg and sig siblings
