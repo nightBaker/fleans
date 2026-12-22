@@ -46,6 +46,33 @@ public class WorkflowExecutionTests
     }
 
     [TestMethod]
+    public void InstanceAndDetailIds_AreVersion7()
+    {
+        // Arrange
+        var start = new StartEvent("start1");
+        var call = new CallActivity("call1", "child", [], []);
+        var (execution, state) = CreateExecution(
+            [start, call],
+            [new SequenceFlow("seq1", start, call)]);
+
+        // Act
+        execution.Start();
+        var startEntry = state.Entries.Single();
+        execution.MarkExecuting(startEntry.ActivityInstanceId);
+        execution.MarkCompleted(startEntry.ActivityInstanceId, new ExpandoObject());
+        execution.ResolveTransitions([new CompletedActivityTransitions(
+            startEntry.ActivityInstanceId, "start1", [new ActivityTransition(call)])]);
+
+        // Assert
+        Assert.AreEqual(7, state.Id.Version, "instance id");
+        Assert.HasCount(2, state.Entries);
+        foreach (var entry in state.Entries)
+            Assert.AreEqual(7, entry.ActivityInstanceId.Version, $"activity instance of {entry.ActivityId}");
+        foreach (var scope in state.VariableStates)
+            Assert.AreEqual(7, scope.Id.Version, "variable scope");
+    }
+
+    [TestMethod]
     public void Start_WithInstanceId_ShouldUseItAsStateId()
     {
         var start = new StartEvent("start1");

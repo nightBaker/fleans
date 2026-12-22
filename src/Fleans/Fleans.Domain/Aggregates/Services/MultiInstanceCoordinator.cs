@@ -122,7 +122,7 @@ public class MultiInstanceCoordinator
         }
 
         // Create child variable scope for the new iteration
-        var childScopeId = Guid.NewGuid();
+        var childScopeId = Guid.CreateVersion7();
         _emit(new ChildVariableScopeCreated(childScopeId, parentVariablesId));
 
         var iterVars = new ExpandoObject();
@@ -135,7 +135,7 @@ public class MultiInstanceCoordinator
 
         // Spawn the next iteration entry
         _emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: mi.ActivityId,
             ActivityType: mi.InnerActivity.GetType().Name,
             VariablesId: childScopeId,

@@ -74,9 +74,19 @@ The sandbox decides what an expression may reach; `ExpressionHostPool` bounds wh
 The journal (`WorkflowEventBatches`) and snapshots (`WorkflowSnapshots`) may live in a database of their own, and on Citus they are distributed by `InstanceId` (#879). Two rules keep that possible:
 
 - **Every command on them filters or keys by `InstanceId`** — no joins, no query across instances (no scans by date, status or definition). Only `EfCoreEventStore` touches `FleanJournalDbContext`; `EfCoreEventStoreTests.EveryJournalCommand_IsKeyedByInstanceId` fails on a command that is not keyed. Anything that needs to find instances (lists, retention, cleanup) selects them from the read model, then reaches the journal by id.
-- **`InstanceId` stays a random Guid v4** (`Guid.NewGuid()`), never a time-ordered id (v7, sequential): a monotonic key would put every new instance on the last shard under range sharding. People find instances by `BusinessId`.
+- **Shard by the hash of `InstanceId`, never by its range.** `InstanceId` is a time-ordered Guid v7, so under range sharding every new instance would land on the last shard. `create_distributed_table` on Citus hashes by default. People find instances by `BusinessId`. **Remember this when the journal moves to another store:** if it splits keys by range (a YugabyteDB key declared `ASC`, Citus `range` distribution), declare the key as hashed there, or go back to v4 for `InstanceId`. Range partitions by time, like the read model's `InstanceCompletedAt` ones, are not affected.
 
 **When adding journal access: key it by `InstanceId`, or it does not belong on the journal.**
+
+## Process-instance, activity-instance and variable-scope ids are Guid v7
+
+`InstanceId`, `ActivityInstanceId` and `VariablesId` are created with `Guid.CreateVersion7()`. They key the journal and the read model, where every instance adds several rows: random keys touch index pages all over the B-tree, and after each checkpoint PostgreSQL writes every touched page to the WAL in full, so the WAL per process grows with the tables. Time-ordered keys keep the inserts at the end of the index.
+
+- **Only these three.** Ids that key no table (`BatchId`, dispatch and request ids) stay v4.
+- **Shorten them from the end** (`[^8..]`). The first 8 characters of a v7 id are the high bits of its timestamp and are the same for all ids created within about a minute, so a prefix makes every activity of an instance look alike.
+- **Do not read the time from them** and do not order by them: the journal's `OccurredAt` and version say when and in what order.
+
+**When adding code that creates a process instance, an activity instance or a variable scope: `Guid.CreateVersion7()`, and extend `WorkflowExecutionTests.InstanceAndDetailIds_AreVersion7`.**
 
 ## Start-event subscriber caches are hints; the definition grain decides
 
@@ -93,7 +103,7 @@ Message, signal and conditional starts take the subscribed processes from the ho
 `POST /Execution/message` without `IdempotencyKey` is not safe to retry: the start-event fallthrough mints new instance ids on every call. With a key, `WorkflowCommandService.SendMessage` hands the whole send — correlate, else start — to `IMessageDeduplicationGrain`, keyed by message name + the escaped key (`MessageDeduplicationKey`, the `MessageCorrelationKey` format and 1024-character limit) (#743). Rules that keep it exactly-once:
 
 - **The grain is not reentrant.** Sends of one key run one at a time; a repeat finds the record and returns it (14400). Keep it non-reentrant: nothing on the send path calls back into it.
-- **Plan before start.** For a start, the grain asks `StartEventLauncher.PlanMessageStarts` for one random-v4 instance id per subscribed process, persists the plan (`Starting`), then `StartPlanned` starts them and the outcome is persisted (`Started`). A send interrupted between the two writes is resumed by the next repeat with the same plan (14404) — a repeated `StartWorkflow` of a started instance is a no-op (guard 11 below). Never mint an id after the plan is written.
+- **Plan before start.** For a start, the grain asks `StartEventLauncher.PlanMessageStarts` for one instance id (Guid v7) per subscribed process, persists the plan (`Starting`), then `StartPlanned` starts them and the outcome is persisted (`Started`). A send interrupted between the two writes is resumed by the next repeat with the same plan (14404) — a repeated `StartWorkflow` of a started instance is a no-op (guard 11 below). Never mint an id after the plan is written.
 - **A correlated delivery is recorded too** (`Correlated`), so a retry after the subscription was consumed does not fall through to a message start event. Not covered: a crash between the delivery and that write.
 - **Nothing delivered, nothing recorded.** No subscribed process, or every planned start skipped or failed, leaves no record, so a later retry is a fresh send.
 - **The first send wins and counts for `MessageDeduplicationState.Window` (24 h).** A repeat with other variables gets the first outcome. An expired record is replaced by the next send; rows are not purged yet.

@@ -93,6 +93,24 @@ public class InstanceJournalTests
     }
 
     [TestMethod]
+    public void Steps_ScopesCreatedTogether_HaveDifferentShortIds()
+    {
+        // Arrange: two v7 ids of one millisecond share their first 8 characters
+        var parent = Guid.CreateVersion7(T0);
+        var child = Guid.CreateVersion7(T0);
+        var events = TaskRun(new ActivityCompleted(TaskInstance, RootScope, Vars()));
+        events.Add(At(new ChildVariableScopeCreated(child, parent), 3));
+
+        // Act
+        var summary = new InstanceJournal(events).Steps[^1].Summary;
+
+        // Assert
+        Assert.AreEqual(parent.ToString()[..8], child.ToString()[..8]);
+        StringAssert.Contains(summary, parent.ToString()[^8..]);
+        StringAssert.Contains(summary, child.ToString()[^8..]);
+    }
+
+    [TestMethod]
     public void Steps_RecordEachVariableValueAddedChangedAndRemoved()
     {
         // Arrange

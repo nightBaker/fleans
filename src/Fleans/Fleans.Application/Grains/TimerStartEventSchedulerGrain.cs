@@ -93,7 +93,7 @@ public partial class TimerStartEventSchedulerGrain : Grain, ITimerStartEventSche
         // instance — StartWorkflow on a started instance is a no-op — not a second one (#751).
         if (State.PendingInstanceId is not { } childId)
         {
-            childId = Guid.NewGuid();
+            childId = Guid.CreateVersion7();
             State.PlanFire(childId);
             await _state.WriteStateAsync();
         }

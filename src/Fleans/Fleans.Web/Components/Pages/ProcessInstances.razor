@@ -37,7 +37,7 @@
             <LoadingContent><span role="status">@L["Grid.Loading"]</span></LoadingContent>
             <ChildContent>
                 <TemplateColumn Title="@L["Column.InstanceId"]">
-                    <span title="@context.InstanceId">@context.InstanceId.ToString()[..8]...</span>
+                    <span title="@context.InstanceId">…@context.InstanceId.ToString()[^8..]</span>
                 </TemplateColumn>
                 <TemplateColumn Title="@L["Column.BusinessId"]">
                     <span data-testid="instance-business-id">@(context.BusinessId ?? "-")</span>

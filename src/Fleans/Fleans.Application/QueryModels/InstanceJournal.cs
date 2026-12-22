@@ -91,7 +91,7 @@ public sealed class InstanceJournal
                 ? spawned.ActivityId
                 : activityInstanceId is { } id ? state.FindEntry(id)?.ActivityId : null;
 
-            var activity = activityId ?? ShortId(activityInstanceId);
+            var activity = activityId ?? ShortTail(activityInstanceId);
             var (summary, kind) = evt is CustomTaskClaimed claim
                 ? DescribeClaim(claim, activity, claimHolderBefore, state.FindEntry(claim.ActivityInstanceId)?.CustomTaskClaimId)
                 : Describe(evt, activity, changes.Count);
@@ -199,13 +199,13 @@ public sealed class InstanceJournal
         ActivityExecutionReset => ($"{activity} execution reset", "warning"),
         ActivityCancelled e => ($"{activity} cancelled: {e.Reason}", "warning"),
         MultiInstanceTotalSet e => ($"{activity} runs {e.Total} instances", "info"),
-        VariablesMerged e => ($"Variables merged into scope {ShortId(e.VariablesId)}{Changed(variableChanges)}", "info"),
-        ChildVariableScopeCreated e => ($"Scope {ShortId(e.ScopeId)} created under {ShortId(e.ParentScopeId)}", "info"),
-        VariableScopeCloned e => ($"Scope {ShortId(e.NewScopeId)} cloned from {ShortId(e.SourceScopeId)}", "info"),
-        VariableScopeTrimmed e => ($"Scope {ShortId(e.ScopeId)} trimmed to what its branch changed", "info"),
+        VariablesMerged e => ($"Variables merged into scope {ShortTail(e.VariablesId)}{Changed(variableChanges)}", "info"),
+        ChildVariableScopeCreated e => ($"Scope {ShortTail(e.ScopeId)} created under {ShortTail(e.ParentScopeId)}", "info"),
+        VariableScopeCloned e => ($"Scope {ShortTail(e.NewScopeId)} cloned from {ShortTail(e.SourceScopeId)}", "info"),
+        VariableScopeTrimmed e => ($"Scope {ShortTail(e.ScopeId)} trimmed to what its branch changed", "info"),
         VariableScopesRemoved e => ($"{e.ScopeIds.Count} scope(s) removed", "info"),
-        ScopeHostExecutionScopeOpened e => ($"{activity} opened scope {ShortId(e.ExecutionScopeId)}", "info"),
-        ActivityInputScopeOpened e => ($"{activity} mapped inputs into scope {ShortId(e.ScopeId)}{Changed(variableChanges)}", "info"),
+        ScopeHostExecutionScopeOpened e => ($"{activity} opened scope {ShortTail(e.ExecutionScopeId)}", "info"),
+        ActivityInputScopeOpened e => ($"{activity} mapped inputs into scope {ShortTail(e.ScopeId)}{Changed(variableChanges)}", "info"),
         ConditionSequencesAdded e => ($"{activity} evaluates {e.SequenceFlowIds.Length} condition(s)", "info"),
         ConditionSequenceEvaluated e => ($"{activity}: {e.SequenceFlowId} = {(e.Result ? "true" : "false")}", e.Result ? "ok" : "info"),
         GatewayForkCreated => ($"{activity} forked", "info"),
@@ -215,8 +215,8 @@ public sealed class InstanceJournal
         ComplexGatewayJoinStateTokenIncremented e => ($"{e.GatewayActivityId} join received a token", "info"),
         ComplexGatewayJoinStateFired e => ($"{e.GatewayActivityId} join fired", "ok"),
         ComplexGatewayJoinStateRemoved e => ($"{e.GatewayActivityId} join removed", "info"),
-        ParentInfoSet e => ($"Called by {ShortId(e.ParentInstanceId)} at {e.ParentActivityId}", "info"),
-        ChildWorkflowLinked e => ($"{activity} started child instance {ShortId(e.ChildWorkflowInstanceId)}", "info"),
+        ParentInfoSet e => ($"Called by {ShortTail(e.ParentInstanceId)} at {e.ParentActivityId}", "info"),
+        ChildWorkflowLinked e => ($"{activity} started child instance {ShortTail(e.ChildWorkflowInstanceId)}", "info"),
         CustomTaskClaimReleased e => ($"{activity} released by dispatch {ShortId(e.DispatchId)}", "info"),
         UserTaskRegistered e => ($"{activity} waits for a user{(e.Assignee is null ? "" : $" · assignee {e.Assignee}")}", "info"),
         UserTaskClaimed e => ($"{activity} claimed by {e.UserId}", "info"),
@@ -276,6 +276,12 @@ public sealed class InstanceJournal
     };
 
     private static string? ShortId(Guid? id) => id?.ToString()[..8];
+
+    /// <summary>
+    /// The end of a process-instance, activity-instance or variable-scope id. Those are v7: the first 8 characters are
+    /// a timestamp, the same for every id created within about a minute.
+    /// </summary>
+    private static string? ShortTail(Guid? id) => id?.ToString()[^8..];
 
     /// <summary>"v2" for <c>{key}:2:{timestamp}</c>; the id itself when it has another shape.</summary>
     private static string VersionOf(string processDefinitionId)

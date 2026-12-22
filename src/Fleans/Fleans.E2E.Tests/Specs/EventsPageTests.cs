@@ -115,9 +115,9 @@ public class EventsPageTests : WorkflowE2ETestBase
         await Expect(msgRow.Locator("td")).ToContainTextAsync([
             msgName,
             correlationKey,
-            Truncate(msgInstance.WorkflowInstanceId),
+            TruncateToTail(msgInstance.WorkflowInstanceId),
             "waitMessage",
-            Truncate(msgActivityInstanceId),
+            TruncateToTail(msgActivityInstanceId),
         ]);
         await Expect(events.TruncatedId(msgRow, msgInstance.WorkflowInstanceId)).ToBeVisibleAsync();
 
@@ -126,9 +126,9 @@ public class EventsPageTests : WorkflowE2ETestBase
         var sigRow = events.SignalSubscriptionRow(sigName);
         await Expect(sigRow.Locator("td")).ToContainTextAsync([
             sigName,
-            Truncate(sigInstance.WorkflowInstanceId),
+            TruncateToTail(sigInstance.WorkflowInstanceId),
             "waitSignal",
-            Truncate(sigActivityInstanceId),
+            TruncateToTail(sigActivityInstanceId),
         ]);
 
         // Deliver the message (correlated by key) and broadcast the signal.
@@ -144,5 +144,5 @@ public class EventsPageTests : WorkflowE2ETestBase
         await events.RefreshUntilCountAsync(events.SignalSubscriptionRow(sigName), 0);
     }
 
-    private static string Truncate(Guid id) => id.ToString("D")[..8] + "…";
+    private static string TruncateToTail(Guid id) => "…" + id.ToString("D")[^8..];
 }

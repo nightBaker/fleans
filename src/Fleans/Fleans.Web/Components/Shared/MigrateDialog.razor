@@ -13,7 +13,7 @@
 <div class="deploy-overlay" @onclick="Close"></div>
 <div class="deploy-dialog deploy-dialog--wide" role="dialog" aria-modal="true" aria-labelledby="migrate-title" data-testid="migrate-dialog">
     <h2 id="migrate-title">@(InstanceId is { } single
-        ? L["Dialog.TitleInstance", single.ToString()[..8], ProcessDefinitionKey, SourceVersion]
+        ? L["Dialog.TitleInstance", single.ToString()[^8..], ProcessDefinitionKey, SourceVersion]
         : L["Dialog.Title", ProcessDefinitionKey, SourceVersion])</h2>
 
     @if (targetVersions.Count == 0 && !isLoading)
@@ -97,7 +97,7 @@
             @foreach (var problem in r.Results.Where(x => !IsSuccess(x.Outcome)).Take(MaxListedProblems))
             {
                 <p class="orbit-problem__meta" data-testid="migrate-instance-problem">
-                    <a href="/process-instance/@problem.InstanceId">@problem.InstanceId.ToString()[..8]…</a>:
+                    <a href="/process-instance/@problem.InstanceId">…@problem.InstanceId.ToString()[^8..]</a>:
                     @(problem.Error ?? string.Join("; ", problem.Rejections.Select(x => x.ActivityId is null ? $"{x.Code}: {x.Message}" : $"{x.Code} ({x.ActivityId}): {x.Message}")))
                 </p>
             }

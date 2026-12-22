@@ -132,13 +132,13 @@
             <PropertyColumn Title="@L["Column.Correlation"]" Property="@(r => r.CorrelationKey)" />
             <TemplateColumn Title="@L["Column.WorkflowInstance"]">
                 @{ var wfId = context.WorkflowInstanceId.ToString(); }
-                <span id="@($"msg-wf-{context.WorkflowInstanceId}")">@Truncate(wfId)</span>
+                <span id="@($"msg-wf-{context.WorkflowInstanceId}")">@TruncateToTail(wfId)</span>
                 <FluentTooltip Anchor="@($"msg-wf-{context.WorkflowInstanceId}")">@wfId</FluentTooltip>
             </TemplateColumn>
             <PropertyColumn Title="@L["Column.ActivityId"]" Property="@(r => r.ActivityId)" />
             <TemplateColumn Title="@L["Column.ActivityInstance"]">
                 @{ var aiId = context.ActivityInstanceId.ToString(); }
-                <span id="@($"msg-ai-{context.ActivityInstanceId}")">@Truncate(aiId)</span>
+                <span id="@($"msg-ai-{context.ActivityInstanceId}")">@TruncateToTail(aiId)</span>
                 <FluentTooltip Anchor="@($"msg-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
             <TemplateColumn Title="@L["Column.Actions"]">
@@ -160,13 +160,13 @@
             <PropertyColumn Title="@L["Column.SignalName"]" Property="@(r => r.SignalName)" />
             <TemplateColumn Title="@L["Column.WorkflowInstance"]">
                 @{ var wfId = context.WorkflowInstanceId.ToString(); }
-                <span id="@($"sig-wf-{context.WorkflowInstanceId}")">@Truncate(wfId)</span>
+                <span id="@($"sig-wf-{context.WorkflowInstanceId}")">@TruncateToTail(wfId)</span>
                 <FluentTooltip Anchor="@($"sig-wf-{context.WorkflowInstanceId}")">@wfId</FluentTooltip>
             </TemplateColumn>
             <PropertyColumn Title="@L["Column.ActivityId"]" Property="@(r => r.ActivityId)" />
             <TemplateColumn Title="@L["Column.ActivityInstance"]">
                 @{ var aiId = context.ActivityInstanceId.ToString(); }
-                <span id="@($"sig-ai-{context.ActivityInstanceId}")">@Truncate(aiId)</span>
+                <span id="@($"sig-ai-{context.ActivityInstanceId}")">@TruncateToTail(aiId)</span>
                 <FluentTooltip Anchor="@($"sig-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
             <TemplateColumn Title="@L["Column.Actions"]">
@@ -377,6 +377,7 @@
         await RefreshAsync();
     }
 
-    private static string Truncate(string id) =>
-        id.Length <= 8 ? id : id[..8] + "…";
+    // Process and activity instance ids are v7: their first characters are a timestamp, not a distinguishing prefix.
+    private static string TruncateToTail(string id) =>
+        id.Length <= 8 ? id : "…" + id[^8..];
 }

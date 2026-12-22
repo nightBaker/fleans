@@ -13,7 +13,7 @@
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
-<PageTitle>@(processName ?? "Instance") · @InstanceId.ToString()[..8]</PageTitle>
+<PageTitle>@(processName ?? "Instance") · @InstanceId.ToString()[^8..]</PageTitle>
 
 <FluentStack Orientation="Orientation.Vertical" VerticalGap="0" Class="instance-page">
     @* Compact one-row header: the diagram gets the height. *@
@@ -50,7 +50,7 @@
             {
                 <FluentLabel Typo="Typography.Body" Title="Business ID" data-testid="instance-business-id">@businessId</FluentLabel>
             }
-            <span class="orbit-sim-meta" title="@InstanceId" data-testid="instance-id">@InstanceId.ToString()[..8]…</span>
+            <span class="orbit-sim-meta" title="@InstanceId" data-testid="instance-id">…@InstanceId.ToString()[^8..]</span>
             <FluentButton Appearance="Appearance.Stealth"
                           IconStart="@(new Microsoft.FluentUI.AspNetCore.Components.Icons.Regular.Size16.Copy())"
                           Title="Copy Instance ID"
@@ -218,7 +218,7 @@
                                         <dl>
                                             <dt>Type</dt><dd>@a.ActivityType</dd>
                                             <dt>Status</dt><dd>@GetStatusLabel(a)</dd>
-                                            <dt>Instance</dt><dd class="instance-entry__mono" title="@a.ActivityInstanceId">@a.ActivityInstanceId.ToString()[..8]…</dd>
+                                            <dt>Instance</dt><dd class="instance-entry__mono" title="@a.ActivityInstanceId">…@a.ActivityInstanceId.ToString()[^8..]</dd>
                                             <dt>Created</dt><dd class="instance-entry__mono">@FormatTimestamp(a.CreatedAt)</dd>
                                             <dt>Started</dt><dd class="instance-entry__mono">@FormatTimestamp(a.ExecutionStartedAt)</dd>
                                             <dt>Completed</dt><dd class="instance-entry__mono">@FormatTimestamp(a.CompletedAt)</dd>
@@ -232,7 +232,7 @@
                                             }
                                             @if (a.ChildWorkflowInstanceId is { } child)
                                             {
-                                                <dt>Child</dt><dd><a href="/process-instance/@child">@child.ToString()[..8]…</a></dd>
+                                                <dt>Child</dt><dd><a href="/process-instance/@child">…@child.ToString()[^8..]</a></dd>
                                             }
                                         </dl>
 
@@ -255,7 +255,7 @@
                                         <dl>
                                             <dt>Variables</dt>
                                             <dd><button type="button" class="instance-entry__link" @onclick="() => ShowScope(a.ActivityId)"
-                                                        title="Variable scope @a.VariablesStateId">scope @a.VariablesStateId.ToString()[..8] ›</button></dd>
+                                                        title="Variable scope @a.VariablesStateId">scope @a.VariablesStateId.ToString()[^8..] ›</button></dd>
                                         </dl>
 
                                         @if (compensationEntries?.FirstOrDefault(c => c.ActivityInstanceId == a.ActivityInstanceId) is { } comp)
@@ -304,7 +304,7 @@
                     {
                         var usedBy = allActivitiesList.Where(a => a.VariablesStateId == scope.VariablesId).Select(a => a.ActivityId).Distinct().ToList();
                         <section class="instance-scope @(selectedScopes.Contains(scope.VariablesId) ? "is-selected" : null)" data-testid="instance-variable-scope">
-                            <span class="instance-entry__mono" title="@scope.VariablesId">scope @scope.VariablesId.ToString()[..8]</span>
+                            <span class="instance-entry__mono" title="@scope.VariablesId">scope @scope.VariablesId.ToString()[^8..]</span>
                             @if (usedBy.Count > 0)
                             {
                                 <span class="instance-entry__muted">@string.Join(", ", usedBy)</span>

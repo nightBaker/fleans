@@ -104,7 +104,7 @@
                     }
                     @if (current.ActivityInstanceId is { } activityInstanceId)
                     {
-                        <dt>Element instance</dt><dd class="instance-entry__mono" title="@activityInstanceId">@activityInstanceId.ToString()[..8]…</dd>
+                        <dt>Element instance</dt><dd class="instance-entry__mono" title="@activityInstanceId">…@activityInstanceId.ToString()[^8..]</dd>
                     }
                     <dt>Process</dt><dd>@StatusOf(state!)</dd>
                 </dl>
@@ -121,7 +121,7 @@
                         {
                             <li data-testid="instance-debugger-change">
                                 <span class="instance-entry__mono instance-debugger__name">@change.Name</span>
-                                <span class="instance-entry__muted" title="@change.VariablesId">scope @change.VariablesId.ToString()[..8]</span>
+                                <span class="instance-entry__muted" title="@change.VariablesId">scope @change.VariablesId.ToString()[^8..]</span>
                                 <div class="instance-debugger__values instance-entry__mono">
                                     @if (change.Before == null)
                                     {
@@ -174,7 +174,7 @@
                     var usedBy = state.CompletedActivities.Concat(state.ActiveActivities)
                         .Where(a => a.VariablesStateId == scope.VariablesId).Select(a => a.ActivityId).Distinct().ToList();
                     <section class="instance-scope @(changed.Count > 0 ? "is-selected" : null)" data-testid="instance-debugger-scope">
-                        <span class="instance-entry__mono" title="@scope.VariablesId">scope @scope.VariablesId.ToString()[..8]</span>
+                        <span class="instance-entry__mono" title="@scope.VariablesId">scope @scope.VariablesId.ToString()[^8..]</span>
                         @if (usedBy.Count > 0)
                         {
                             <span class="instance-entry__muted">@string.Join(", ", usedBy)</span>
