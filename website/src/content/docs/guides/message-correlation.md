@@ -253,7 +253,7 @@ curl -X POST http://localhost:8081/Execution/message \
 - **A single key with a business id.** Without changing the BPMN, a request with `CorrelationKey` and `BusinessId` is delivered only if the waiting instance has that business id; otherwise it goes on to message start events, and answers `404` without one. This scopes an existing one-variable key to a business object, but two instances still cannot wait on the same key value.
 - **A single `CorrelationKey` never matches a composite subscription**, even when spelled like one (`"businessId=ORDER-1&signActionId=sign-1"`): the values are escaped, so the two forms cannot collide.
 
-Fleans has no tenants yet (#1100), so delivery is not scoped to a tenant; the endpoint requires the operator role.
+Fleans has no tenants yet (#1100), so delivery is not scoped to a tenant; the endpoint requires the `operator` role (next release: or [`starter`](/fleans/reference/authorization/#integrations-that-only-start-processes)).
 
 ## Common pitfalls
 

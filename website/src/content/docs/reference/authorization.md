@@ -6,17 +6,18 @@ sidebar:
 ---
 
 When [authentication](/fleans/reference/authentication/) is on, every caller also needs a **role**.
-Fleans has three roles in a hierarchy, where each includes the ones below it, and three roles that
+Fleans has three roles in a hierarchy, where each includes the ones below it, and four roles that
 each grant one thing:
 
 | Role | What it is for | Includes |
 |------|----------------|----------|
-| `admin` | Everything: disable and enable definitions; migrate and purge instances; approve, reject and retry deploy requests; edit custom-task settings; promote to other environments | `operator`, `user`, `deployer`, `debugger`, `worker` |
-| `operator` | Start and inspect instances; send messages and signals; complete or fail activities; run external-task workers of any task type | `user`, `worker` |
+| `admin` | Everything: disable and enable definitions; migrate and purge instances; approve, reject and retry deploy requests; edit custom-task settings; promote to other environments | `operator`, `user`, `deployer`, `debugger`, `worker`, `starter` |
+| `operator` | Start and inspect instances; send messages and signals; complete or fail activities; run external-task workers of any task type | `user`, `worker`, `starter` |
 | `user` | The tasklist: list, claim, complete, fail and cancel user tasks | — |
 | `deployer` | Deploy definitions, directly or by submitting a deploy request, and use the editor | — |
 | `debugger` | Use the instance page's **Debug** mode (step through the journal) | — |
 | `worker` | Run [external-task workers](/fleans/guides/external-workers/) for the task types granted in the token, and nothing else | — |
+| `starter` | Next release. Start instances and send messages and signals over REST, and nothing else: for an [integration](#integrations-that-only-start-processes) that hands work to a process | — |
 
 `deployer` and `debugger` add to whatever else the caller has. A token with `operator` and `deployer`
 can do both. `deployer` alone is enough for a CI pipeline that only deploys. `debugger` alone opens no
@@ -47,7 +48,7 @@ Environment variable: `Authentication__RoleClaim=roles`.
 ### Identity providers
 
 - **Keycloak** puts realm roles under `realm_access.roles`, which Fleans does not read. Create realm
-  roles `admin`, `operator`, `user`, `deployer`, `debugger` and `worker`, then add a **User Realm Role** mapper to the `fleans-api` and
+  roles `admin`, `operator`, `user`, `deployer`, `debugger`, `worker` and `starter`, then add a **User Realm Role** mapper to the `fleans-api` and
   `fleans-web` clients with *Token Claim Name* `roles`, *Multivalued* on, and *Add to ID token*,
   *access token* and *userinfo* on. Keycloak also puts only `account` in the access token's `aud`
   by default, which the API and the MCP server reject (`401 invalid_token`). Add an **Audience**
@@ -56,7 +57,7 @@ Environment variable: `Authentication__RoleClaim=roles`.
   to the clients that call the MCP server. A shared client scope with these mappers, set as a
   default scope, saves repeating them per client.
 - **Microsoft Entra ID** sends app roles in the `roles` claim. Define app roles with the values
-  `admin`, `operator`, `user`, `deployer`, `debugger` and `worker` on the app registration and assign them to users, groups or service
+  `admin`, `operator`, `user`, `deployer`, `debugger`, `worker` and `starter` on the app registration and assign them to users, groups or service
   principals.
 - **Auth0** needs an Action that copies the user's roles into a claim. If the claim name is
   namespaced (for example `https://fleans/roles`), set `Authentication:RoleClaim` to it.
@@ -80,7 +81,8 @@ so its client-credentials identity needs `deployer` and `operator`.
 | `POST /UserTasks/{id}/claim`, `/complete` | ✓ | ✓ | | ✓ |
 | `POST /UserTasks/{id}/unclaim`, `/fail` | the user holding the claim | ✓ | | ✓ |
 | `POST /UserTasks/{id}/cancel` | | ✓ | | ✓ |
-| `POST /Execution/start`, `/message`, `/signal`, `/evaluate-conditions` | | ✓ | | ✓ |
+| `POST /Execution/start`, `/message`, `/signal` — also `starter` (next release) | | ✓ | | ✓ |
+| `POST /Execution/evaluate-conditions` | | ✓ | | ✓ |
 | `POST /Execution/complete-activity`, `/fail-activity` | | ✓ | | ✓ |
 | `GET /Execution/{instanceId}/activities/{activityInstanceId}/variables` | | ✓ | | ✓ |
 | `GET /Instances/{id}/state` | | ✓ | | ✓ |
@@ -105,6 +107,21 @@ The token role `worker` is unrelated to the silo role `Worker` (`Fleans__Role=Wo
 that runs script tasks and the read-model projector — see [Deployment](/fleans/reference/deployment/)).
 One is who a caller is, the other is what a silo hosts.
 
+## Integrations that only start processes
+
+:::note[Next release]
+The `starter` role is not in the current release. Until then such a client needs `operator`, which
+can also read every instance's variables and complete any activity.
+:::
+
+Give a system that only starts processes or sends messages and signals its own identity with the
+`starter` role. It may call `POST /Execution/start`, `/message` and `/signal`; every other REST
+endpoint and the worker gRPC service refuse it, the MCP tools fail with *Access denied*, and the Admin
+UI shows *Access denied*. The responses carry instance ids, never state or variables.
+
+`starter` is not limited to certain processes. A leaked token cannot read data, but it can start any
+process and send any message or signal, with variables of its choice. Treat the token as a secret, and
+do not let a message alone prove something such as a payment: check it with the system that owns it.
 
 ## External-task workers
 
@@ -213,7 +230,7 @@ A call without the role fails with an *Access denied* tool error.
 
 | Symptom | Likely cause |
 |---------|-------------|
-| `403` on every endpoint with a valid token | The token has no `admin`, `operator`, `user` or `deployer` value (`worker` alone opens only the worker gRPC service) in `Authentication:RoleClaim`. Decode the token and check the claim's name and values. |
+| `403` on every endpoint with a valid token | The token has no `admin`, `operator`, `user` or `deployer` value (`worker` alone opens only the worker gRPC service, `starter` alone only start, message and signal) in `Authentication:RoleClaim`. Decode the token and check the claim's name and values. |
 | `403` only on deploy | The caller has no `deployer` (or `admin`) role. |
 | `403` only on disable, enable, migrate or purge | The caller is an `operator`. These need `admin`. |
 | Worker `Subscribe` fails with `PermissionDenied` | The token has only `worker`, and a task type the host registers is missing from `fleans_task_types` (or `Authentication:TaskTypesClaim`). The error names the missing types. |
