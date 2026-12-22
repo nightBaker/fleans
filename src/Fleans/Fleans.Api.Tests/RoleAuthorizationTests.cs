@@ -9,6 +9,8 @@ using Fleans.Application.Bpmn;
 using Fleans.Application.ExternalTasks;
 using Fleans.Application.ExternalTasks.Grpc;
 using Fleans.Application.InstanceMigration;
+using Fleans.Application.LifecycleEvents;
+using Fleans.Application.LifecycleEvents.Grpc;
 using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -44,6 +46,8 @@ public class RoleAuthorizationTests
 
     private const string GrpcCompleteTask = "/fleans.externaltasks.v1.ExternalTaskWorker/CompleteTask";
 
+    private const string GrpcLifecycleSubscribe = "/fleans.lifecycle.v1.WorkflowLifecycleEvents/Subscribe";
+
     // Who may call an endpoint. admin ⊇ operator ⊇ user; deployer and debugger stand alone.
     private static readonly string[] UserUp = [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin];
     private static readonly string[] OperatorUp = [FleansRoles.Operator, FleansRoles.Admin];
@@ -52,9 +56,10 @@ public class RoleAuthorizationTests
     private static readonly string[] WorkerUp = [FleansRoles.Worker, FleansRoles.Operator, FleansRoles.Admin];
 
     private static readonly string[] StarterUp = [FleansRoles.Starter, FleansRoles.Operator, FleansRoles.Admin];
+    private static readonly string[] ViewerUp = [FleansRoles.Viewer, FleansRoles.Operator, FleansRoles.Admin];
 
     private static readonly string[] AllRoles =
-        [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin, FleansRoles.Deployer, FleansRoles.Debugger, FleansRoles.Worker, FleansRoles.Starter];
+        [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin, FleansRoles.Deployer, FleansRoles.Debugger, FleansRoles.Worker, FleansRoles.Starter, FleansRoles.Viewer];
 
     /// <summary>Every API endpoint and the roles that may call it.</summary>
     private static readonly (string Method, string Path, string[] Allowed)[] Matrix =
@@ -73,22 +78,26 @@ public class RoleAuthorizationTests
         ("POST", "/Execution/message", StarterUp),
         ("POST", "/Execution/signal", StarterUp),
 
-        // Instance lifecycle and read access — operator and above.
+        // Instance lifecycle — operator and above.
         ("POST", "/Execution/evaluate-conditions", OperatorUp),
         ("POST", "/Execution/complete-activity", OperatorUp),
         ("POST", "/Execution/fail-activity", OperatorUp),
-        ("GET", $"/Execution/{Id}/activities/{Id}/variables", OperatorUp),
-        ("GET", $"/Instances/{Id}/state", OperatorUp),
-        ("GET", "/Definitions", OperatorUp),
-        ("GET", "/Definitions/latest?keys=k", OperatorUp),
-        ("GET", "/Definitions/k/instances", OperatorUp),
-        ("GET", "/Definitions/k/1/instances", OperatorUp),
-        ("GET", "/Definitions/k/versions/1/migration-preview", OperatorUp),
-        ("GET", "/custom-tasks", OperatorUp),
-        ("GET", "/custom-tasks/t", OperatorUp),
-        ("GET", "/Deployments/requests", OperatorUp),
-        ("GET", $"/Deployments/requests/{Id}", OperatorUp),
-        ("GET", $"/Deployments/requests/{Id}/bpmn", OperatorUp),
+
+        // Read access (#1267) — viewer, operator or admin; nothing else is open to viewer.
+        ("GET", $"/Execution/{Id}/activities/{Id}/variables", ViewerUp),
+        ("GET", $"/Instances/{Id}/state", ViewerUp),
+        ("GET", "/Definitions", ViewerUp),
+        ("GET", "/Definitions/latest?keys=k", ViewerUp),
+        ("GET", "/Definitions/k/instances", ViewerUp),
+        ("GET", "/Definitions/k/1/instances", ViewerUp),
+        ("GET", "/Definitions/k/versions/1/migration-preview", ViewerUp),
+        ("GET", "/custom-tasks", ViewerUp),
+        ("GET", "/custom-tasks/t", ViewerUp),
+        ("GET", "/Deployments/requests", ViewerUp),
+        ("GET", $"/Deployments/requests/{Id}", ViewerUp),
+        ("GET", $"/Deployments/requests/{Id}/bpmn", ViewerUp),
+
+        ("GRPC", GrpcLifecycleSubscribe, ViewerUp),
 
         // External-task workers (#1168) — worker, operator or admin; nothing else is open to worker.
         ("GRPC", GrpcCompleteTask, WorkerUp),
@@ -126,6 +135,7 @@ public class RoleAuthorizationTests
     [DataRow(FleansRoles.Debugger)]
     [DataRow(FleansRoles.Worker)]
     [DataRow(FleansRoles.Starter)]
+    [DataRow(FleansRoles.Viewer)]
     public async Task EachRole_Gets403OutOfRole_AndPassesInRole(string role)
     {
         // Arrange
@@ -174,7 +184,7 @@ public class RoleAuthorizationTests
     {
         // Arrange
         var client = await StartAsync(authEnabled: true);
-        var token = Token(("roles", "viewer"), ("groups", "managers"));
+        var token = Token(("roles", "guest"), ("groups", "managers"));
 
         // Act + Assert
         foreach (var (method, path, _) in Matrix)
@@ -303,6 +313,7 @@ public class RoleAuthorizationTests
         builder.Services.AddSingleton(Substitute.For<IGrainFactory>());
         builder.Services.AddSingleton(new ExternalTaskWorkerConnections());
         builder.Services.AddOptions<ExternalTaskOptions>();
+        builder.Services.AddOptions<LifecycleEventOptions>();
         builder.Services.AddSingleton(TimeProvider.System);
 
         _app = builder.Build();
@@ -319,6 +330,7 @@ public class RoleAuthorizationTests
         _app.UseGrpcWeb(new GrpcWebOptions { DefaultEnabled = true });
         _app.MapControllers();
         _app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireWorker);
+        _app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireViewer);
         await _app.StartAsync();
         return _app.GetTestClient();
     }
@@ -341,7 +353,9 @@ public class RoleAuthorizationTests
         var request = method == "GRPC"
             ? new HttpRequestMessage(HttpMethod.Post, path)
             {
-                Content = new ByteArrayContent([0, 0, 0, 0, 0]) { Headers = { ContentType = new MediaTypeHeaderValue("application/grpc-web") } },
+                // Field 2 = [0]: an unspecified event type, so an authorized Subscribe is refused at once
+                // instead of holding its stream open.
+                Content = new ByteArrayContent([0, 0, 0, 0, 3, 0x12, 1, 0]) { Headers = { ContentType = new MediaTypeHeaderValue("application/grpc-web") } },
             }
             : new HttpRequestMessage(new HttpMethod(method), path)
             {

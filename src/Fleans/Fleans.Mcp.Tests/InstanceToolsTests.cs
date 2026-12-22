@@ -27,9 +27,9 @@ public class InstanceToolsTests
     }
 
     [TestMethod]
-    public async Task ReadTools_WithoutTheOperatorRole_AreDenied()
+    public async Task ReadTools_WithoutTheViewerRole_AreDenied()
     {
-        // Arrange — a deployer is not an operator (#1177)
+        // Arrange — a deployer may not read instances (#1177)
         var queryService = Substitute.For<IWorkflowQueryService>();
         var access = Access(FleansPolicies.RequireDeploy);
 
@@ -54,7 +54,7 @@ public class InstanceToolsTests
 
         // Act
         var ex = await Assert.ThrowsExactlyAsync<ModelContextProtocol.McpException>(
-            () => WorkflowTools.DeployWorkflow(Access(FleansPolicies.RequireOperator), converter, commandService, "<bpmn/>"));
+            () => WorkflowTools.DeployWorkflow(Access(FleansPolicies.RequireOperator, FleansPolicies.RequireViewer), converter, commandService, "<bpmn/>"));
 
         // Assert
         Assert.Contains("Access denied", ex.Message);
@@ -71,7 +71,7 @@ public class InstanceToolsTests
             .ReturnsForAnyArgs(new PagedResult<WorkflowInstanceInfo>([], 0, 1, 50));
 
         // Act — `,` and `|` would split a Sieve filters term
-        await InstanceTools.ListInstances(Access(FleansPolicies.RequireOperator), queryService, "order-process", businessId: "ACME, Inc|42");
+        await InstanceTools.ListInstances(Access(FleansPolicies.RequireViewer), queryService, "order-process", businessId: "ACME, Inc|42");
 
         // Assert
         await queryService.Received(1).GetInstancesByKey("order-process", Arg.Any<PageRequest>(), "ACME, Inc|42");

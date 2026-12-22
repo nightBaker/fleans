@@ -30,7 +30,7 @@ Add the `Authentication` section to your `appsettings.json`:
 }
 ```
 
-Once `Authority` is set, all API endpoints (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the gRPC external-task service that [external workers](/fleans/guides/external-workers/) connect to require a valid `Authorization: Bearer <token>` header. Requests without a token receive `401 Unauthorized`. The token must also carry a Fleans role (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker` or, from the next release, `starter`); without one every endpoint answers `403 Forbidden`. See [Authorization (roles)](/fleans/reference/authorization/).
+Once `Authority` is set, all API endpoints (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the gRPC external-task service that [external workers](/fleans/guides/external-workers/) connect to require a valid `Authorization: Bearer <token>` header. Requests without a token receive `401 Unauthorized`. The token must also carry a Fleans role (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker` or, from the next release, `starter` or `viewer`); without one every endpoint answers `403 Forbidden`. See [Authorization (roles)](/fleans/reference/authorization/).
 
 **Environment variable equivalent** (for Docker Compose or container deployments):
 
@@ -49,7 +49,7 @@ Authentication__RequireHttpsMetadata=false
 | `Audience` | No | `fleans-api` (MCP server: `fleans-mcp`) | Expected `aud` claim in the JWT. One key for both hosts: setting it in shared configuration (the Helm chart's `extraEnv`, a shared env file) changes the API's and the MCP server's audience together. |
 | `RequireHttpsMetadata` | No | `true` | Set to `false` only for local dev with an HTTP-only IdP (e.g., Keycloak dev mode). |
 | `UserIdClaim` | No | `preferred_username` | JWT claim holding the acting user id for user-task claim/complete. Its values must match what your BPMN `camunda:assignee` / `camunda:candidateUsers` contain. `sub` is also accepted. The Admin UI reads the same key for the name it records on deployment reviews. **Use a claim users cannot change**: some identity providers let users edit `preferred_username`, and a user who takes a colleague's name can then claim that colleague's tasks. Either make the username read-only in the identity provider or set this to `sub` (or `oid` on Entra ID). The API logs a warning at startup while the key is unset. |
-| `RoleClaim` | No | `roles` | JWT claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker` and, from the next release, `starter`; one claim entry per role). Read by the API and the Admin UI. See [Authorization (roles)](/fleans/reference/authorization/). |
+| `RoleClaim` | No | `roles` | JWT claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker` and, from the next release, `starter` and `viewer`; one claim entry per role). Read by the API and the Admin UI. See [Authorization (roles)](/fleans/reference/authorization/). |
 | `TaskTypesClaim` | No | `fleans_task_types` | JWT claim listing the task types a `worker`-only caller may run over gRPC. See [External-task workers](/fleans/reference/authorization/#external-task-workers). |
 | `GroupsClaim` | No | `groups` | JWT claim holding the caller's groups for `candidateGroups` checks and [deploy reviewer groups](/fleans/guides/deployments/#who-may-approve) (one claim entry per group). Also read by the Admin UI from the sign-in (ID token or UserInfo). Set it to `roles` to use roles instead. |
 
@@ -69,8 +69,8 @@ IdP to issue tokens with the internal URL as its issuer (Keycloak: `KC_HOSTNAME`
 ## Behavior when enabled
 
 - **All API endpoints** (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the **gRPC external-task service** require a valid `Authorization: Bearer <token>` header. Unauthenticated requests receive `401 Unauthorized`. A worker sends its token from `Fleans__ExternalTaskWorker__AccessToken`, `Fleans__ExternalTaskWorker__ClientCredentials__*` or `AccessTokenProvider`; it needs the `worker` role with a [task-type grant](/fleans/reference/authorization/#external-task-workers), or `operator` / `admin`, which may run every task type.
-- **Each endpoint needs a role.** `user` reaches the tasklist, `operator` also runs and inspects instances, `deployer` deploys, `admin` does all of that and manages the cluster. A caller without the endpoint's role receives `403 Forbidden`. The full table is in [Authorization (roles)](/fleans/reference/authorization/).
-- **The MCP server** (`Fleans.Mcp`) reads the same `Authentication` keys and enforces bearer tokens on its MCP endpoint with audience `fleans-mcp`. Its tools need roles too: `deployer` (or `admin`) for `DeployWorkflow`, `operator` (or `admin`) for the others. The Aspire AppHost and the Helm chart pass one `Authority` to the API, the MCP server and the admin UI.
+- **Each endpoint needs a role.** `user` reaches the tasklist, `operator` also runs and inspects instances, `viewer` (next release) only inspects them, `deployer` deploys, `admin` does all of that and manages the cluster. A caller without the endpoint's role receives `403 Forbidden`. The full table is in [Authorization (roles)](/fleans/reference/authorization/).
+- **The MCP server** (`Fleans.Mcp`) reads the same `Authentication` keys and enforces bearer tokens on its MCP endpoint with audience `fleans-mcp`. Its tools need roles too: `deployer` (or `admin`) for `DeployWorkflow`, `operator` (or `admin`; next release: or `viewer`) for the others. The Aspire AppHost and the Helm chart pass one `Authority` to the API, the MCP server and the admin UI.
 - **Health endpoints** (`/health`, `/alive`) remain anonymous — they are exempt so that load balancers and orchestrators can probe without credentials. See [`Fleans.ServiceDefaults/Extensions.cs`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.ServiceDefaults/Extensions.cs) for the implementation.
 - **Swagger UI** (`/swagger`) is served only when `ASPNETCORE_ENVIRONMENT=Development`; the released images don't set it, so they have no Swagger UI.
 - **User-task identity comes from the token.** `POST /UserTasks/{id}/claim` and `/complete` act as the user in the `UserIdClaim` claim (default `preferred_username`). The body `UserId` field is optional. If you send it and it differs from the token, the request fails with `403 Forbidden`, so a caller can't act as another user. Body-supplied `UserGroups` are ignored; groups come from the `GroupsClaim` claim. A token without the user-id claim also gets `403`. This applies to releases after v0.5.0 ([#793](https://github.com/nightBaker/fleans/issues/793)). v0.5.0 and earlier trust the body `UserId` even under JWT.
@@ -246,7 +246,7 @@ A copy-paste Keycloak quickstart (Docker run, realm JSON, `dotnet user-secrets` 
 
 ### Roles
 
-Pages need a role too: Settings needs only a sign-in, the operations pages need `operator`, the editor
+Pages need a role too: Settings needs only a sign-in, the operations pages need `operator` (next release: or `viewer`), the editor
 needs `deployer` or `admin`, Custom Tasks and the environments board need `admin`, and the instance
 page's Debug mode needs `debugger` or `admin`. The side rail shows only the sections
 the user may open, and a signed-in user without the page's role sees *Access denied* rather than
@@ -272,7 +272,7 @@ The manual regression test plans for authentication live at:
 
 ## Related
 
-- [Authorization (roles)](/fleans/reference/authorization/) — the `admin` / `operator` / `user` / `deployer` / `debugger` / `worker` / `starter` roles and the role-to-endpoint and role-to-page tables.
+- [Authorization (roles)](/fleans/reference/authorization/) — the `admin` / `operator` / `user` / `deployer` / `debugger` / `worker` / `starter` / `viewer` roles and the role-to-endpoint and role-to-page tables.
 
 ## See also
 

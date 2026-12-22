@@ -9,8 +9,8 @@ namespace Fleans.ServiceDefaults.Authorization;
 /// <summary>
 /// The Fleans roles (#720), as they appear in the caller's role claim. <see cref="Admin"/> ⊇
 /// <see cref="Operator"/> ⊇ <see cref="User"/> is a hierarchy; <see cref="Deployer"/>,
-/// <see cref="Debugger"/>, <see cref="Worker"/> and <see cref="Starter"/> each grant one capability on
-/// their own; <see cref="Admin"/> includes all of them, <see cref="Operator"/> the last two.
+/// <see cref="Debugger"/>, <see cref="Worker"/>, <see cref="Starter"/> and <see cref="Viewer"/> each grant
+/// one capability on their own; <see cref="Admin"/> includes all of them, <see cref="Operator"/> the last three.
 /// </summary>
 public static class FleansRoles
 {
@@ -32,13 +32,19 @@ public static class FleansRoles
     /// </summary>
     public const string Starter = "starter";
 
+    /// <summary>
+    /// Reads definitions, instances (variables included), deploy requests and lifecycle events, and
+    /// changes nothing (#1267): for dashboards, auditors and monitoring. Not limited by process.
+    /// </summary>
+    public const string Viewer = "viewer";
+
     /// <summary>Tasklist only: lists, claims and completes user tasks.</summary>
     public const string User = "user";
 
     /// <summary>Deploys definitions (directly or by submitting a deploy request) and opens the editor.</summary>
     public const string Deployer = "deployer";
 
-    /// <summary>Uses the Admin UI instance debugger (journal step-through). Combine with <see cref="Operator"/>.</summary>
+    /// <summary>Uses the Admin UI instance debugger (journal step-through). Combine with <see cref="Viewer"/> or <see cref="Operator"/>.</summary>
     public const string Debugger = "debugger";
 }
 
@@ -52,6 +58,7 @@ public static class FleansPolicies
     public const string RequireDebug = nameof(RequireDebug);
     public const string RequireWorker = nameof(RequireWorker);
     public const string RequireStart = nameof(RequireStart);
+    public const string RequireViewer = nameof(RequireViewer);
 }
 
 public static class FleansAuthorizationExtensions
@@ -81,6 +88,7 @@ public static class FleansAuthorizationExtensions
             builder.AddPolicy(FleansPolicies.RequireDebug, AllowAll);
             builder.AddPolicy(FleansPolicies.RequireWorker, AllowAll);
             builder.AddPolicy(FleansPolicies.RequireStart, AllowAll);
+            builder.AddPolicy(FleansPolicies.RequireViewer, AllowAll);
             return builder;
         }
 
@@ -92,6 +100,7 @@ public static class FleansAuthorizationExtensions
         builder.AddPolicy(FleansPolicies.RequireDebug, Require(roleClaim, FleansRoles.Admin, FleansRoles.Debugger));
         builder.AddPolicy(FleansPolicies.RequireWorker, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Worker));
         builder.AddPolicy(FleansPolicies.RequireStart, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Starter));
+        builder.AddPolicy(FleansPolicies.RequireViewer, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Viewer));
         return builder;
     }
 

@@ -9,7 +9,8 @@ using Newtonsoft.Json;
 namespace Fleans.Api.Controllers
 {
     // Policies are per action: a class-level one would be required in addition to the action's own,
-    // so RequireOperator here would keep the starter role out of start/message/signal (#1268).
+    // so RequireOperator here would keep starter out of start/message/signal (#1268) and viewer out
+    // of the variables read (#1267).
     [ApiController]
     [Route("[controller]")]
     public class ExecutionController : ControllerBase
@@ -154,7 +155,7 @@ namespace Fleans.Api.Controllers
         // Read from the instance, not the read model: a worker holding a deferred task (#1013) asks
         // whether it is still waiting, and a lagging answer would make it drop a live task. 404 = no
         // longer active. A POST-free read, but rate-limited with the calls it sits between.
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireViewer)]
         [EnableRateLimiting("task-operation")]
         [HttpGet("{workflowInstanceId:guid}/activities/{activityInstanceId:guid}/variables", Name = "GetActiveActivityVariables")]
         public async Task<IActionResult> GetActiveActivityVariables(Guid workflowInstanceId, Guid activityInstanceId)

@@ -19,7 +19,7 @@ public static class InstanceTools
         IWorkflowQueryService queryService,
         [Description("The workflow instance ID (GUID format)")] string instanceId)
     {
-        await access.RequireAsync(FleansPolicies.RequireOperator);
+        await access.RequireAsync(FleansPolicies.RequireViewer);
         if (!Guid.TryParse(instanceId, out var id))
             throw new McpException($"Invalid GUID format: {instanceId}");
 
@@ -52,7 +52,7 @@ public static class InstanceTools
         [Description("Sieve filter expression (e.g. 'IsCompleted==true')")] string? filters = null,
         [Description("Exact business id to match (e.g. 'order-123'); unlike a Sieve filter it may contain ',' and '|'")] string? businessId = null)
     {
-        await access.RequireAsync(FleansPolicies.RequireOperator);
+        await access.RequireAsync(FleansPolicies.RequireViewer);
         try
         {
             var request = new PageRequest(page, pageSize, sorts, filters);

@@ -1,6 +1,6 @@
 @page "/deployments"
 @page "/deployments/{RequestId:guid}"
-@attribute [Authorize(Policy = FleansPolicies.RequireOperator)]
+@attribute [Authorize(Policy = FleansPolicies.RequireViewer)]
 @rendermode InteractiveServer
 @using Fleans.Application
 @using Fleans.Application.Deployments
@@ -192,7 +192,7 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
     [Inject] private IAuthorizationService Authorization { get; set; } = null!;
-    // Admin-only actions on this operator page (#720); evaluated once, see PolicyCheck.
+    // Admin-only actions on this viewer page (#720); evaluated once, see PolicyCheck.
     private bool isAdmin;
     // Withdraw is the requester's, and requesting is a deploy (admin or deployer).
     private bool canDeploy;

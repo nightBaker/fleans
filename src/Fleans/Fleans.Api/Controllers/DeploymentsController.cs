@@ -62,7 +62,7 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireViewer)]
         [HttpGet("requests", Name = "ListDeploymentRequests")]
         public async Task<IActionResult> List([FromQuery] DeploymentRequestStatus? status = null, [FromQuery] int limit = 100)
         {
@@ -71,7 +71,7 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireViewer)]
         [HttpGet("requests/{requestId:guid}", Name = "GetDeploymentRequest")]
         public async Task<IActionResult> Get(Guid requestId)
         {
@@ -83,7 +83,7 @@ namespace Fleans.Api.Controllers
 
         /// <summary>The submitted BPMN XML, for reviewing what will be deployed.</summary>
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireViewer)]
         [HttpGet("requests/{requestId:guid}/bpmn", Name = "GetDeploymentRequestBpmn")]
         public async Task<IActionResult> GetBpmn(Guid requestId)
         {

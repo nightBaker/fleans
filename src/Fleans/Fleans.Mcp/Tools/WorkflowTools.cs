@@ -50,7 +50,7 @@ public static class WorkflowTools
         [Description("Sieve sort expression (e.g. '-DeployedAt' for newest first)")] string? sorts = null,
         [Description("Sieve filter expression (e.g. 'IsActive==true')")] string? filters = null)
     {
-        await access.RequireAsync(FleansPolicies.RequireOperator);
+        await access.RequireAsync(FleansPolicies.RequireViewer);
         try
         {
             var request = new PageRequest(page, pageSize, sorts, filters);

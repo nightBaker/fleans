@@ -14,7 +14,7 @@ namespace Fleans.E2E.Tests.Specs;
 // JWT-groups half of tests/manual/61-usertask-group-claim (#771). Needs FLEANS_E2E_AUTH=true:
 // the AppHost then provisions Keycloak with Fleans.Aspire/e2e-auth/fleans-realm.json
 // (alice ∈ managers, role admin; bob ∈ no group, role user; carol, role operator; dave, role
-// deployer) and wires
+// deployer; erin, role viewer) and wires
 // Api (JWT bearer) + Web (OIDC) to it. Role specs (#720) assert the realm's `roles` claim end to end;
 // the full role-to-endpoint matrix lives in Fleans.Api.Tests/RoleAuthorizationTests.
 [TestClass]
@@ -237,6 +237,62 @@ public class AuthenticationTests : WorkflowE2ETestBase
         }
     }
 
+    // #1267 — a viewer reads the operations pages but gets no control that changes anything.
+    [TestMethod]
+    public async Task Viewer_ReadsApiAndPages_ButGetsNoMutatingControls()
+    {
+        using var aliceHttp = KeycloakTokenClient.CreateApiClient(await KeycloakTokenClient.GetApiTokenAsync("alice", "alice"));
+        using var erinHttp = KeycloakTokenClient.CreateApiClient(await KeycloakTokenClient.GetApiTokenAsync("erin", "erin"));
+        var alice = new FleansApiClient(aliceHttp);
+        var deployed = await alice.DeployAsync(BpmnFixtureLoader.Load("61-usertask-group-claim", "group-claim.bpmn"));
+        var started = await alice.StartAsync(deployed.ProcessDefinitionKey);
+
+        using (var state = await erinHttp.GetAsync($"/Instances/{started.WorkflowInstanceId}/state"))
+        {
+            Assert.AreEqual(HttpStatusCode.OK, state.StatusCode, "viewer reads instance state");
+        }
+        using (var start = await erinHttp.PostAsJsonAsync("/Execution/start", new { WorkflowId = deployed.ProcessDefinitionKey }))
+        {
+            Assert.AreEqual(HttpStatusCode.Forbidden, start.StatusCode, "viewer must not start instances");
+        }
+
+        await Page.GotoAsync("/workflows");
+        await Assertions.Expect(Page.Locator("#username")).ToBeVisibleAsync(
+            new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        await Page.FillAsync("#username", "erin");
+        await Page.FillAsync("#password", "erin");
+        await Page.ClickAsync("#kc-login");
+
+        // The row and its Instances button prove the grid rendered before the absence checks.
+        var grid = Page.GetByTestId("workflows-grid");
+        await Assertions.Expect(grid.GetByRole(AriaRole.Button, new() { Name = "Instances", Exact = true }).First).ToBeVisibleAsync(
+            new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+        foreach (var action in new[] { "Start", "Edit", "Migrate", "Disable" })
+            await Assertions.Expect(grid.GetByRole(AriaRole.Button, new() { Name = action, Exact = true })).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.GetByTestId("workflows-start-business-id")).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.GetByTestId("nav-events")).ToBeVisibleAsync();
+        await Assertions.Expect(Page.GetByTestId("nav-editor")).ToHaveCountAsync(0);
+
+        await Page.GotoAsync($"/process-instance/{started.WorkflowInstanceId}");
+        await Assertions.Expect(Page.GetByTestId("instance-refresh")).ToBeVisibleAsync(
+            new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
+
+        // A waiting message and a waiting signal: their rows are listed, without Send / Broadcast.
+        var suffix = InlineBpmn.UniqueSuffix();
+        var (msgName, sigName) = ($"e2e-viewer-msg-{suffix}", $"e2e-viewer-sig-{suffix}");
+        await alice.DeployAsync(InlineBpmn.MessageCatch($"e2e-viewer-msgcatch-{suffix}", msgName));
+        await alice.DeployAsync(InlineBpmn.SignalCatch($"e2e-viewer-sigcatch-{suffix}", sigName));
+        await alice.StartAsync($"e2e-viewer-msgcatch-{suffix}", new() { ["requestId"] = suffix });
+        await alice.StartAsync($"e2e-viewer-sigcatch-{suffix}");
+        var events = new EventsPage(Page);
+        await events.OpenAsync();
+        await events.SearchAsync(suffix);
+        await events.RefreshUntilCountAsync(events.MessageSubscriptionRow(msgName), 1);
+        await events.RefreshUntilCountAsync(events.SignalSubscriptionRow(sigName), 1);
+        await Assertions.Expect(Page.GetByTestId("events-send-message")).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.GetByTestId("events-send-signal")).ToHaveCountAsync(0);
+    }
+
     [TestMethod]
     public async Task Web_UserWithoutPageRole_SeesAccessDenied_NotALoginLoop()
     {
@@ -247,7 +303,7 @@ public class AuthenticationTests : WorkflowE2ETestBase
         await Page.FillAsync("#password", "bob");
         await Page.ClickAsync("#kc-login");
 
-        // bob holds only `user`: the operator page is refused without another trip to Keycloak.
+        // bob holds only `user`: the viewer page is refused without another trip to Keycloak.
         await Assertions.Expect(Page.GetByTestId("access-denied")).ToBeVisibleAsync(
             new LocatorAssertionsToBeVisibleOptions { Timeout = 30_000 });
         Assert.DoesNotStartWith($"{AspireFixture.KeycloakBaseUri!.Scheme}://{AspireFixture.KeycloakBaseUri.Authority}", Page.Url);
