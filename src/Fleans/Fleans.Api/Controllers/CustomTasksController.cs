@@ -10,7 +10,7 @@ namespace Fleans.Api.Controllers;
 /// <summary>
 /// Surfaces the <see cref="ICustomTaskCatalogGrain"/> contents to the management UI.
 /// </summary>
-[Authorize(Policy = FleansPolicies.RequireOperator)]
+[Authorize(Policy = FleansPolicies.RequireViewer)]
 [ApiController]
 [Route("custom-tasks")]
 public sealed class CustomTasksController : ControllerBase

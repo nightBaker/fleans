@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Fleans.Api.Controllers
 {
-    [Authorize(Policy = FleansPolicies.RequireOperator)]
+    [Authorize(Policy = FleansPolicies.RequireViewer)]
     [ApiController]
     [Route("[controller]")]
     public class InstancesController : ControllerBase

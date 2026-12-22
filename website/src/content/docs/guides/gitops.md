@@ -115,6 +115,7 @@ with no approvals required, the request deploys at once.
 Secrets are read only from environment variables, never from options, so they don't show up in
 a process list or a CI log. With [authentication](/fleans/reference/authentication/) on, give the
 client the `deployer` role to deploy and `operator` to read the server's versions (or `admin`).
+Next release: `viewer` is enough instead of `operator`.
 Under JWT auth the token's user is the requester.
 
 ## From a CI pipeline

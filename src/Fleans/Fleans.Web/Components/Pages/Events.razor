@@ -1,5 +1,5 @@
 @page "/events"
-@attribute [Authorize(Policy = FleansPolicies.RequireOperator)]
+@attribute [Authorize(Policy = FleansPolicies.RequireViewer)]
 @rendermode InteractiveServer
 @using Fleans.Application
 @using Fleans.Application.QueryModels
@@ -142,8 +142,11 @@
                 <FluentTooltip Anchor="@($"msg-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
             <TemplateColumn Title="@L["Column.Actions"]">
-                <FluentButton @onclick="@(() => OpenDelivery(ForSubscription(context)))"
-                              Disabled="@isSending" data-testid="events-send-message">@L["Action.Send"]</FluentButton>
+                @if (canSend)
+                {
+                    <FluentButton @onclick="@(() => OpenDelivery(ForSubscription(context)))"
+                                  Disabled="@isSending" data-testid="events-send-message">@L["Action.Send"]</FluentButton>
+                }
             </TemplateColumn>
         </ChildContent>
     </FluentDataGrid>
@@ -170,8 +173,11 @@
                 <FluentTooltip Anchor="@($"sig-ai-{context.ActivityInstanceId}")">@aiId</FluentTooltip>
             </TemplateColumn>
             <TemplateColumn Title="@L["Column.Actions"]">
-                <FluentButton @onclick="@(() => OpenDelivery(new(true, context.SignalName, null)))"
-                              Disabled="@isSending" data-testid="events-send-signal">@L["Action.Broadcast"]</FluentButton>
+                @if (canSend)
+                {
+                    <FluentButton @onclick="@(() => OpenDelivery(new(true, context.SignalName, null)))"
+                                  Disabled="@isSending" data-testid="events-send-signal">@L["Action.Broadcast"]</FluentButton>
+                }
             </TemplateColumn>
         </ChildContent>
     </FluentDataGrid>
@@ -182,6 +188,11 @@
 </FluentStack>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
+    [Inject] private IAuthorizationService Authorization { get; set; } = null!;
+    // A viewer reads this page but may not send messages or signals (#1267); evaluated once, see PolicyCheck.
+    private bool canSend;
+
     private const int PageSize = 20;
 
     private readonly PaginationState messageStartPagination = new() { ItemsPerPage = PageSize };
@@ -316,6 +327,9 @@
         if (hasErrors)
             deliveryStatus += $" {string.Join(" ", errors!)}";
     }
+
+    protected override async Task OnInitializedAsync() =>
+        canSend = await Authorization.IsAllowedAsync(AuthenticationState, FleansPolicies.RequireStart);
 
     protected override void OnInitialized()
     {

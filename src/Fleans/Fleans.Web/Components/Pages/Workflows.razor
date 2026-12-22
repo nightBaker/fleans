@@ -1,5 +1,5 @@
 @page "/workflows"
-@attribute [Authorize(Policy = FleansPolicies.RequireOperator)]
+@attribute [Authorize(Policy = FleansPolicies.RequireViewer)]
 @rendermode InteractiveServer
 @using Fleans.Application
 @using Fleans.Application.QueryModels
@@ -70,11 +70,14 @@
                          @bind-Value="SearchQuery"
                          Style="max-width: 320px;"
                          data-testid="workflows-search" />
-        <FluentTextField Placeholder="@L["BusinessId.Placeholder"]" AriaLabel="@L["BusinessId.Placeholder"]"
-                         @bind-Value="startBusinessId"
-                         Maxlength="@BusinessIdRules.MaxLength"
-                         Style="max-width: 320px;"
-                         data-testid="workflows-start-business-id" />
+        @if (canStart)
+        {
+            <FluentTextField Placeholder="@L["BusinessId.Placeholder"]" AriaLabel="@L["BusinessId.Placeholder"]"
+                             @bind-Value="startBusinessId"
+                             Maxlength="@BusinessIdRules.MaxLength"
+                             Style="max-width: 320px;"
+                             data-testid="workflows-start-business-id" />
+        }
     </FluentStack>
 
     <div class="workflows-grid-container">
@@ -117,13 +120,16 @@
                                 @L["Action.Edit"]
                             </FluentButton>
                         }
-                        <FluentButton Appearance="Appearance.Stealth"
-                                      IconStart="@(new Microsoft.FluentUI.AspNetCore.Components.Icons.Regular.Size20.Play())"
-                                      Loading="@(isStarting && startingProcessDefinitionId == context.Item.ProcessDefinitionId)"
-                                      Disabled="@(isStarting || !context.Item.IsActive)"
-                                      @onclick="() => ShowStartDialog(context.Item)">
-                            @L["Action.Start"]
-                        </FluentButton>
+                        @if (canStart)
+                        {
+                            <FluentButton Appearance="Appearance.Stealth"
+                                          IconStart="@(new Microsoft.FluentUI.AspNetCore.Components.Icons.Regular.Size20.Play())"
+                                          Loading="@(isStarting && startingProcessDefinitionId == context.Item.ProcessDefinitionId)"
+                                          Disabled="@(isStarting || !context.Item.IsActive)"
+                                          @onclick="() => ShowStartDialog(context.Item)">
+                                @L["Action.Start"]
+                            </FluentButton>
+                        }
                         <FluentButton Appearance="Appearance.Stealth"
                                       IconStart="@(new Microsoft.FluentUI.AspNetCore.Components.Icons.Regular.Size20.List())"
                                       @onclick="() => ViewInstances(context.Item)">
@@ -226,10 +232,12 @@
 @code {
     [CascadingParameter] private Task<AuthenticationState>? AuthenticationState { get; set; }
     [Inject] private IAuthorizationService Authorization { get; set; } = null!;
-    // Admin-only actions on this operator page (#720); evaluated once, see PolicyCheck.
+    // Admin-only actions on this viewer page (#720); evaluated once, see PolicyCheck.
     private bool isAdmin;
     // New / Edit open the editor, which deployers may use too.
     private bool canDeploy;
+    // A viewer reads this page but may not start instances (#1267).
+    private bool canStart;
     private ProcessDefinitionSummary? migrateVersion;
 
     private sealed class ProcessDefinitionRow : HierarchicalGridItem<ProcessDefinitionSummary, ProcessDefinitionRow>
@@ -284,6 +292,7 @@
     {
         isAdmin = await Authorization.IsAllowedAsync(AuthenticationState, FleansPolicies.RequireAdmin);
         canDeploy = await Authorization.IsAllowedAsync(AuthenticationState, FleansPolicies.RequireDeploy);
+        canStart = await Authorization.IsAllowedAsync(AuthenticationState, FleansPolicies.RequireStart);
     }
 
     protected override void OnInitialized()

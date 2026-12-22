@@ -18,7 +18,8 @@
       { "name": "operator", "description": "Fleans operator (#720)" },
       { "name": "user", "description": "Fleans tasklist user (#720)" },
       { "name": "deployer", "description": "Fleans deploy capability (#720)" },
-      { "name": "debugger", "description": "Fleans instance debugger capability (#720)" }
+      { "name": "debugger", "description": "Fleans instance debugger capability (#720)" },
+      { "name": "viewer", "description": "Fleans read-only access (#1267)" }
     ]
   },
   "clients": [
@@ -234,6 +235,20 @@
       "requiredActions": [],
       "credentials": [
         { "type": "password", "value": "dave", "temporary": false }
+      ]
+    },
+    {
+      "username": "erin",
+      "enabled": true,
+      "email": "erin@example.com",
+      "emailVerified": true,
+      "firstName": "Erin",
+      "lastName": "Evans",
+      "groups": [],
+      "realmRoles": [ "viewer" ],
+      "requiredActions": [],
+      "credentials": [
+        { "type": "password", "value": "erin", "temporary": false }
       ]
     }
   ]

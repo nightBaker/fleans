@@ -256,7 +256,7 @@ if (!authEnabled)
 else if (string.IsNullOrWhiteSpace(builder.Configuration["Authentication:UserIdClaim"]))
     app.Logger.LogUserIdClaimDefault();
 // Lifecycle-event subscribers see every instance's user tasks and outcomes (#1166).
-app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireOperator);
+app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireViewer);
 app.MapDefaultEndpoints();
 
 app.Run();

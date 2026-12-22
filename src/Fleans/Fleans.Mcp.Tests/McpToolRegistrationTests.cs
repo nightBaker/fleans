@@ -29,7 +29,7 @@ public class McpToolRegistrationTests
     {
         var ex = await Assert.ThrowsExactlyAsync<ModelContextProtocol.McpException>(
             () => InstanceTools.GetInstanceState(
-                InstanceToolsTests.Access(Fleans.ServiceDefaults.Authorization.FleansPolicies.RequireOperator), null!, "not-a-guid"));
+                InstanceToolsTests.Access(Fleans.ServiceDefaults.Authorization.FleansPolicies.RequireViewer), null!, "not-a-guid"));
 
         Assert.IsTrue(ex.Message.Contains("Invalid GUID format"));
     }

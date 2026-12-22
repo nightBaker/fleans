@@ -17,7 +17,7 @@ Both questions are answered without leaving the browser.
 ## How to use it
 
 1. Open the management UI — `http://localhost:8080` with the [Quick Start](/fleans/guides/quick-start/) Compose bundle.
-2. Click the **Events** entry in the left navigation, right after **Custom Tasks** (and before **Knowledge** when an AI assistant is configured). It needs the `operator` role when sign-in is on.
+2. Click the **Events** entry in the left navigation, right after **Custom Tasks** (and before **Knowledge** when an AI assistant is configured). It needs the `operator` role (next release: or `viewer`) when sign-in is on.
 3. The page renders five sections, each backed by a different persistence table:
 
 <figure class="arch-diagram" style="--arch-ratio: 700 / 748; max-width: 740px; margin-inline: auto">
@@ -78,7 +78,7 @@ The two subscription sections have an **Actions** column, so you can unblock a w
 - **Send** on an **Active Message Subscriptions** row opens a dialog with the message name and the row's correlation key. Enter the message variables as a **JSON object** (for example `{"amount": 42}`), or leave the box empty; anything that is not a JSON object is rejected before sending. The message is delivered the same way as `POST /Execution/message` with that name and correlation key.
 - **Broadcast** on an **Active Signal Subscriptions** row sends the signal by name, the same as `POST /Execution/signal`. A signal is not addressed to one row: it reaches **every** instance waiting on that signal and starts every process with a matching signal start event.
 
-A message bar then reports the outcome — delivered (for a message, with the id of the instance that received it, or of the instances a message start event started), delivered to *N* subscriptions, or no matching subscription — and the page refreshes. If the call fails without a confirmation, check the instance before sending again: the delivery may still have happened. Both actions need the same `operator` (or `admin`) role as the page itself.
+A message bar then reports the outcome — delivered (for a message, with the id of the instance that received it, or of the instances a message start event started), delivered to *N* subscriptions, or no matching subscription — and the page refreshes. If the call fails without a confirmation, check the instance before sending again: the delivery may still have happened. Both actions need the `operator` (or `admin`) role. Next release: a `viewer` opens the page without these buttons, unless the user also has `starter`.
 
 ## What it does not do
 
@@ -87,4 +87,4 @@ The Events page does not let you cancel a subscription or edit a registration �
 
 ## Authentication
 
-When OIDC is not configured, the page is anonymous; when it is configured, every route of the management UI — including `/events` — requires a signed-in user, and `/events` additionally requires the **operator** role (or **admin**). See [Authentication](/fleans/reference/authentication/) and [Authorization](/fleans/reference/authorization/).
+When OIDC is not configured, the page is anonymous; when it is configured, every route of the management UI — including `/events` — requires a signed-in user, and `/events` additionally requires the **operator** role (or **admin**; next release: or **viewer**). See [Authentication](/fleans/reference/authentication/) and [Authorization](/fleans/reference/authorization/).
