@@ -144,8 +144,8 @@ public sealed partial class StartEventLauncher
         else if (processKeys.Count > HighProcessCountThreshold)
             LogHighProcessCount(kind, eventName, processKeys.Count, HighProcessCountThreshold);
 
-        // A random (v4) id on purpose: it is the journal's shard key (docs/conventions/invariants.md).
-        return processKeys.Select(key => new PlannedStart(key, Guid.NewGuid())).ToList();
+        // Time-ordered (v7), like every instance id (docs/conventions/invariants.md).
+        return processKeys.Select(key => new PlannedStart(key, Guid.CreateVersion7())).ToList();
     }
 
     private async Task<List<Guid>> StartEach(
@@ -224,7 +224,7 @@ public sealed partial class StartEventLauncher
             return null;
         }
 
-        var instanceId = Guid.NewGuid();
+        var instanceId = Guid.CreateVersion7();
         await _grainFactory.GetGrain<IWorkflowInstanceGrain>(instanceId)
             .StartWorkflow(definition, entry.ActivityId, variables: variables);
 

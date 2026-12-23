@@ -45,7 +45,7 @@ public sealed class ProcessInstancesPage
         await Expect(row).ToBeVisibleAsync(new() { Timeout = 15_000 });
         await Expect(row.Locator("fluent-badge")).ToHaveTextAsync(status);
         await Expect(row.Locator($"span[title='{instanceId:D}']"))
-            .ToHaveTextAsync(instanceId.ToString("D")[..8] + "...");
+            .ToHaveTextAsync("…" + instanceId.ToString("D")[^8..]);
     }
 
     public async Task ViewInstanceAsync(Guid instanceId)

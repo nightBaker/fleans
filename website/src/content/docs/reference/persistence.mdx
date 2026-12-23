@@ -240,7 +240,7 @@ ConnectionStrings__fleans="Host=postgres;Database=fleans;Username=fleans;Passwor
 ConnectionStrings__fleans-journal="Host=journal-db;Database=fleans_journal;Username=fleans;Password=secret"
 ```
 
-Both tables are read and written **by workflow instance id only** — no joins, no queries across instances — and instance ids are random (Guid v4). That is what lets a distributed database shard them.
+Both tables are read and written **by workflow instance id only** — no joins, no queries across instances — which lets a distributed database shard them. Shard by the hash of the id, not by its range: instance ids are time-ordered (Guid v7).
 
 ### Citus
 

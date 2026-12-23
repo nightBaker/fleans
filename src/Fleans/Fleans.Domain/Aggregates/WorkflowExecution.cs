@@ -87,14 +87,14 @@ public partial class WorkflowExecution
             startActivity = _definition.GetStartActivity();
         }
 
-        var rootVariablesId = Guid.NewGuid();
+        var rootVariablesId = Guid.CreateVersion7();
 
-        Emit(new WorkflowStarted(instanceId ?? Guid.NewGuid(), _definition.ProcessDefinitionId, rootVariablesId, BusinessId: businessId));
+        Emit(new WorkflowStarted(instanceId ?? Guid.CreateVersion7(), _definition.ProcessDefinitionId, rootVariablesId, BusinessId: businessId));
 
         var variablesId = _state.GetRootVariablesId();
 
         Emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: startActivity.ActivityId,
             ActivityType: startActivity.GetType().Name,
             VariablesId: variablesId,
@@ -238,7 +238,7 @@ public partial class WorkflowExecution
             return (true, FailActivity(entry.ActivityId, entry.ActivityInstanceId, ex));
         }
 
-        Emit(new ActivityInputScopeOpened(activityInstanceId, Guid.NewGuid(), inputs));
+        Emit(new ActivityInputScopeOpened(activityInstanceId, Guid.CreateVersion7(), inputs));
         return (false, []);
     }
 
@@ -614,7 +614,7 @@ public partial class WorkflowExecution
         var parentVariablesId = txHostEntry.VariablesId;
 
         Emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: cancelBoundary.ActivityId,
             ActivityType: cancelBoundary.GetType().Name,
             VariablesId: parentVariablesId,
@@ -697,7 +697,7 @@ public partial class WorkflowExecution
         var parentVariablesId = txHostEntry.VariablesId;
 
         Emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: errorBoundary.ActivityId,
             ActivityType: errorBoundary.GetType().Name,
             VariablesId: parentVariablesId,
@@ -778,7 +778,7 @@ public partial class WorkflowExecution
                     // Determine variables ID (clone if needed)
                     if (transition.CloneVariables)
                     {
-                        var newScopeId = Guid.NewGuid();
+                        var newScopeId = Guid.CreateVersion7();
                         Emit(new VariableScopeCloned(newScopeId, completedEntry.VariablesId));
                         variablesId = newScopeId;
                     }
@@ -793,7 +793,7 @@ public partial class WorkflowExecution
 
                 // Spawn the next activity
                 Emit(new ActivitySpawned(
-                    ActivityInstanceId: Guid.NewGuid(),
+                    ActivityInstanceId: Guid.CreateVersion7(),
                     ActivityId: transition.NextActivity.ActivityId,
                     ActivityType: transition.NextActivity.GetType().Name,
                     VariablesId: variablesId,
@@ -1275,14 +1275,14 @@ public partial class WorkflowExecution
         // iteration's value (#841). The handler's own writes stay in its own scope, which is all
         // that merges back — the snapshot's stale values never overwrite the parent.
         var parentVariablesId = CompensationWalkVariablesId(scopeId);
-        var snapshotVariablesId = Guid.NewGuid();
+        var snapshotVariablesId = Guid.CreateVersion7();
         Emit(new ChildVariableScopeCreated(snapshotVariablesId, parentVariablesId));
         Emit(new VariablesMerged(snapshotVariablesId, snapshot.VariablesSnapshot));
-        var handlerVariablesId = Guid.NewGuid();
+        var handlerVariablesId = Guid.CreateVersion7();
         Emit(new ChildVariableScopeCreated(handlerVariablesId, snapshotVariablesId));
 
         // Spawn the handler activity
-        var handlerInstanceId = Guid.NewGuid();
+        var handlerInstanceId = Guid.CreateVersion7();
         Emit(new ActivitySpawned(
             ActivityInstanceId: handlerInstanceId,
             ActivityId: handlerActivity.ActivityId,
@@ -1576,7 +1576,7 @@ public partial class WorkflowExecution
         if (spawn.IsMultiInstanceIteration)
         {
             // Create a child variable scope for the iteration
-            var newScopeId = Guid.NewGuid();
+            var newScopeId = Guid.CreateVersion7();
             Emit(new ChildVariableScopeCreated(newScopeId, spawn.ParentVariablesId!.Value));
 
             // Set loopCounter and optional item variable
@@ -1599,7 +1599,7 @@ public partial class WorkflowExecution
         }
 
         Emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: spawn.Activity.ActivityId,
             ActivityType: spawn.Activity.GetType().Name,
             VariablesId: variablesId,
@@ -1612,7 +1612,7 @@ public partial class WorkflowExecution
         OpenSubProcessCommand openSub, Guid hostActivityInstanceId,
         List<IInfrastructureEffect> effects)
     {
-        var newScopeId = Guid.NewGuid();
+        var newScopeId = Guid.CreateVersion7();
         Emit(new ChildVariableScopeCreated(newScopeId, openSub.ParentVariablesId));
         // Bind the host activity instance to its own execution scope so that
         // CompleteFinishedSubProcessScopes can disambiguate the host scope
@@ -1625,7 +1625,7 @@ public partial class WorkflowExecution
                 $"SubProcess '{openSub.SubProcess.ActivityId}' does not contain a StartEvent.");
 
         Emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: startEvent.ActivityId,
             ActivityType: startEvent.GetType().Name,
             VariablesId: newScopeId,
@@ -1780,7 +1780,7 @@ public partial class WorkflowExecution
         var callActivity = startChild.CallActivity;
         var entry = _state.GetActiveEntry(activityInstanceId);
 
-        var childInstanceId = Guid.NewGuid();
+        var childInstanceId = Guid.CreateVersion7();
         Emit(new ChildWorkflowLinked(activityInstanceId, childInstanceId));
 
         var parentVariables = _state.GetMergedVariables(entry.ExecutionVariablesId);
@@ -3074,14 +3074,14 @@ public partial class WorkflowExecution
                 boundaryEvent.AttachedToActivityId, hostEntry));
 
             // Clone variables and merge escalation snapshot
-            var clonedScopeId = Guid.NewGuid();
+            var clonedScopeId = Guid.CreateVersion7();
             Emit(new VariableScopeCloned(clonedScopeId, hostEntry.VariablesId, Detached: true));
             if (((IDictionary<string, object?>)escalationVariables).Count > 0)
                 Emit(new VariablesMerged(clonedScopeId, escalationVariables));
 
             // Spawn the boundary event activity
             Emit(new ActivitySpawned(
-                ActivityInstanceId: Guid.NewGuid(),
+                ActivityInstanceId: Guid.CreateVersion7(),
                 ActivityId: boundaryEvent.ActivityId,
                 ActivityType: boundaryEvent.GetType().Name,
                 VariablesId: clonedScopeId,
@@ -3094,13 +3094,13 @@ public partial class WorkflowExecution
         else
         {
             // Non-interrupting: clone variables and spawn boundary, host continues
-            var clonedScopeId = Guid.NewGuid();
+            var clonedScopeId = Guid.CreateVersion7();
             Emit(new VariableScopeCloned(clonedScopeId, hostEntry.VariablesId, Detached: true));
             if (((IDictionary<string, object?>)escalationVariables).Count > 0)
                 Emit(new VariablesMerged(clonedScopeId, escalationVariables));
 
             Emit(new ActivitySpawned(
-                ActivityInstanceId: Guid.NewGuid(),
+                ActivityInstanceId: Guid.CreateVersion7(),
                 ActivityId: boundaryEvent.ActivityId,
                 ActivityType: boundaryEvent.GetType().Name,
                 VariablesId: clonedScopeId,
@@ -3366,7 +3366,7 @@ public partial class WorkflowExecution
 
             // Spawn the boundary error event activity
             Emit(new ActivitySpawned(
-                ActivityInstanceId: Guid.NewGuid(),
+                ActivityInstanceId: Guid.CreateVersion7(),
                 ActivityId: boundaryEvent.ActivityId,
                 ActivityType: boundaryEvent.GetType().Name,
                 VariablesId: entry.VariablesId,
@@ -3501,7 +3501,7 @@ public partial class WorkflowExecution
         }
 
         // 2. Spawn the EventSubProcess host as a new scope container.
-        var espInstanceId = Guid.NewGuid();
+        var espInstanceId = Guid.CreateVersion7();
         Emit(new ActivitySpawned(
             ActivityInstanceId: espInstanceId,
             ActivityId: eventSubProcess.ActivityId,
@@ -3512,7 +3512,7 @@ public partial class WorkflowExecution
             TokenId: null));
 
         // 3. Child variable scope for the handler (isolated — not merged back).
-        var handlerScopeId = Guid.NewGuid();
+        var handlerScopeId = Guid.CreateVersion7();
         Emit(new ChildVariableScopeCreated(handlerScopeId, enclosingScopeVariablesId));
         Emit(new ScopeHostExecutionScopeOpened(espInstanceId, handlerScopeId));
 
@@ -3524,7 +3524,7 @@ public partial class WorkflowExecution
         // 4. Spawn the ErrorStartEvent inside the EventSubProcess scope.
         var errorStart = eventSubProcess.Activities.OfType<ErrorStartEvent>().First();
         Emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: errorStart.ActivityId,
             ActivityType: nameof(ErrorStartEvent),
             VariablesId: handlerScopeId,
@@ -3582,7 +3582,7 @@ public partial class WorkflowExecution
             }
         }
 
-        var espInstanceId = Guid.NewGuid();
+        var espInstanceId = Guid.CreateVersion7();
         Emit(new ActivitySpawned(
             ActivityInstanceId: espInstanceId,
             ActivityId: eventSubProcess.ActivityId,
@@ -3592,7 +3592,7 @@ public partial class WorkflowExecution
             MultiInstanceIndex: null,
             TokenId: null));
 
-        var handlerScopeId = Guid.NewGuid();
+        var handlerScopeId = Guid.CreateVersion7();
         Emit(new ChildVariableScopeCreated(handlerScopeId, enclosingScopeVariablesId));
         Emit(new ScopeHostExecutionScopeOpened(espInstanceId, handlerScopeId));
 
@@ -3613,7 +3613,7 @@ public partial class WorkflowExecution
             Emit(new VariablesMerged(handlerScopeId, deliveredVariables));
 
         Emit(new ActivitySpawned(
-            ActivityInstanceId: Guid.NewGuid(),
+            ActivityInstanceId: Guid.CreateVersion7(),
             ActivityId: startEvent.ActivityId,
             ActivityType: startEventType,
             VariablesId: handlerScopeId,
@@ -3960,7 +3960,7 @@ public partial class WorkflowExecution
         else
         {
             // Non-interrupting: the host keeps running; the boundary path gets a detached copy.
-            variablesId = Guid.NewGuid();
+            variablesId = Guid.CreateVersion7();
             Emit(new VariableScopeCloned(variablesId, hostEntry.VariablesId, Detached: true));
 
             // A one-shot timer is spent for its host once it fired (#1137).
@@ -3985,7 +3985,7 @@ public partial class WorkflowExecution
             }
         }
 
-        var boundaryInstanceId = Guid.NewGuid();
+        var boundaryInstanceId = Guid.CreateVersion7();
         Emit(new ActivitySpawned(
             ActivityInstanceId: boundaryInstanceId,
             ActivityId: boundaryActivity.ActivityId,
@@ -3999,7 +3999,7 @@ public partial class WorkflowExecution
         // sits in the event's local scope until completion, where its output mappings filter it
         // (or, without outputs, all of it merges into the scope above).
         if (((IDictionary<string, object?>)deliveredVariables).Count > 0)
-            Emit(new ActivityInputScopeOpened(boundaryInstanceId, Guid.NewGuid(), deliveredVariables));
+            Emit(new ActivityInputScopeOpened(boundaryInstanceId, Guid.CreateVersion7(), deliveredVariables));
 
         if (isInterrupting)
         {

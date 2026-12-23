@@ -62,9 +62,9 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     /// <summary>One grain call and one journal append per start (#863).</summary>
     private async Task<Guid> StartInstance(IWorkflowDefinition definition, ExpandoObject? initialVariables, string? businessId)
     {
-        // A random (v4) id on purpose: it is the journal's shard key, and a time-ordered id would
-        // put every new instance on the same shard (docs/conventions/invariants.md, #879).
-        var instanceId = Guid.NewGuid();
+        // Time-ordered (v7), so new rows go to the end of the journal's and the read model's indexes.
+        // The journal is sharded by its hash (docs/conventions/invariants.md, #879).
+        var instanceId = Guid.CreateVersion7();
         try
         {
             await _grainFactory.GetGrain<IWorkflowInstanceGrain>(instanceId)

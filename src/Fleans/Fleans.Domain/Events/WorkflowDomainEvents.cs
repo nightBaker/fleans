@@ -5,7 +5,7 @@ namespace Fleans.Domain.Events;
 /// <summary>
 /// Base of every event in the <c>WorkflowInstance</c> journal. Events are immutable facts: an
 /// <c>Apply</c> handler reads only the event and the current state — never the clock, never
-/// <c>Guid.NewGuid()</c> — so replaying the journal rebuilds exactly the state the live run had.
+/// a new <c>Guid</c> — so replaying the journal rebuilds exactly the state the live run had.
 /// </summary>
 /// <remarks>
 /// <see cref="OccurredAt"/> is stamped by <c>WorkflowExecution.Stamp</c> (via <c>Emit</c>, or the
