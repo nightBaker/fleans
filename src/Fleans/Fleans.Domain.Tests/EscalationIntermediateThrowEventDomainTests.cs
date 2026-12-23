@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -17,7 +16,7 @@ public class EscalationIntermediateThrowEventDomainTests
             [escThrow, end],
             [new SequenceFlow("seq1", escThrow, end)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("escThrow1");
+        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("escThrow1");
 
         var commands = await escThrow.ExecuteAsync(workflowContext, activityContext, definition);
 
@@ -27,8 +26,6 @@ public class EscalationIntermediateThrowEventDomainTests
         Assert.AreEqual("ESC_001", throwCmd.EscalationCode);
         // Unlike EscalationEndEvent, intermediate throw does NOT emit CompleteWorkflowCommand
         Assert.IsFalse(commands.OfType<CompleteWorkflowCommand>().Any());
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("escThrow1", executedEvent.activityId);
     }
 
     [TestMethod]

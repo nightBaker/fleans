@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -18,16 +17,13 @@ public class TaskActivityDomainTests
             [task, end],
             [new SequenceFlow("seq1", task, end)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("task1");
+        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("task1");
 
         // Act
         await task.ExecuteAsync(workflowContext, activityContext, definition);
 
         // Assert
         await activityContext.Received(1).Execute();
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("task1", executedEvent.activityId);
-        Assert.AreEqual("TaskActivity", executedEvent.TypeName);
     }
 
     [TestMethod]

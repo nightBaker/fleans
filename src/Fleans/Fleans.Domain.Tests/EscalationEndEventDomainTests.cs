@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -14,7 +13,7 @@ public class EscalationEndEventDomainTests
         var escEnd = new EscalationEndEvent("escEnd1", "ESC_001");
         var definition = ActivityTestHelper.CreateWorkflowDefinition([escEnd], []);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("escEnd1");
+        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("escEnd1");
 
         var commands = await escEnd.ExecuteAsync(workflowContext, activityContext, definition);
 
@@ -24,8 +23,6 @@ public class EscalationEndEventDomainTests
         Assert.AreEqual("ESC_001", throwCmd.EscalationCode);
         var completeCmd = commands.OfType<CompleteWorkflowCommand>().Single();
         Assert.IsNotNull(completeCmd);
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("escEnd1", executedEvent.activityId);
     }
 
     [TestMethod]

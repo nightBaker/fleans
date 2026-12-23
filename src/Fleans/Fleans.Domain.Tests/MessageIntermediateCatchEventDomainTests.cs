@@ -7,7 +7,6 @@ namespace Fleans.Domain.Tests;
 public class MessageIntermediateCatchEventDomainTests : CatchEventDomainTestBase
 {
     protected override string CatchEventId => "msgCatch1";
-    protected override string ExpectedTypeName => "MessageIntermediateCatchEvent";
 
     protected override Activity CreateCatchEvent(string activityId)
         => new MessageIntermediateCatchEvent(activityId, "msg_payment");
