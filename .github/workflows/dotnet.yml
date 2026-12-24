@@ -76,7 +76,7 @@ jobs:
       run: dotnet test Fleans.E2E.Tests/Fleans.E2E.Tests.csproj --no-build --filter "TestCategory=E2E&TestCategory!=E2E-SplitRoles&TestCategory!=E2E-Auth" --logger "trx;LogFileName=e2e.trx" --results-directory TestResults
     - name: Upload Playwright artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: e2e-failure-artifacts
         path: |
@@ -143,7 +143,7 @@ jobs:
         fi
     - name: Upload artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: e2e-providers-${{ matrix.leg }}-failure-artifacts
         path: |
@@ -201,7 +201,7 @@ jobs:
         fi
     - name: Upload artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: e2e-split-roles-${{ matrix.streaming }}-failure-artifacts
         path: |
@@ -255,7 +255,7 @@ jobs:
         fi
     - name: Upload artifacts on failure
       if: failure()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: e2e-auth-failure-artifacts
         path: |
