@@ -8,7 +8,7 @@ namespace Fleans.Domain.Tests;
 public class TaskActivityDomainTests
 {
     [TestMethod]
-    public async Task ExecuteAsync_ShouldCallExecute_AndPublishActivityExecutedEvent()
+    public async Task ExecuteAsync_ShouldCallExecute_AndPublishNothing()
     {
         // Arrange
         var task = new TaskActivity("task1");
@@ -17,13 +17,14 @@ public class TaskActivityDomainTests
             [task, end],
             [new SequenceFlow("seq1", task, end)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("task1");
+        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("task1");
 
         // Act
         await task.ExecuteAsync(workflowContext, activityContext, definition);
 
         // Assert
         await activityContext.Received(1).Execute();
+        Assert.IsEmpty(publishedEvents);
     }
 
     [TestMethod]

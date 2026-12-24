@@ -31,7 +31,7 @@ public class UserTaskTests
     }
 
     [TestMethod]
-    public async Task ExecuteAsync_ShouldCallBaseExecuteAsync_AndPublishActivityExecutedEvent()
+    public async Task ExecuteAsync_ShouldCallExecute_AndPublishNothing()
     {
         // Arrange
         var task = new UserTask("task1", "john", ["group1"], ["user1"], ["out1"]);
@@ -40,13 +40,14 @@ public class UserTaskTests
             [task, end],
             [new SequenceFlow("seq1", task, end)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("task1");
+        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("task1");
 
         // Act
         await task.ExecuteAsync(workflowContext, activityContext, definition);
 
         // Assert
         await activityContext.Received(1).Execute();
+        Assert.IsEmpty(publishedEvents);
     }
 
     [TestMethod]
