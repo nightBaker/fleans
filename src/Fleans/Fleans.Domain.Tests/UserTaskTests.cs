@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -18,7 +17,7 @@ public class UserTaskTests
             [task, end],
             [new SequenceFlow("seq1", task, end)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("task1");
+        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("task1");
 
         // Act
         var commands = await task.ExecuteAsync(workflowContext, activityContext, definition);
@@ -32,7 +31,7 @@ public class UserTaskTests
     }
 
     [TestMethod]
-    public async Task ExecuteAsync_ShouldCallBaseExecuteAsync_AndPublishActivityExecutedEvent()
+    public async Task ExecuteAsync_ShouldCallExecute_AndPublishNothing()
     {
         // Arrange
         var task = new UserTask("task1", "john", ["group1"], ["user1"], ["out1"]);
@@ -48,9 +47,7 @@ public class UserTaskTests
 
         // Assert
         await activityContext.Received(1).Execute();
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("task1", executedEvent.activityId);
-        Assert.AreEqual("UserTask", executedEvent.TypeName);
+        Assert.IsEmpty(publishedEvents);
     }
 
     [TestMethod]

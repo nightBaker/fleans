@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -22,7 +21,7 @@ public class CallActivityDomainTests
             [callActivity, end],
             [new SequenceFlow("seq1", callActivity, end)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("call1");
+        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("call1");
 
         // Act
         var commands = await callActivity.ExecuteAsync(workflowContext, activityContext, definition);
@@ -30,9 +29,6 @@ public class CallActivityDomainTests
         // Assert
         await activityContext.Received(1).Execute();
         Assert.IsTrue(commands.OfType<StartChildWorkflowCommand>().Any(c => c.CallActivity == callActivity));
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("call1", executedEvent.activityId);
-        Assert.AreEqual("CallActivity", executedEvent.TypeName);
     }
 
     [TestMethod]

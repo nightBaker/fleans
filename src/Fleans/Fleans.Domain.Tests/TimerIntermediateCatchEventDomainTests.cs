@@ -7,7 +7,6 @@ namespace Fleans.Domain.Tests;
 public class TimerIntermediateCatchEventDomainTests : CatchEventDomainTestBase
 {
     protected override string CatchEventId => "timer1";
-    protected override string ExpectedTypeName => "TimerIntermediateCatchEvent";
 
     protected override Activity CreateCatchEvent(string activityId)
         => new TimerIntermediateCatchEvent(activityId, new TimerDefinition(TimerType.Duration, "PT5M"));

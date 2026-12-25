@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -20,14 +19,12 @@ public abstract class BoundaryEventDomainTestBase
             [boundary, recovery],
             [new SequenceFlow("seq1", boundary, recovery)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("b1");
+        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("b1");
 
         var commands = await boundary.ExecuteAsync(workflowContext, activityContext, definition);
 
         await activityContext.Received(1).Execute();
         await activityContext.Received(1).Complete();
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("b1", executedEvent.activityId);
     }
 
     [TestMethod]

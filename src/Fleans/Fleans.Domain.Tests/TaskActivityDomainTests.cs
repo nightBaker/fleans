@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -9,7 +8,7 @@ namespace Fleans.Domain.Tests;
 public class TaskActivityDomainTests
 {
     [TestMethod]
-    public async Task ExecuteAsync_ShouldCallExecute_AndPublishActivityExecutedEvent()
+    public async Task ExecuteAsync_ShouldCallExecute_AndPublishNothing()
     {
         // Arrange
         var task = new TaskActivity("task1");
@@ -25,9 +24,7 @@ public class TaskActivityDomainTests
 
         // Assert
         await activityContext.Received(1).Execute();
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("task1", executedEvent.activityId);
-        Assert.AreEqual("TaskActivity", executedEvent.TypeName);
+        Assert.IsEmpty(publishedEvents);
     }
 
     [TestMethod]

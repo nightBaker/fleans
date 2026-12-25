@@ -7,7 +7,6 @@ namespace Fleans.Domain.Tests;
 public class SignalIntermediateCatchEventDomainTests : CatchEventDomainTestBase
 {
     protected override string CatchEventId => "sigCatch1";
-    protected override string ExpectedTypeName => "SignalIntermediateCatchEvent";
 
     protected override Activity CreateCatchEvent(string activityId)
         => new SignalIntermediateCatchEvent(activityId, "sig1");

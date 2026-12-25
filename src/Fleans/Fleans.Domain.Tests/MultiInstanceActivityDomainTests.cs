@@ -149,7 +149,7 @@ public class MultiInstanceActivityDomainTests
     public async Task ExecuteAsync_AsIteration_ShouldDelegateToInnerActivity()
     {
         // Arrange
-        var inner = new TaskActivity("inner");
+        var inner = new ScriptTask("inner", "_context.x = 1");
         var mi = new MultiInstanceActivity("mi1", inner, LoopCardinality: 3);
         var end = new EndEvent("end");
         var definition = ActivityTestHelper.CreateWorkflowDefinition(
@@ -164,10 +164,9 @@ public class MultiInstanceActivityDomainTests
         // Act
         var commands = await mi.ExecuteAsync(workflowContext, activityContext, definition);
 
-        // Assert — delegates to inner TaskActivity behaviour (inner publishes its own id, no spawning)
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("inner", executedEvent.activityId);
-        Assert.AreEqual("TaskActivity", executedEvent.TypeName);
+        // Assert — delegates to inner ScriptTask behaviour (inner publishes its own script, no spawning)
+        var scriptEvent = publishedEvents.OfType<ExecuteScriptEvent>().Single();
+        Assert.AreEqual("inner", scriptEvent.ActivityId);
         Assert.IsFalse(commands.OfType<SpawnActivityCommand>().Any());
     }
 

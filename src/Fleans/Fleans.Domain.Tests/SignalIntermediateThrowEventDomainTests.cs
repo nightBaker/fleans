@@ -1,5 +1,4 @@
 using Fleans.Domain.Activities;
-using Fleans.Domain.Events;
 using Fleans.Domain.Sequences;
 using NSubstitute;
 
@@ -18,7 +17,7 @@ public class SignalIntermediateThrowEventDomainTests
             [sigThrow, end],
             [new SequenceFlow("seq1", sigThrow, end)]);
         var workflowContext = ActivityTestHelper.CreateWorkflowContext(definition);
-        var (activityContext, publishedEvents) = ActivityTestHelper.CreateActivityContext("sigThrow1");
+        var (activityContext, _) = ActivityTestHelper.CreateActivityContext("sigThrow1");
 
         // Act
         var commands = await sigThrow.ExecuteAsync(workflowContext, activityContext, definition);
@@ -28,9 +27,6 @@ public class SignalIntermediateThrowEventDomainTests
         await activityContext.Received(1).Complete();
         var throwCmd = commands.OfType<ThrowSignalCommand>().Single();
         Assert.AreEqual("order_shipped", throwCmd.SignalName);
-        var executedEvent = publishedEvents.OfType<WorkflowActivityExecutedEvent>().Single();
-        Assert.AreEqual("sigThrow1", executedEvent.activityId);
-        Assert.AreEqual("SignalIntermediateThrowEvent", executedEvent.TypeName);
     }
 
     [TestMethod]

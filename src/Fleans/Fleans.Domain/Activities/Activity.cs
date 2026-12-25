@@ -1,6 +1,5 @@
 
 using System.Runtime.CompilerServices;
-using Fleans.Domain.Events;
 using Orleans;
 [assembly:InternalsVisibleTo("Fleans.Domain.Tests")]
 
@@ -28,11 +27,6 @@ public abstract record Activity([property: Id(0)] string ActivityId)
     internal virtual async Task<List<IExecutionCommand>> ExecuteAsync(IWorkflowExecutionContext workflowContext, IActivityExecutionContext activityContext, IWorkflowDefinition definition)
     {
         await activityContext.Execute();
-        await activityContext.PublishEvent(new WorkflowActivityExecutedEvent(await workflowContext.GetWorkflowInstanceId(),
-            definition.WorkflowId,
-            await activityContext.GetActivityInstanceId(),
-            ActivityId,
-            GetType().Name));
         return [];
     }
 
