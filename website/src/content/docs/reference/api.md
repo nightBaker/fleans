@@ -332,6 +332,7 @@ Content-Type: application/json
 - **400** — `CorrelationKeys` together with `CorrelationKey`, empty, with a blank name or value, containing `businessId`, or with one entry and no `BusinessId` (ProblemDetails)
 - **400** — a blank `IdempotencyKey`, or one that makes `MessageName` + `/` + the URL-escaped key longer than 1024 characters (ProblemDetails)
 - **404** — `{"error": "No subscription or start event found for message 'payment-received'"}` — no workflow instance is waiting for this message and correlation key, and no enabled process has a message start event for it
+- **409** — a delivery to the instance waiting on this message and correlation key is still running (ProblemDetails, `detail`: `Concurrent delivery: …`). It takes well under a second: send the request again, with the same `IdempotencyKey` if it has one. A `BusinessId` that matches neither the waiting instance nor one that started waiting during that delivery gets the same answer as no subscription, never this `409`
 
 #### Scoping a message to a business id
 
