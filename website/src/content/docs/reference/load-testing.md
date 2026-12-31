@@ -164,19 +164,11 @@ Issues the load tests surfaced that still apply to the current code:
   Kubernetes with `Fleans:Kubernetes:Enabled=true` (the Helm default) a deleted pod is declared
   dead immediately. For production, also move membership off Redis with
   `clustering.provider=Postgres` — see [Clustering](/fleans/reference/configuration/#clustering-orleans-membership).
-- **Literal-only correlation key.** A message's correlation key is read by stripping a literal
-  `"= "` (equals sign and space) prefix, not by evaluating an expression:
-
-  ```csharp
-  var variableName = messageDef.CorrelationKeyExpression.StartsWith("= ")
-      ? messageDef.CorrelationKeyExpression[2..]
-      : messageDef.CorrelationKeyExpression;
-  ```
-
-  Any key that isn't the exact form `"= variableName"` (`"=requestId"`, `"= request.Id"`,
-  `"= upper(requestId)"`) is looked up as a literal variable name and fails at runtime when no
-  such variable exists. Zeebe-style FEEL expressions do not work; the load-test fixtures use the
-  supported form.
+- **Correlation keys are names, not expressions.** A message's correlation key is one variable
+  name, or a comma-separated list of names, with an optional leading `=`. It is not evaluated:
+  `= upper(requestId)` or `= request.Id` is looked up as a variable of that name and fails at
+  runtime. For keys made of several values see
+  [Correlating by several values](/fleans/guides/message-correlation/#correlating-by-several-values).
 
 ## Archived: v0.1.0 baseline (April 2026)
 

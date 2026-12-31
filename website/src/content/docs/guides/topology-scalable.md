@@ -47,8 +47,10 @@ The Helm chart names these Deployments `<fullname>-api`, `core-<fullname>`, `wor
 
 Every silo and client gets the same settings: a silo on a different
 membership table or stream provider would form a cluster of its own. Fleans creates all tables at
-startup — including distributing the journal tables over the Citus workers — so each store only
-needs an empty database. Every Fleans process applies the schema when it starts, one at a time
+startup — including distributing the journal tables over the Citus workers — so each
+PostgreSQL store only needs an empty database. The Citus journal database also needs
+`CREATE EXTENSION citus;` and its worker nodes registered **before the first start** (see
+[Citus](/fleans/reference/persistence/#citus) and the commands below). Every Fleans process applies the schema when it starts, one at a time
 under a Postgres advisory lock, so they can start in any order and each needs a database user that
 may create tables. The custom-task worker needs none of this, only the API's URL.
 
@@ -88,6 +90,13 @@ plugins:
   env:
     - name: ConnectionStrings__camunda-external-tasks
       valueFrom: { secretKeyRef: { name: fleans-camunda-db, key: connection-string } }
+    # With auth.authority set, the worker needs a token too.
+    - name: Fleans__ExternalTaskWorker__ClientCredentials__TokenEndpoint
+      value: https://idp.example.com/realms/fleans/protocol/openid-connect/token
+    - name: Fleans__ExternalTaskWorker__ClientCredentials__ClientId
+      value: fleans-plugins
+    - name: Fleans__ExternalTaskWorker__ClientCredentials__ClientSecret
+      valueFrom: { secretKeyRef: { name: fleans-plugins-oidc, key: client-secret } }
 persistence:
   provider: Postgres
 auth:
@@ -123,7 +132,27 @@ extraEnv:
     valueFrom: { secretKeyRef: { name: fleans-journal-db, key: connection-string } }
 ```
 
+Prepare the Citus journal database. Without the extension the silos fail at startup; without the
+worker nodes they start, but every shard lands on the coordinator, and nodes added later get none by
+themselves:
+
+```sql
+-- in the `journal` database on the coordinator and on every worker node
+CREATE EXTENSION citus;
+
+-- in the `journal` database on the coordinator only
+SELECT citus_set_coordinator_host('citus-coordinator', 5432);
+SELECT * FROM citus_add_node('citus-worker-1', 5432);
+SELECT * FROM citus_add_node('citus-worker-2', 5432);
+```
+
+Then create the Secrets and install. The two OIDC Secrets are for `auth.authority`; what to register
+at the identity provider: [the admin UI's client](/fleans/reference/authentication/#idp-client-registration)
+and [the worker's](/fleans/guides/external-workers/#1-reach-the-api).
+
 ```bash
+kubectl create secret generic fleans-oidc --from-literal=client-secret='...'
+kubectl create secret generic fleans-plugins-oidc --from-literal=client-secret='...'
 kubectl create secret generic fleans-db \
   --from-literal=primary='Host=pg-primary;Database=fleans;Username=fleans;Password=...' \
   --from-literal=replica='Host=pg-replica;Database=fleans;Username=fleans;Password=...'
@@ -140,7 +169,7 @@ helm install fleans ./fleans-1.0.5-beta.tgz -f values-scalable.yaml
 
 The chart turns on Orleans Kubernetes hosting, so a deleted pod leaves the cluster at once. For
 autoscaling on the Fleans metrics (append latency, projection lag, Kafka consumer lag) instead of
-CPU, see [Backpressure and autoscaling](/fleans/guides/self-host-helm/#backpressure-and-autoscaling).
+CPU, see [Autoscaling](/fleans/guides/self-host-helm/#autoscaling).
 
 ## Try it on one machine
 
@@ -344,7 +373,8 @@ slow. The admin UI is on <http://localhost:8080>, the REST API on <http://localh
 as the Compose bundle). Like the bundle, the file runs without authentication, so it publishes those
 ports on `127.0.0.1` only and refuses to start without a generated `POSTGRES_PASSWORD`. To serve
 other machines, turn on [authentication](/fleans/reference/authentication/) first and then drop the
-`127.0.0.1:` prefix — see the bundle's [`FLEANS_BIND_ADDRESS` and `AUTH_ALLOW_ANONYMOUS`](/fleans/guides/self-host-docker-compose/#2-run-the-stack).
+`127.0.0.1:` prefix — see the bundle's [`FLEANS_BIND_ADDRESS` and `AUTH_ALLOW_ANONYMOUS`](/fleans/guides/self-host-docker-compose/#2-run-the-stack). With sign-in on, serve the admin UI over **HTTPS**: its
+session cookie is `Secure`-only (see [Reverse proxies](/fleans/reference/authentication/#reverse-proxies)).
 Scale a
 silo role with `docker compose up -d --scale fleans-core=3` (the silos publish no host ports).
 

@@ -1,10 +1,19 @@
 ---
 title: Versioning and support
-description: What a Fleans version number means, which releases get fixes, which engine, SDK, chart and plugin versions work together, and which PostgreSQL, Redis, Kafka and Kubernetes versions are shipped and tested.
+description: The licence, what a Fleans version number means, which releases get fixes, which engine, SDK, chart and plugin versions work together, and which PostgreSQL, Redis, Kafka and Kubernetes versions are shipped and tested.
 ---
 
 Fleans is a **pre-release** product. This page says what that means for upgrades, fixes and
 compatibility today. It describes current practice, not a commercial support agreement.
+
+## Licence
+
+Fleans is licensed under
+[PolyForm Internal Use 1.0.0](https://github.com/nightBaker/fleans/blob/main/LICENSE): the source is
+available, and any organisation — a company included — may run and modify it for its own internal
+business operations, free of charge. The licence does not permit distributing Fleans outside your
+organisation, hosting it as a managed service for third parties, or embedding it in a product you
+ship; those uses need a commercial licence from the maintainer.
 
 ## Version numbers
 
@@ -19,8 +28,9 @@ a pre-release suffix such as `-beta`.
   side of that line.
 - **One version for everything.** A release tag `vX.Y.Z[-suffix]` publishes the engine images
   (`fleans-api`, `fleans-worker`, `fleans-web`, `fleans-mcp`), the Helm chart (its `version` and
-  `appVersion` both equal the release), the Compose bundle and the `Fleans.ExternalTasks.Sdk`
-  NuGet package. The [ready-made plugins](https://github.com/nightBaker/fleans-plugins) (packages
+  `appVersion` both equal the release), the Compose bundle and the NuGet packages
+  `Fleans.ExternalTasks.Sdk`, `Fleans.Cli` (the [`fleans` tool](/fleans/guides/gitops/)) and
+  `Fleans.Assistant.Contracts`. The [ready-made plugins](https://github.com/nightBaker/fleans-plugins) (packages
   and the `fleans-plugins` image) are released on the same version track.
 
 ## What may break
@@ -30,8 +40,8 @@ a pre-release suffix such as `-beta`.
 - Any release may change database schemas, journal events, grain state and stream payloads in
   place. Nothing converts what an older release wrote: **a new release starts on fresh, empty
   stores** — see [Upgrading](/fleans/guides/upgrading/).
-- The REST API, configuration keys and Helm values may change in any release. Changes are listed
-  in the release notes.
+- The REST API, configuration keys and Helm values may change in any release. See
+  [Where changes are announced](#where-changes-are-announced) for how to find them.
 - Mixing engine images of two releases in one cluster is not supported. Pin every image and the
   chart to one release and change them together.
 
@@ -49,12 +59,15 @@ upgrades so that you can move to it.
 ## Where changes are announced
 
 - **[GitHub Releases](https://github.com/nightBaker/fleans/releases)** — the notes of each
-  release list its changes, including breaking ones. Watch the repository's releases to be
-  notified.
+  release are a generated list of the merged pull requests. They are not sorted by impact and do not
+  mark breaking changes. Watch the repository's releases to be notified.
+- **`Since vX.Y.Z` notes** on the pages of this site mark behaviour that changed in a release.
+- **The release's own files** — compare the new Compose bundle's `docker-compose.yaml` and `.env`, and
+  the chart's `values.yaml`, with the ones you run: that shows every added, renamed or removed key.
 - **[Road to 1.0.0](/fleans/roadmap/v1/)** — what is planned before GA.
 
-There is no separate deprecation period before GA: a breaking change is announced in the release
-notes of the release that makes it.
+There is no deprecation period before GA: a breaking change takes effect in the release that makes
+it.
 
 ## Compatibility between components
 
@@ -63,8 +76,17 @@ notes of the release that makes it.
 | Engine images | the same release only | One cluster runs one release. |
 | Helm chart | the engine images of its `appVersion` | The chart defaults `image.tag` to its `appVersion`. |
 | Compose bundle | the images of its release | The bundle pins every image tag. |
-| `Fleans.ExternalTasks.Sdk` workers | the engine release of the same version | Workers talk to the engine over the versioned gRPC protocol `fleans.externaltasks.v1` and are not part of the cluster, so they don't have to be redeployed in the same second as the engine. A worker built with SDK *N* is **expected** to work against engine *N−1* and *N+1* while the protocol stays `v1` — for example during the [side-by-side switch](/fleans/guides/upgrading/#before-you-switch) — but no such combination is tested. Release notes say when a release changes the protocol. |
+| `Fleans.ExternalTasks.Sdk` workers | the engine release of the same version | Workers talk to the engine over the versioned gRPC protocol `fleans.externaltasks.v1` and are not part of the cluster, so they don't have to be redeployed in the same second as the engine. A worker built with SDK *N* is **expected** to work against engine *N−1* and *N+1* while the protocol stays `v1` — for example during the [side-by-side switch](/fleans/guides/upgrading/#before-you-switch) — but no such combination is tested. A protocol change is one of the pull requests in the release notes. |
+| `Fleans.Cli` | the engine release of the same version | A client of the REST API. Install the version of your server. |
 | Ready-made plugins (`fleans-plugins`) | the engine release of the same version | Built against the SDK of that release. |
+
+## Reporting a security issue
+
+The project has no private reporting channel yet. If you find a vulnerability, open a
+[GitHub issue](https://github.com/nightBaker/fleans/issues) that says only that you have a security
+report and asks for a private contact — **leave the details out of the public issue**. Fixes ship in
+the next release; there is no committed response time. Run the latest release, since older ones get no
+fixes.
 
 ## Dependency versions
 
@@ -83,4 +105,4 @@ repository's automated tests run against. Other versions may work but are not te
 
 
 The versions the released artifacts ship are also listed on
-[Run in production](/fleans/reference/self-hosting/).
+[Self-hosting](/fleans/reference/self-hosting/).

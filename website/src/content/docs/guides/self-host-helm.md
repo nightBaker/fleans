@@ -24,6 +24,8 @@ render plain manifests for GitOps instead, see
 - **Pull access** to `ghcr.io/nightbaker/fleans-{api,web,mcp}` — public for
   the Fleans repo's published images. Provide `imagePullSecrets` if you
   mirror to a private registry.
+- **A browser with internet access** for the admin UI's editor and diagrams — see
+  [Browser access](/fleans/reference/self-hosting/#browser-access).
 - A namespace you control (`kubectl create ns fleans` or use any existing).
 
 ## 1. Download the chart
@@ -104,11 +106,11 @@ objects are `core-fleans`, `fleans-core`, `fleans-web` and so on.
 | Object | Name | Image · port | Default |
 | --- | --- | --- | --- |
 | Core silos — Deployment | `core-<fullname>` | `fleans-api` · 8080, `Fleans__Role=Core` | on |
-| Core REST — Service | `<fullname>-core` | 8080 | on |
+| Core REST — Service | `<fullname>-core` | 8080; `grpc` 8082 (h2c, native gRPC workers) | on |
 | Worker silos — Deployment (no Service) | `worker-<fullname>` | `fleans-api` · 8080, `Fleans__Role=Worker` | `worker.enabled=false` |
-| REST-only API — Deployment + Service | `<fullname>-api` | `fleans-api` · 8080, `Fleans__Role=Api` | `api.enabled=false` |
+| REST-only API — Deployment + Service | `<fullname>-api` | `fleans-api` · 8080, `grpc` 8082, `Fleans__Role=Api` | `api.enabled=false` |
 | Admin UI — Deployment + Service | `<fullname>-web` | `fleans-web` · 8080 | `web.enabled=true` |
-| MCP server — Deployment + Service | `<fullname>-mcp` | `fleans-mcp` · 5200 | `mcp.enabled=true` |
+| [MCP server](/fleans/reference/mcp-server/) — Deployment + Service | `<fullname>-mcp` | `fleans-mcp` · 5200 | `mcp.enabled=true` |
 | Custom-task worker — Deployment (no Service) | `<fullname>-plugins` | `fleans-plugins` · 8080 | `plugins.enabled=false` |
 | PostgreSQL — StatefulSet + Service + password Secret | `<fullname>-postgres` | `postgres:16` · 5432 | `postgres.enabled=true` |
 | Redis — StatefulSet + Service + password Secret | `<fullname>-redis` | `redis:7-alpine` · 6379 | `redis.enabled=true` |
@@ -137,14 +139,18 @@ on the install command line via `--set` or pass a `-f my-values.yaml` overlay.
 | `image.tag` | *(empty — falls back to chart `appVersion`)* | Pin to a specific tag for reproducible installs. |
 | `image.pullPolicy` | `IfNotPresent` | Standard Kubernetes pull policy. |
 | `imagePullSecrets` | `[]` | Add `[{name: my-pull-secret}]` when mirroring images. |
+| `nameOverride` / `fullnameOverride` | `""` | `fullnameOverride` replaces [`<fullname>`](#what-the-chart-deploys) in every object name; `nameOverride` replaces the `fleans` part of it. |
 | `core.replicas` | `1` | Number of Core silos. |
+| `core.autoscaling.*`, `worker.autoscaling.*` | `enabled: false` | `minReplicas` (`2`), `maxReplicas` (`10`), `targetCPUUtilizationPercentage` (`65`), `scaleDownStabilizationSeconds` (`300`) and `keda.enabled` / `.serverAddress` / `.prometheus` — see [Autoscaling](#autoscaling). |
+| `core.service.grpcPort`, `api.service.grpcPort` | `8082` | Service port for native gRPC workers (cleartext HTTP/2). REST, gRPC-Web and the .NET SDK use `service.port` (`8080`). |
+| `<workload>.service.type` | `ClusterIP` | For `core`, `api`, `web` and `mcp`. |
+| `<workload>.resources` / `.nodeSelector` / `.tolerations` / `.affinity` / `.podAnnotations` | see `values.yaml` | The same scheduling keys on `core`, `worker`, `api`, `web`, `mcp` and `plugins`. |
 | `core.resources.requests` | `cpu: 250m, memory: 512Mi` | Right-sized for ~10 active workflows; bump for higher throughput. |
 | `core.resources.limits.memory` | `1Gi` | Hard cap. It covers the silo **and** its [expression processes](/fleans/reference/configuration/#expression-isolation), which run inside the same pod: size it as silo + `Processes` × (`MemoryLimitMegabytes` + about 30 MB), up to 316 MB extra with the defaults. Raise the limit when you raise either setting, or the whole silo is OOM-killed. The same applies to `worker.resources`. |
 | `api.enabled` | `false` | Set `true` to add `<fullname>-api`: REST only (`Fleans__Role=Api`), an Orleans client with no grains, behind its own Service. Scales REST apart from the silos. |
 | `api.replicas` | `2` | REST-only replicas when `api.enabled=true`. |
 | `worker.enabled` | `false` | Set `true` to run script tasks and the read-model projector on their own pods. While `false`, the core silos run them. |
 | `worker.replicas` | `1` | Worker silo count when `worker.enabled=true`. |
-| `worker.nodeSelector` / `worker.tolerations` | `{}` / `[]` | Pin worker silos to spot/cheaper nodes. |
 | `plugins.enabled` | `false` | Set `true` to add the [`fleans-plugins`](https://github.com/nightBaker/fleans-plugins) worker (`ghcr.io/nightbaker/fleans-plugins`) with every ready-made plugin — REST Caller and Camunda 7 external tasks. It connects to the API over gRPC and joins no cluster. |
 | `plugins.replicas` | `1` | Worker replicas when `plugins.enabled=true`. |
 | `plugins.image.repository` / `plugins.image.tag` | `ghcr.io/nightbaker/fleans-plugins` / chart `appVersion` | Point at your own worker image (built from the [`fleans-custom-worker-example`](https://github.com/nightBaker/fleans-custom-worker-example) template) to run your own plugins instead. |
@@ -152,26 +158,28 @@ on the install command line via `--set` or pass a `-f my-values.yaml` overlay.
 | `web.enabled` | `true` | Disable to ship a headless cluster (no admin UI). |
 | `web.replicas` | `1` | Blazor Server is sticky-session-friendly; HA needs careful affinity. |
 | `web.service.port` | `8080` | Service port for the UI. |
-| `mcp.enabled` | `true` | Disable when no MCP-aware AI agents will connect. |
+| `mcp.enabled` | `true` | The [MCP server](/fleans/reference/mcp-server/). Disable when no MCP-aware AI agents will connect. |
+| `mcp.replicas` | `1` | MCP server replicas. |
 | `mcp.service.port` | `5200` | MCP server port. |
 | `ingress.enabled` | `false` | Toggle the chart's `Ingress` for the admin UI. |
 | `ingress.className` | `""` | e.g. `nginx`, `traefik`. Empty inherits the cluster default. |
 | `ingress.host` | `fleans.example.com` | Public hostname. |
 | `ingress.tls.enabled` | `false` | Set `true` + `ingress.tls.secretName` to terminate TLS. |
-| `persistence.provider` | `Postgres` | `Postgres` (production) or `Sqlite` (dev parity, single-replica only — see chart-side caveat). |
+| `persistence.provider` | `Postgres` | Keep `Postgres`. The chart accepts `Sqlite` but doesn't support it: it has no value for the volume SQLite needs. |
 | `postgres.enabled` | `true` | Set `false` to bring your own Postgres (see §4). |
-| `postgres.image.tag` | `"16"` | Stays in sync with the test matrix in `Fleans.Persistence.Tests`. |
+| `postgres.image.repository` / `postgres.image.tag` | `postgres` / `"16"` | Change the repository to pull from a mirror. |
 | `postgres.database` | `fleans` | DB name created on first boot. |
 | `postgres.username` | `fleans` | Workflow user. |
 | `postgres.password` | `""` | Empty = chart auto-generates and stores in a `Secret`. |
-| `postgres.existingSecret` | `""` | Reference an existing `Secret` with key `postgres-password`. |
+| `postgres.existingSecret` | `""` | Use your own `Secret` instead of the generated one. It needs **three keys**: `postgres-password`, `connection-string` and, with `plugins.enabled`, `camunda-connection-string` — see [below](#bundled-postgresql-with-your-own-secret). |
 | `postgres.maxConnections` | `250` | The bundled server's `max_connections`. `helm template` fails when the pods' pools can exceed it (see [Connection budget](/fleans/reference/persistence/#connection-budget)). |
 | `persistence.postgres.maxPoolSize.<workload>` | core `20`, worker `10`, api/web/mcp `5`, plugins `10` | Npgsql `Maximum Pool Size` per pod, appended to the bundled Postgres connection strings. `0` = Npgsql's default of 100. |
 | `postgres.persistentVolume.enabled` | `true` | Disable for ephemeral data; persistence requires a `StorageClass`. |
-| `postgres.persistentVolume.size` | `8Gi` | Size the PVC. |
+| `postgres.persistentVolume.size` / `.storageClassName` | `8Gi` / `""` | Size and `StorageClass` of the PVC. Empty = the cluster's default class. |
 | `redis.enabled` | `true` | Needed while `clustering.provider`, `reminders.provider` or `streaming.provider` is `Redis` (the defaults). Set `false` once none is — see [Running without Redis](#running-without-redis). |
-| `redis.image.tag` | `"7-alpine"` | Pinned. |
+| `redis.image.repository` / `redis.image.tag` | `redis` / `"7-alpine"` | Change the repository to pull from a mirror. |
 | `redis.persistentVolume.enabled` | `false` | Off by default. Redis writes its AOF file, but without this volume the file lives in an `emptyDir`, which survives a Redis container restart but not a deleted or rescheduled pod, which loses the membership table, every pending BPMN timer and undelivered stream events. Turn it on, or move reminders and streams off Redis, in production — see [Redis durability](#redis-durability). |
+| `redis.persistentVolume.size` / `.storageClassName` | `1Gi` / `""` | Size and `StorageClass` of that volume. |
 | `redis.password` / `redis.existingSecret` | `""` | The bundled Redis requires a password. Empty: the chart generates one into the `<fullname>-redis` Secret and keeps it on upgrade. `existingSecret` names a Secret with key `redis-password`. No commas, quotes or whitespace in the password. |
 | `networkPolicy.enabled` | `true` | NetworkPolicies that admit only the release's pods to Redis, PostgreSQL and the silos' Orleans ports (HTTP stays open). Needs a CNI that enforces NetworkPolicy. |
 | `auth.authority` | `""` | OIDC issuer URL, stamped on the Web, core, worker, `api` and `mcp` pods. |
@@ -182,6 +190,7 @@ on the install command line via `--set` or pass a `-f my-values.yaml` overlay.
 | `assistant.endpoint` | `""` | Base URL of an [assistant backend](/fleans/reference/assistant-backend-contract/) for the editor's AI panel (`Fleans__Assistant__Endpoint` on the Web pod). Empty hides the panel. Fleans does not deploy a backend. |
 | `streaming.provider` | `Redis` | `Redis` (chart-bundled Redis), `Kafka` or `AzureQueue` (durable), or `Memory` (single silo only). |
 | `streaming.redis.totalQueueCount` | `8` | Orleans pulling-agent count for Redis streaming. |
+| `streaming.azureQueue.connectionString` | `""` | Azure Storage connection string for `AzureQueue`. It is an inline value: keep the values file private. |
 | `streaming.kafka.brokers` | `""` | Comma-separated Kafka brokers, e.g. `kafka.kafka.svc:9092`. |
 | `streaming.kafka.queueCount` | `8` | Orleans pulling-agent count for Kafka streaming. |
 | `streaming.kafka.security.protocol` | `""` | `Plaintext`, `Ssl`, `SaslPlaintext` or `SaslSsl`; empty = plaintext. See [Kafka security](/fleans/reference/streaming/#kafka-security-sasl--tls). |
@@ -194,13 +203,14 @@ on the install command line via `--set` or pass a `-f my-values.yaml` overlay.
 | `reminders.postgres.existingSecretKey` | `connection-string` | Key inside that `Secret`. |
 | `clustering.provider` | `Redis` | Orleans membership table: `Redis` (chart-bundled Redis) or `Postgres` (recommended in production; needs `persistence.provider=Postgres`). Set on silos, `web` and `mcp`. See §4. |
 | `clustering.postgres.existingSecret` | `""` | `Secret` with the connection string of a dedicated membership database (`ConnectionStrings__fleans-cluster`). Empty = share the `fleans` database. |
+| `clustering.postgres.existingSecretKey` | `connection-string` | Key inside that `Secret`. |
 | `clustering.kubernetes.enabled` | `true` | Orleans Kubernetes hosting: a deleted silo pod leaves the cluster at once. Creates a ServiceAccount + Role (`pods`: `get`, `list`, `watch`, `patch`). |
 | `clustering.serviceId` / `clustering.clusterId` | `fleans` / release fullname | `Orleans__ServiceId` / `Orleans__ClusterId`, and the `orleans/*` labels on silo pods. |
 | `clustering.terminationGracePeriodSeconds` | `60` | SIGTERM → SIGKILL window for silo pods; the graceful silo stop gets 10 s less. Minimum 15. |
 | `loadShedding.enabled` / `loadShedding.cpuThreshold` | `false` / `95` | Orleans load shedding on the silos: above the CPU threshold a silo rejects new requests from Orleans clients (`api`, `web`, `mcp`); the REST API answers 503. |
 | `extraEnv` | `[]` | Extra env vars on `core`, `worker`, `api`, `web` and `mcp` (not `plugins`, which has `plugins.env`). Use it for external connection strings and any [configuration key](/fleans/reference/configuration/) the chart has no value for. |
 
-To tune Orleans consumer parallelism (pulling-agent count per cluster) for higher throughput, set `Fleans__Streaming__Redis__TotalQueueCount` (Redis), `Fleans__Streaming__Kafka__QueueCount` (Kafka), or supply an explicit `Fleans__Streaming__AzureQueue__QueueNames__0..N` list — see [Tuning throughput](/fleans/reference/streaming/#tuning-throughput) for the sizing heuristic, rehash caveat, and the one-partition-per-topic rule for Kafka.
+To tune Orleans consumer parallelism (pulling-agent count per cluster) for higher throughput, set `streaming.redis.totalQueueCount` (Redis) or `streaming.kafka.queueCount` (Kafka); for Azure Queue supply a `Fleans__Streaming__AzureQueue__QueueNames__0..N` list in `extraEnv` — see [Tuning throughput](/fleans/reference/streaming/#tuning-throughput) for the sizing heuristic, rehash caveat, and the one-partition-per-topic rule for Kafka.
 
 Object names, images and ports per workload: [What the chart deploys](#what-the-chart-deploys).
 
@@ -213,6 +223,24 @@ Each item below maps to a `values.yaml` override. Combine into a single
   <iframe data-arch-src="/fleans/diagrams/k8s-deployment.html" src="/fleans/diagrams/k8s-deployment.html?embed=1" title="Kubernetes production topology" loading="lazy"></iframe>
   <figcaption>The production topology this checklist builds toward: TLS ingress, Core and Worker silos in one Orleans cluster, managed PostgreSQL outside the namespace. <a href="/fleans/diagrams/k8s-deployment.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
 </figure>
+
+### Bundled PostgreSQL with your own Secret
+
+By default the chart generates the password into the `<fullname>-postgres` Secret. To supply it yourself
+(for example in a GitOps repo, where every `helm template` render would generate a new one), create a
+Secret with all the keys the chart reads and name it in `postgres.existingSecret`. A Secret with only
+`postgres-password` starts PostgreSQL, but no Fleans pod:
+
+```bash
+PG_PASSWORD="$(openssl rand -hex 24)"
+kubectl create secret generic fleans-postgres-own -n fleans \
+  --from-literal=postgres-password="$PG_PASSWORD" \
+  --from-literal=connection-string="Host=fleans-postgres;Port=5432;Database=fleans;Username=fleans;Password=$PG_PASSWORD" \
+  --from-literal=camunda-connection-string="Host=fleans-postgres;Port=5432;Database=camunda_external_tasks;Username=fleans;Password=$PG_PASSWORD"
+```
+
+The host is `<fullname>-postgres`; `camunda-connection-string` is read only with `plugins.enabled=true`.
+Don't put `Maximum Pool Size` in these strings: the chart adds it.
 
 ### External Postgres (managed RDS / Cloud SQL / Aiven)
 
@@ -399,7 +427,8 @@ extraEnv:
 All keys: [Configuration → Admission control](/fleans/reference/configuration/#admission-control).
 Clients must retry a `429` with back-off. An autoscaler has time to add silos only while the
 cluster still answers, so scale on CPU or the `Fleans` meter well below saturation. If you add a
-fixed `RateLimiting` limit as well, size it at about 70–75 % of the throughput you measured:
+fixed `RateLimiting` limit as well, configure [all five policies](/fleans/reference/api/#rate-limiting)
+(a partial section breaks the endpoints of the missing ones with HTTP 500) and size it at about 70–75 % of the throughput you measured:
 the rate a cluster sustains under contention is lower than the peak it reaches when idle.
 
 Silo pods get `terminationGracePeriodSeconds: 60` so a silo can leave the cluster and hand off its
@@ -435,8 +464,8 @@ The admin UI honours forwarded headers only from the addresses in
 `Authentication:KnownProxies` / `Authentication:KnownNetworks`, and its session cookie is
 `Secure`-only. Behind a TLS-terminating Ingress, without one of them the UI sees plain
 HTTP from the controller, builds an `http://` redirect URI, and the IdP rejects it. List more ranges as `__1`, `__2`, … The chart's `auth` block has no value for these keys,
-hence `extraEnv`. See [Authentication](/fleans/reference/authentication/) for the OIDC scopes
-the admin UI requests, the API's JWT validation contract, and the
+hence `extraEnv`. See [IdP client registration](/fleans/reference/authentication/#idp-client-registration) for the
+redirect URIs and scopes to register, and [Authentication](/fleans/reference/authentication/) for the API's JWT validation contract, and the
 [role claim](/fleans/reference/authorization/).
 
 ### Ingress with TLS via cert-manager
@@ -455,6 +484,9 @@ ingress:
 
 cert-manager populates `fleans-tls` via the `cert-manager.io/cluster-issuer`
 annotation; the chart references the secret in the `Ingress`'s `tls` block.
+
+If your ingress adds a `Content-Security-Policy`, it must allow the hosts the admin UI loads its editor
+and fonts from: [Browser access](/fleans/reference/self-hosting/#browser-access).
 
 ### Dedicated worker silos
 
@@ -498,11 +530,27 @@ worker:
   enabled: true
   autoscaling:
     enabled: true
+postgres:
+  maxConnections: 400       # bundled PostgreSQL only: these maxReplicas don't fit the default 250
 ```
 
-With [KEDA](https://keda.sh) and Prometheus in the cluster, `core.autoscaling.keda` (and `worker.autoscaling.keda`) renders a KEDA `ScaledObject` instead: the same CPU target plus Prometheus triggers on Fleans' own metrics, for example the journal append p99 (`fleans_journal_append_duration_seconds`) or the Kafka consumer lag (`fleans_kafka_consumer_lag`) — see the chart README for a full example.
+With [KEDA](https://keda.sh) and Prometheus in the cluster, `core.autoscaling.keda` (and `worker.autoscaling.keda`) renders a KEDA `ScaledObject` instead: the same CPU target plus Prometheus triggers on Fleans' own metrics, for example the journal append p99 (`fleans_journal_append_duration_seconds`) or the Kafka consumer lag (`fleans_kafka_consumer_lag`) — see the [chart README](https://github.com/nightBaker/fleans/blob/main/charts/fleans/README.md) for a full example.
 
-Scale-down is deliberately slow (one silo per 2 minutes after a 5-minute window): each removed silo hands its grains and its reminder range to the others. Keep the target at or below ~70 %: past the CPU ceiling a Fleans cluster stops rather than degrades, so also put a rate limit on the REST entry point (`RateLimiting:WorkflowMutation`) below the measured capacity.
+Scale-down is deliberately slow (one silo per 2 minutes after a 5-minute window): each removed silo hands its grains and its reminder range to the others. Keep the target at or below ~70 %: past the CPU ceiling a Fleans cluster stops rather than degrades, so also put a rate limit on the REST entry point (`RateLimiting:WorkflowMutation`) below the measured capacity. Set **all five** [rate-limiting policies](/fleans/reference/api/#rate-limiting): with only some of them, endpoints of the missing ones answer HTTP 500. The limits count per caller, in requests per `Window` seconds:
+
+```yaml
+extraEnv:
+  - { name: RateLimiting__WorkflowMutation__Window, value: "1" }
+  - { name: RateLimiting__WorkflowMutation__PermitLimit, value: "200" }   # your measured capacity × 0.7
+  - { name: RateLimiting__TaskOperation__Window, value: "1" }
+  - { name: RateLimiting__TaskOperation__PermitLimit, value: "200" }
+  - { name: RateLimiting__Read__Window, value: "1" }
+  - { name: RateLimiting__Read__PermitLimit, value: "100" }
+  - { name: RateLimiting__Admin__Window, value: "1" }
+  - { name: RateLimiting__Admin__PermitLimit, value: "20" }
+  - { name: RateLimiting__Polling__Window, value: "1" }
+  - { name: RateLimiting__Polling__PermitLimit, value: "1000" }
+```
 
 ### Image-pull secrets (private registry mirroring)
 

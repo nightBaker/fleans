@@ -75,7 +75,7 @@ histogram_quantile(0.99, sum by (le) (rate(fleans_timer_lag_seconds_bucket[5m]))
 sum by (topic) (fleans_kafka_consumer_lag)
 ```
 
-> **Activity source `Fleans` (tracing).** Declared and registered today; dedicated per-event spans (timer fired, message correlated, compensation walk advanced, custom task plugin executed) are a follow-up — plugin authors can already attach spans to `FleansDiagnostics.ActivitySource` from their own handlers.
+> **Activity source `Fleans` (tracing).** Declared and registered today; dedicated per-event spans (timer fired, message correlated, compensation walk advanced) are a follow-up; custom-task dispatch and instance migration already have [their own spans](#tracing) — plugin authors can already attach spans to `FleansDiagnostics.ActivitySource` from their own handlers.
 
 #### Sample Prometheus alert rules
 
@@ -367,7 +367,7 @@ The exact thresholds depend on your SLOs and traffic — the rules below are sta
 - **Scheduler backpressure.** Alert if `orleans.scheduler.work-item.queue.length` is sustained above 1000 for 5 minutes. Indicates the silo can't keep up with grain work.
 - **Slow grain calls.** Alert if grain-call p99 (from the `Microsoft.Orleans.Application` activity source) exceeds your SLO for 10 minutes.
 - **Journal append p99.** Alert if `fleans.journal.append.duration{result="appended"}` p99 exceeds 250 ms for 10 minutes — usually points at a saturated journal database or connection-pool exhaustion. A rising `result="failed"` rate means the store is throwing.
-- **Read-model lag.** Alert if `fleans.projection.lag` p99 exceeds a few seconds for 10 minutes — lists in the admin UI and `GET /Instances` fall behind.
+- **Read-model lag.** Alert if `fleans.projection.lag` p99 exceeds a few seconds for 10 minutes — lists in the admin UI and `GET /Definitions/{key}/instances` fall behind.
 
 ### Resource saturation
 

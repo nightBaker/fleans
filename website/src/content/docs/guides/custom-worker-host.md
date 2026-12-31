@@ -51,6 +51,26 @@ The worker's settings are under `Fleans:ExternalTaskWorker`; the
 - **Authentication.** When the API has `Authentication:Authority` set, set `AccessToken`, `AccessTokenProvider`, or [`ClientCredentials`](/fleans/guides/external-workers/#1-reach-the-api) to get the token from your identity provider.
 - **Protocol.** `UseGrpcWeb` defaults to `true` (HTTP/1.1, passes any proxy). Set `false` for native gRPC over HTTP/2.
 
+## Deploy it
+
+- **Helm.** The chart's `plugins` workload runs any worker image: set `plugins.enabled=true` and point
+  `plugins.image.repository` / `plugins.image.tag` at yours. The chart sets `EngineUrl`; put the rest,
+  such as `ClientCredentials`, in `plugins.env` ([values](/fleans/guides/self-host-helm/#3-valuesyaml-reference)).
+  To run it *next to* the ready-made plugins, add your own Deployment.
+- **Docker Compose.** Add a service to the bundle's
+  [override file](/fleans/guides/self-host-docker-compose/#overriding-what-env-cannot-reach):
+
+  ```yaml
+  services:
+    my-worker:
+      image: registry.example.com/my-worker:1.0.0
+      environment:
+        Fleans__ExternalTaskWorker__EngineUrl: "http://fleans-core:8080"
+      restart: unless-stopped
+  ```
+
+- **Anywhere else** it is one container with outbound access to the API and no inbound port.
+
 ## Connection lifecycle
 
 - **Startup order doesn't matter.** A worker retries until the API answers, every `ReconnectDelay` (5 seconds by default).
@@ -76,8 +96,7 @@ random, and each process runs up to `MaxConcurrentTasks` tasks at once. Give eac
 
 `Fleans.ExternalTasks.Sdk` and the ready-made plugin packages share the engine's version track.
 Workers talk to the engine over a versioned protocol (`fleans.externaltasks.v1`) rather than
-sharing its cluster, so they don't have to be redeployed in lockstep. Check the release notes when a
-release changes the protocol. Which SDK and engine versions work together:
+sharing its cluster, so they don't have to be redeployed in lockstep. Which SDK and engine versions work together:
 [Versioning and support](/fleans/reference/versioning-and-support/#compatibility-between-components).
 
 

@@ -103,7 +103,7 @@ services:
       Fleans__ExternalTaskWorker__EngineUrl: "http://fleans:8080"
       # The Camunda external-task plugin's table, in its own database on the same server.
       ConnectionStrings__camunda-external-tasks: "Host=postgres;Database=camunda_external_tasks;Username=fleans;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
-    ports: ["127.0.0.1:8082:8080"]
+    ports: ["127.0.0.1:8083:8080"]
     depends_on:
       fleans: { condition: service_healthy }
     restart: unless-stopped
@@ -119,14 +119,15 @@ docker compose up -d --wait
 
 The admin UI is on <http://localhost:8080>, the REST API on
 <http://localhost:8081> (the same ports as the Compose bundle), and the plugin worker serves the Camunda `/engine-rest` API on
-<http://localhost:8082>. Drop the `fleans-plugins` service if you don't use the plugins.
+<http://localhost:8083>. Drop the `fleans-plugins` service if you don't use the plugins.
 
 Like the Compose bundle, this file runs without authentication, so it publishes its ports on
 `127.0.0.1` only and refuses to start without a generated `POSTGRES_PASSWORD`. To serve other
 machines, turn on [authentication](/fleans/reference/authentication/) first and then drop the
 `127.0.0.1:` prefix, as the bundle's [`FLEANS_BIND_ADDRESS` and `AUTH_ALLOW_ANONYMOUS`](/fleans/guides/self-host-docker-compose/#2-run-the-stack)
-explanation describes.
-
+explanation describes. With sign-in on, serve the admin UI over **HTTPS**: its session cookie is
+`Secure`-only, so on plain `http://` to anything but `localhost` nobody can sign in (see
+[Reverse proxies](/fleans/reference/authentication/#reverse-proxies)).
 
 To use a PostgreSQL server you already have, delete the `postgres` service and point
 `ConnectionStrings__fleans` (and the Camunda plugin's connection string) at it.
@@ -158,9 +159,24 @@ core:
   replicas: 1            # Memory streams: keep one engine silo
 plugins:
   enabled: true          # optional: REST Caller + Camunda external tasks
+  env:                   # with auth.authority set, the worker needs a token too
+    - name: Fleans__ExternalTaskWorker__ClientCredentials__TokenEndpoint
+      value: https://idp.example.com/realms/fleans/protocol/openid-connect/token
+    - name: Fleans__ExternalTaskWorker__ClientCredentials__ClientId
+      value: fleans-plugins
+    - name: Fleans__ExternalTaskWorker__ClientCredentials__ClientSecret
+      valueFrom: { secretKeyRef: { name: fleans-plugins-oidc, key: client-secret } }
 ```
 
+With `auth.allowAnonymous: true` instead of an authority, drop the two OIDC Secrets and `plugins.env`.
+What to register at the identity provider:
+[the admin UI's client](/fleans/reference/authentication/#idp-client-registration) and
+[the worker's](/fleans/guides/external-workers/#1-reach-the-api).
+
 ```bash
+kubectl create secret generic fleans-oidc --from-literal=client-secret='...'
+kubectl create secret generic fleans-plugins-oidc --from-literal=client-secret='...'
+
 gh release download v1.0.5-beta --repo nightBaker/fleans -p 'fleans-1.0.5-beta.tgz'
 helm install fleans ./fleans-1.0.5-beta.tgz -f values-single-postgres.yaml
 ```

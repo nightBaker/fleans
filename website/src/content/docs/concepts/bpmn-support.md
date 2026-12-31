@@ -284,7 +284,7 @@ The page fetches the log via the `ICompensationLogService` application service w
 2. Runs the compensation walk for any compensable activities that completed before the failure.
 3. Once compensation finishes, activates the Error Boundary Event attached to the TX host (if present), or fails the TX host to propagate the error to the parent scope.
 
-**Constraint:** **Multi-instance transactions** are rejected at parse time (the deploy fails with `Transaction Sub-Process '<id>' does not support multi-instance loop characteristics`). This is a deliberate restriction, not a bug — multi-instance + atomicity has subtle interactions with compensation walk ordering that #307 will address.
+**Constraint:** **Multi-instance transactions** are rejected at parse time (the deploy fails with `Transaction Sub-Process '<id>' does not support multi-instance loop characteristics`). This is a deliberate restriction, not a bug — multi-instance + atomicity has interactions with the order of compensation that the engine does not handle.
 
 **Nested transactions:** supported on both the happy path and the inner-cancel path — an inner transaction can reach a Cancel End Event, run its compensation handlers, and exit through its Cancel Boundary Event while the outer transaction carries on and commits. Covered by manual test plan [#53](https://github.com/nightBaker/fleans/blob/main/tests/manual/53-nested-transaction/test-plan.md) (Scenarios A and B are also automated E2E).
 :::

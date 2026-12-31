@@ -85,7 +85,7 @@ For a worked end-to-end example with a downstream script task that consumes the 
 
 ## Authentication mode
 
-The examples in the rest of this guide target the default unauthenticated profile (no `Authentication:Authority` configured on the API). When you turn on JWT bearer auth (see [API JWT Authentication](/fleans/reference/api/#authentication)), every user-task endpoint returns **401 Unauthorized** before the documented 400 / 404 / 409 paths can fire. Add `Authorization: Bearer <token>` to each `curl` below, or expect 401.
+The examples in the rest of this guide target an API that runs without authentication (`Authentication:AllowAnonymous=true`, as the Compose bundle sets it). When you turn on JWT bearer auth (see [API JWT Authentication](/fleans/reference/api/#authentication)), every user-task endpoint returns **401 Unauthorized** before the documented 400 / 404 / 409 paths can fire. Add `Authorization: Bearer <token>` to each `curl` below, or expect 401.
 
 ## Discovering pending tasks
 
@@ -157,7 +157,7 @@ The acting `UserId` checked against the table above comes from one of two places
 
 The caller's `userGroups` list — used to evaluate the `candidateGroups` row of the Who-can-claim table — is sourced from one of two places depending on deployment mode:
 
-- **No-auth deployments** (default — no `Authentication:Authority` configured) — the `userGroups: string[]` field of the `POST /UserTasks/{id}/claim` request body. Trusted on the wire; suitable only for trusted-network deployments.
+- **No-auth deployments** (`Authentication:AllowAnonymous=true` and no `Authentication:Authority`) — the `userGroups: string[]` field of the `POST /UserTasks/{id}/claim` request body. Trusted on the wire; suitable only for trusted-network deployments.
 - **JWT-auth deployments** — the `groups` claim of the bearer token, extracted by `JwtUserGroupResolver`. The body's `userGroups` field is **ignored** in this mode — the token is the only source. This prevents callers from spoofing group membership.
 
 Comparison is `StringComparer.Ordinal` — case-sensitive byte-for-byte, the same as .NET's `StringComparison.Ordinal`. `"Managers"` and `"managers"` are different groups.

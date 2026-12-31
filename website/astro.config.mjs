@@ -142,6 +142,7 @@ export default defineConfig({
             { label: 'Configuration', slug: 'reference/configuration' },
             { label: 'Authentication', slug: 'reference/authentication' },
             { label: 'Authorization (roles)', slug: 'reference/authorization' },
+            { label: 'MCP server', slug: 'reference/mcp-server' },
             { label: 'Persistence', slug: 'reference/persistence' },
             { label: 'Streaming providers', slug: 'reference/streaming' },
             { label: 'Observability', slug: 'reference/observability' },

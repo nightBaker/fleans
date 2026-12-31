@@ -169,7 +169,8 @@ Details: [REST API reference](/fleans/reference/api/#instance-migration-endpoint
 - `runningInstanceCount` comes from the read model, which runs slightly behind the instances.
   Each instance re-checks itself, so a lagging count can only turn into a `not-running` or
   `same-version` rejection, never a wrong move.
-- There is no role check yet: anyone who may use the admin endpoints (purge, disable) may migrate.
+- With [authentication](/fleans/reference/authorization/) on, migrating needs the `admin` role, like
+  purge and disable.
 
 ## Configuration
 

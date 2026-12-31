@@ -55,7 +55,7 @@ Every endpoint that takes `Variables` stores a string in ISO 8601 date-time form
 
 A date without a time, such as `"2026-01-01"`, stays a string. To keep a date-time as text, send it in a form that isn't ISO 8601, such as with a prefix (`"at 2026-01-01T10:00:00+05:00"`).
 
-A message still correlates by such a variable. `CorrelationKey` and `CorrelationKeys` values in ISO 8601 date-time form are compared as instants, so `POST /Execution/message` takes the same string that was put in `Variables`. See [Variable resolution semantics](/fleans/guides/message-correlation/#variable-resolution-semantics).
+Next release: a message still correlates by such a variable. `CorrelationKey` and `CorrelationKeys` values in ISO 8601 date-time form are compared as instants, so `POST /Execution/message` takes the same string that was put in `Variables`. Up to v1.0.5-beta a message never correlates by a date-time variable: use a string in another form, or a number. See [Variable resolution semantics](/fleans/guides/message-correlation/#variable-resolution-semantics).
 
 ### `POST /Definitions/deploy`
 
@@ -946,4 +946,4 @@ Clients should retry a `429` after `Retry-After` seconds, with jitter. Keys and 
 
 ### Authentication
 
-The API supports opt-in JWT bearer authentication, **disabled by default**. See [Authentication](/fleans/reference/authentication/) for configuration, provider walkthroughs, and client examples.
+The API requires JWT bearer tokens when `Authentication:Authority` is set. Without it the API starts only if you opt out with `Authentication:AllowAnonymous=true`, as the Compose bundle does (or in the `Development` environment), and then accepts anonymous requests. See [Authentication](/fleans/reference/authentication/) for configuration, provider walkthroughs, and client examples.

@@ -138,7 +138,8 @@ seconds, and the backup is not cold. Pause it first: for a KEDA `ScaledObject`, 
 HorizontalPodAutoscaler, `helm upgrade` with `*.autoscaling.enabled=false` for the backup and back
 again afterwards.
 
-**Managed or external Postgres.** Run `pg_dump "<connection string>" -Fc` from a host that can
+**Managed or external Postgres.** Run `pg_dump -h <host> -p 5432 -U fleans -d <database> -Fc` (or pass a
+`postgresql://user@host:5432/fleans` URI; the `Host=…;Username=…` strings Fleans uses don't work here) from a host that can
 reach the server, with a `pg_dump` at least as new as the server. Dump every Fleans database: the
 main one, plus `fleans-journal` and `fleans-reminders` when they are set. Or take a provider
 snapshot or point-in-time restore of all of them at the same moment. On a **Citus** journal, back
@@ -196,6 +197,10 @@ backed-up `.env` is the simplest way:
 ```bash
 cp backup/.env .env
 
+# 0. Only if this stack has run on this host before: DELETE its data, or the restore stops at the
+#    first table that already exists.
+docker compose down -v
+
 # 1. Start only Postgres and Redis. Postgres creates an empty `fleans` database.
 docker compose up -d --wait postgres orleans-redis
 
@@ -245,7 +250,7 @@ Don't use `pg_restore --clean` on a database that already has the schema: it fai
 partitioned read-model tables (`cannot drop inherited constraint`). Restore into an empty database.
 
 For managed Postgres, create an empty database for each Fleans database and restore into it with
-`pg_restore -d "<connection string>" --exit-on-error` (add `--no-owner` when the database role
+`pg_restore -h <host> -p 5432 -U fleans -d <database> --exit-on-error` (add `--no-owner` when the database role
 differs), or use the provider's restore, while the Fleans Deployments are at zero.
 
 The `RESTORE` payloads are tied to the Redis major version. Restore into the same Redis image that

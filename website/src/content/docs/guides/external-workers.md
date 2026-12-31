@@ -43,7 +43,8 @@ timeouts are in the [configuration reference](/fleans/reference/configuration/#e
 The .NET SDK can get that token itself: set `ClientCredentials` (below) and it runs the OAuth 2.0
 client-credentials grant against your identity provider, then renews the token before it expires.
 For Keycloak, make the worker a confidential client with *Service accounts roles* on, give its
-service account the `worker` role, and set:
+service account the `worker` role and a mapper that puts the task types it may run into the
+[`fleans_task_types` claim](/fleans/reference/authorization/#external-task-workers), and set:
 
 ```bash
 Fleans__ExternalTaskWorker__ClientCredentials__TokenEndpoint=https://keycloak.example.com/realms/fleans/protocol/openid-connect/token

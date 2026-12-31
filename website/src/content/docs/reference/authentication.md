@@ -100,16 +100,45 @@ docker run -p 8180:8080 \
 #        Without it Keycloak issues aud "account" and the API answers 401 invalid_token.
 #    See /fleans/reference/authorization/#identity-providers.
 
-# 3. Configure Fleans
-#    appsettings.json:
-#    "Authentication": {
-#      "Authority": "http://localhost:8180/realms/fleans",
-#      "Audience": "fleans-api",
-#      "RequireHttpsMetadata": false
-#    }
+#    Then create a second client, "fleans-web", for the admin UI: see "IdP client registration"
+#    below. Its redirect URI on this machine is http://localhost:8080/signin-oidc.
+```
 
-# 4. Obtain a token and call the API
-TOKEN=$(curl -s -X POST http://localhost:8180/realms/fleans/protocol/openid-connect/token \
+**3. Point the Compose bundle at it.** `localhost` inside a container is the container itself, so the
+authority needs a name that works from the containers *and* from your machine. This example uses
+`host.docker.internal`: Docker Desktop resolves it on both sides; on Linux, add
+`127.0.0.1 host.docker.internal` to `/etc/hosts` (the override below covers the containers). In the
+bundle's `.env`:
+
+```bash
+AUTH_AUTHORITY=http://host.docker.internal:8180/realms/fleans
+AUTH_CLIENT_ID=fleans-web
+AUTH_CLIENT_SECRET=<secret of the fleans-web client>
+AUTH_ALLOW_ANONYMOUS=false
+```
+
+`.env` has no variable for `RequireHttpsMetadata`, which this HTTP-only Keycloak needs off, so set it
+in an override file next to `docker-compose.yaml`, then run `docker compose up -d`:
+
+```yaml
+# docker-compose.override.yaml — local trial only
+x-http-idp: &http-idp
+  environment:
+    Authentication__RequireHttpsMetadata: "false"
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  fleans-core: *http-idp
+  fleans-management: *http-idp
+  fleans-mcp: *http-idp
+```
+
+**4. Get a token and call the API.** Ask for it through the same URL as the authority, because
+Keycloak writes that host into the token's `iss`:
+
+```bash
+TOKEN=$(curl -s -X POST http://host.docker.internal:8180/realms/fleans/protocol/openid-connect/token \
   -d "grant_type=client_credentials" \
   -d "client_id=fleans-api" \
   -d "client_secret=YOUR_SECRET" | jq -r '.access_token')
@@ -122,7 +151,7 @@ curl -X POST http://localhost:8081/Definitions/deploy \
 
 ### Other OIDC providers
 
-Configuration is identical — set `Authority` to your provider's OIDC discovery URL and `Audience` to the configured client/API identifier. Provider-specific walkthroughs will be added as contributors submit them.
+Configuration is identical — set `Authority` to your provider's issuer URL (Fleans appends `/.well-known/openid-configuration` itself) and `Audience` to the configured client/API identifier. Provider-specific walkthroughs will be added as contributors submit them.
 
 ## Client examples
 
@@ -170,7 +199,7 @@ builder.Services.AddHttpClient<IFleansClient, FleansClient>(client =>
 
 ## Management UI
 
-The `Fleans.Web` Blazor admin UI supports the same opt-in pattern via OIDC Authorization Code flow with PKCE, persisting the resulting identity in a session cookie. **Disabled by default** — when no `Authentication` section is present, the UI runs unauthenticated, identical to today's behaviour.
+The `Fleans.Web` Blazor admin UI supports the same opt-in pattern via OIDC Authorization Code flow with PKCE, persisting the resulting identity in a session cookie. It is off only when you opt out: without `Authentication:Authority` the UI starts only with `Authentication:AllowAnonymous=true` (the Compose bundle sets it) or in the `Development` environment, and then runs unauthenticated.
 
 ### Why a different flow than the API?
 
@@ -204,6 +233,23 @@ Sign-in is on when **both** `Authority` and `ClientId` are set (same key namespa
 | `KnownProxies` | No | `[]` | Reverse-proxy IP addresses trusted to set `X-Forwarded-For` / `X-Forwarded-Proto`. Empty list = headers ignored. |
 | `KnownNetworks` | No | `[]` | Same as above but accepts CIDR ranges (e.g. `10.0.0.0/8`). |
 
+#### IdP client registration
+
+Register the admin UI at your identity provider (Entra ID, Auth0, Keycloak, …) as follows:
+
+| Setting | Value |
+|---|---|
+| Client type | Confidential (it has a client secret) |
+| Flow | Authorization code with PKCE |
+| Redirect URI | `https://<admin-ui-host>/signin-oidc` |
+| Post-logout redirect URI | `https://<admin-ui-host>/signout-callback-oidc` |
+| Scopes | `openid profile email` |
+| Roles | In the ID token or UserInfo, in the claim that [`Authentication:RoleClaim`](/fleans/reference/authorization/) names |
+
+The admin UI must be served over **HTTPS** once sign-in is on: its session cookie is `Secure`-only, and
+a browser drops such a cookie on plain `http://` (except on `localhost`), so nobody can sign in. Behind
+a proxy that terminates TLS, also set [`KnownProxies` or `KnownNetworks`](#reverse-proxies).
+
 **Environment variable equivalent** (for Docker Compose or container deployments):
 
 ```bash
@@ -217,7 +263,7 @@ Authentication__ClientSecret=...
 
 - **Every page** is wrapped in `<AuthorizeRouteView>`. Unauthenticated requests trigger an OIDC challenge → IdP login → callback to `/signin-oidc` → session cookie issued → bounce to the originally-requested URL (deep links preserved).
 - **Orleans Dashboard at `/dashboard`** is gated by an explicit middleware branch — Orleans' dashboard middleware does not honour `[Authorize]`, so the guard fires before `MapOrleansDashboard`.
-- **NavMenu** renders a `Signed in as <preferred_username>` chip with a `Sign out` button. The button submits an antiforgery-protected POST to `/Account/Logout` that clears both the cookie and the IdP session.
+- **The top bar** shows a `Signed in as <preferred_username>` chip with a `Sign out` button. The button submits an antiforgery-protected POST to `/Account/Logout` that clears both the cookie and the IdP session.
 - **`/health`, `/alive`** stay anonymous (operator probes are unaffected).
 - **`/Account/Login?returnUrl=…`** validates `returnUrl` against an inline `IsLocalUrl` predicate (same shape as `IUrlHelper.IsLocalUrl`). Open-redirect attacks (`/\evil.com`, `//evil.com`, absolute URLs, leading whitespace) collapse to `/`; well-formed local paths pass through.
 
@@ -255,8 +301,8 @@ See [Authorization (roles)](/fleans/reference/authorization/#admin-ui-pages).
 ## Testing & troubleshooting
 
 The manual regression test plans for authentication live at:
-- API: [`tests/manual/28-api-auth/test-plan.md`](https://github.com/nightBaker/fleans/blob/main/tests/manual/28-api-auth/test-plan.md) — verifies the API works unauthenticated by default, returns `401` when auth is on and no token is provided, and accepts valid tokens.
-- Management UI: [`tests/manual/30-web-auth/test-plan.md`](https://github.com/nightBaker/fleans/blob/main/tests/manual/30-web-auth/test-plan.md) — verifies anonymous browse is allowed when no `Authentication` section is present, every page (and `/dashboard`) returns 302 → IdP when auth is on, login round-trip preserves deep-link query strings, the open-redirect guard rejects every canonical attack input, and `/Account/Logout` is antiforgery-protected.
+- API: [`tests/manual/28-api-auth/test-plan.md`](https://github.com/nightBaker/fleans/blob/main/tests/manual/28-api-auth/test-plan.md) — verifies the API works unauthenticated with `AllowAnonymous=true`, returns `401` when auth is on and no token is provided, and accepts valid tokens.
+- Management UI: [`tests/manual/30-web-auth/test-plan.md`](https://github.com/nightBaker/fleans/blob/main/tests/manual/30-web-auth/test-plan.md) — verifies anonymous browse is allowed when authentication is opted out, every page (and `/dashboard`) returns 302 → IdP when auth is on, login round-trip preserves deep-link query strings, the open-redirect guard rejects every canonical attack input, and `/Account/Logout` is antiforgery-protected.
 
 **Common errors:**
 

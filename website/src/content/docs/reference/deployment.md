@@ -25,10 +25,10 @@ A production Fleans cluster has these components:
 | --- | --- | --- | --- |
 | **Core silo** | `ghcr.io/nightbaker/fleans-api` with `Fleans__Role=Core` | yes | REST API, workflow instances, message and signal correlation, timers. With `Fleans__Role` unset or `Combined`, the same image runs everything in one silo. |
 | **REST API** | `ghcr.io/nightbaker/fleans-api` with `Fleans__Role=Api` | optional | REST and the gRPC external-task endpoint only: an Orleans client with no grains, scaled on requests per second apart from the silos. Without it the Core / Combined silo serves REST. |
-| **Worker silo** | `ghcr.io/nightbaker/fleans-worker` (defaults to `Fleans__Role=Worker`), or `fleans-api` with `Fleans__Role=Worker` | optional | Script tasks and the read-model projector (instance lists, finished-instance views). Without any Worker or Combined silo they run on the Core silos. |
+| **Worker silo** | `ghcr.io/nightbaker/fleans-worker` (defaults to `Fleans__Role=Worker`), or `fleans-api` with `Fleans__Role=Worker` | optional | Script tasks, conditional-start evaluation and the read-model projector (instance lists, finished-instance views). Without any Worker or Combined silo they run on the Core silos. |
 | **Custom-task worker** | `ghcr.io/nightbaker/fleans-plugins`, or your own image from the [Hosting Workers](/fleans/guides/custom-worker-host/) template | optional | Custom tasks (REST Caller, Camunda external tasks, or yours). Connects to the API over gRPC with `Fleans__ExternalTaskWorker__EngineUrl`; joins no cluster, so plugin failures stay away from the engine. |
 | **Web admin UI** | `ghcr.io/nightbaker/fleans-web` | optional | Blazor Server admin UI on port `8080`. An Orleans client. |
-| **MCP server** | `ghcr.io/nightbaker/fleans-mcp` | optional | MCP server for AI-agent integration on port `8080` (the Helm chart moves it to `5200`). An Orleans client. |
+| **MCP server** | `ghcr.io/nightbaker/fleans-mcp` | optional | [MCP server](/fleans/reference/mcp-server/) for AI-agent integration on port `8080` (the Helm chart moves it to `5200`). An Orleans client. |
 | **Redis** | `redis` or managed | while a provider uses it | Orleans clustering, reminders and streams when their provider is Redis (the defaults), and the admin UI's Data Protection keys. Not needed once clustering and reminders are on Postgres and streams on Kafka / Azure Queue — see [Configuration → Redis](/fleans/reference/configuration/#redis). |
 | **PostgreSQL** | `postgres` or managed | yes in production | Workflow journal, read model, and optionally membership and timers. SQLite is local-dev only. |
 | **Kafka** or **Azure Queue Storage** | your broker / storage account | optional | Stream provider in place of Redis. See [Streaming](/fleans/reference/streaming/). |
@@ -57,7 +57,7 @@ start with `{role}-`. Three silo values are accepted (case-insensitive), plus `A
 | Value | Default for | Hosts |
 | --- | --- | --- |
 | `Core` | — | Workflow instances, definitions, message and signal correlation, timers. |
-| `Worker` | `fleans-worker` | Script tasks and the read-model projector. |
+| `Worker` | `fleans-worker` | Script tasks, conditional-start evaluation and the read-model projector. |
 | `Combined` | `fleans-api` | Both. Single-silo topology for small deployments and dev. |
 | `Api` | — | Nothing: `fleans-api` runs as an Orleans client, not a silo, and serves only the REST API and the gRPC external-task endpoint. Needs at least one `Core` or `Combined` silo in the cluster. |
 
@@ -91,7 +91,8 @@ mkdir -p out/k8s
 helm template fleans ./fleans-1.0.5-beta.tgz -n fleans -f values-prod.yaml > out/k8s/manifests.yaml
 ```
 
-With the defaults the output holds the `core-fleans` silo Deployment, the `fleans-web` and
+With only an [authentication choice](/fleans/guides/self-host-helm/#2-quick-install) in the values
+(without one the render fails), the output holds the `core-fleans` silo Deployment, the `fleans-web` and
 `fleans-mcp` Deployments, a `Service` for each of them (`fleans-core`, `fleans-web`,
 `fleans-mcp`), the `fleans-postgres` and `fleans-redis` StatefulSets with their Services,
 generated Postgres and Redis password `Secret`s, NetworkPolicies for Redis, PostgreSQL and the
@@ -100,7 +101,8 @@ lists every object and the values that turn it on. Render again for every new ch
 
 :::caution
 `helm template` cannot look up an existing `Secret`, so every render generates new random
-Postgres **and Redis** passwords. Set `postgres.password` or `postgres.existingSecret`, and
+Postgres **and Redis** passwords. Set `postgres.password` or `postgres.existingSecret`
+([the keys that Secret needs](/fleans/guides/self-host-helm/#bundled-postgresql-with-your-own-secret)), and
 `redis.password` or `redis.existingSecret`, in your values. Otherwise the passwords change each
 time you apply a new render (Argo CD, Flux or any GitOps re-apply): the running database keeps the
 old password while restarted pods read the new `Secret`, and clustering, reminders and streams fail
@@ -190,6 +192,7 @@ for example from a systemd unit.
 | --- | --- | --- | --- | --- |
 | Core silo | `fleans-api` · `Core` (unset = `Combined`) | 8080: REST, gRPC-Web, `/health`; 8082: native gRPC (h2c; since v1.0.3-beta) | silo `11111`, gateway `30000` | other silos' silo port; PostgreSQL; Redis / Kafka |
 | Worker silo | `fleans-worker` (role defaults to `Worker`) | 8080: `/health`, `/alive` only | silo `11111`, gateway `30000` | other silos' silo port; PostgreSQL; Redis / Kafka |
+| Worker silo on the API image (what the Helm chart runs) | `fleans-api` · `Worker` | 8080: REST, gRPC-Web, `/health`; 8082: native gRPC (h2c; since v1.0.3-beta) | silo `11111`, gateway `30000` | other silos' silo port; PostgreSQL; Redis / Kafka |
 | REST-only API | `fleans-api` · `Api` | 8080: REST, gRPC-Web; 8082: native gRPC (h2c; since v1.0.3-beta) | none (Orleans client) | silos' gateway port; PostgreSQL; Redis while clustering is on Redis |
 | Admin UI | `fleans-web` | 8080 | none (Orleans client) | silos' gateway port; PostgreSQL; Redis while clustering is on Redis; your OIDC provider |
 | MCP server | `fleans-mcp` | 8080 | none (Orleans client) | silos' gateway port; PostgreSQL; Redis while clustering is on Redis |
@@ -282,10 +285,15 @@ docker run -d --name fleans-web --restart on-failure --network host \
   ghcr.io/nightbaker/fleans-web:1.0.5-beta
 ```
 
-Firewall: `11111` between A and B; `30000` on A and B from C; `8080` on A from your clients and on
-C from operators; `5432` and `6379` from A, B and C. Check with `curl -fsS http://10.0.0.21:8080/health`.
+Firewall: `11111` between A and B; `30000` on A and B from C; `8080` on A from your clients, and
+`8082` on A from native gRPC workers, if you have any; `8080` on C only from the proxy below; `5432` and `6379` from A, B and C. Check with `curl -fsS http://10.0.0.21:8080/health`.
 `--stop-timeout 60` and `shutdownTimeoutSeconds=50` give a silo time to leave the cluster and hand
 over its instances when it is stopped — see [High availability](/fleans/reference/high-availability/).
+The admin UI needs a TLS-terminating proxy or load balancer in front of host C, with the proxy's
+address in `Authentication__KnownProxies__0`: its session cookie is `Secure`-only, so on
+`http://10.0.0.23:8080` nobody can sign in. See
+[Reverse proxies](/fleans/reference/authentication/#reverse-proxies).
+
 Add hosts by repeating the Core or Worker command; put a load balancer in front of the REST hosts.
 
 ### Amazon ECS and Fargate
@@ -298,7 +306,7 @@ from the Docker example:
   tasks reach each other without `--network host` or `Orleans__Endpoints__AdvertisedIPAddress`.
 - **Security groups.** Allow `11111` between the silo tasks, `30000` from the Web, MCP and
   REST-only API tasks to the silo tasks, `8080` from your load balancer to the REST and admin UI
-  tasks, and `5432` / `6379` (or your Kafka port) from every Fleans task to the stores.
+  tasks, `8082` from native gRPC workers to the REST tasks, and `5432` / `6379` (or your Kafka port) from every Fleans task to the stores.
 - **Health checks.** The images have no `curl`. Use the target group's HTTP check on `/health`,
   or a container health check that speaks HTTP over bash's `/dev/tcp`:
 
@@ -370,7 +378,7 @@ The ones a deployment always touches are the [minimum settings](#minimum-setting
 - `/alive` and `/health` are served on every Fleans process's HTTP port.
 - The Orleans Dashboard is served only by the admin UI, at `/dashboard`, and only once the admin
   UI has OIDC sign-in configured (`Authentication__Authority` and `Authentication__ClientId`); it
-  then requires a signed-in user. With auth off it is not served at all outside the `Development`
+  then requires the `admin` role. With auth off it is not served at all outside the `Development`
   environment.
 - Every process exports traces, metrics and logs over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is
   set. See [Observability](/fleans/reference/observability/) for the metrics, health checks and
