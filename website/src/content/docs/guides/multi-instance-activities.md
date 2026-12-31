@@ -14,12 +14,13 @@ This guide is the developer's tour, anchored to the runnable fixtures in [`tests
 | --- | --- |
 | Run a task exactly *N* times, where *N* is a fixed compile-time number. | Parallel + `<loopCardinality>` |
 | Iterate over a workflow-variable list/array; iterations are independent. | Parallel + `fleans:collection` |
-| Iterate over a list, but iteration *N+1* must observe iteration *N*'s side effects on the enclosing scope. | Sequential + `fleans:collection` |
+| Iterate over a list one item at a time, or stop as soon as enough items are done. | Sequential + `fleans:collection` |
+| Step *N+1* needs the result of step *N* (a running total, a page cursor). | Not multi-instance: [loop back through an exclusive gateway](/fleans/guides/error-handling/#retries) |
 
 Two short rules of thumb:
 
 - Reach for **parallel** when iterations are independent and you want them to start at the same time. The host activity completes when **every** iteration finishes, unless a [completion condition](#completion-condition) ends it early.
-- Reach for **sequential** when each iteration depends on prior iterations' merged-back state, or when the inner activity calls a rate-limited external system.
+- Reach for **sequential** when only one iteration may run at a time, for example because the inner activity calls a rate-limited external system. Iterations do **not** see each other's results, in either mode.
 
 ## The four BPMN attributes you actually need
 
@@ -30,9 +31,9 @@ Multi-instance configuration lives inside `<bpmn:multiInstanceLoopCharacteristic
 - `fleans:elementVariable="..."` — names the per-iteration item variable inside the iteration's child scope. Only meaningful with `fleans:collection`.
 - `fleans:outputCollection="..."` + `fleans:outputElement="..."` — names the aggregated output array on the **enclosing** scope and the per-iteration value to harvest from each child scope on completion.
 
-Both bare-name and `fleans:`-prefixed attributes are accepted by the parser (`fleans:collection` ↔ `collection`, `fleans:elementVariable` ↔ `elementVariable`, `fleans:outputCollection` ↔ `outputCollection`, `fleans:outputElement` ↔ `outputElement`). The editor and the canonical examples in this guide use the `fleans:` prefix; files exported from Camunda's modeler may use `zeebe:` and parse via the same back-compat probe.
+Both bare-name and `fleans:`-prefixed attributes are accepted by the parser (`fleans:collection` ↔ `collection`, `fleans:elementVariable` ↔ `elementVariable`, `fleans:outputCollection` ↔ `outputCollection`, `fleans:outputElement` ↔ `outputElement`). The editor and the canonical examples in this guide use the `fleans:` prefix; the same four attributes are also read with a `zeebe:` prefix. Camunda 8 Modeler's own shape, a `<zeebe:loopCharacteristics inputCollection="…" inputElement="…">` extension element, is **not** read: rewrite it as attributes.
 
-The `MultiInstanceActivity` constructor enforces that exactly one of `LoopCardinality` or `InputCollection` is set, and that cardinality is non-negative. Violations throw at deploy time, not at runtime.
+The `MultiInstanceActivity` constructor requires `LoopCardinality` or `InputCollection`, and a cardinality that is not negative. Set only one of the two: with both, the cardinality wins without a warning. Violations throw at deploy time, not at runtime.
 
 ## Parallel multi-instance over a collection
 
@@ -92,7 +93,7 @@ Citation: [`tests/manual/13-multi-instance/sequential-collection.bpmn`](https://
 
 The only change from the parallel-collection fixture is `isSequential="true"`. Iteration 0 runs to completion before iteration 1 spawns, and so on. `MultiInstanceCoordinator.SpawnNextSequentialIteration` is the engine hook that drives this — it fires on each iteration completion and emits the next `SpawnActivityCommand` until the collection is exhausted.
 
-Because each iteration's `outputElement` is appended to the enclosing scope's `outputCollection` on completion (before the next iteration spawns), iteration *N+1* can read iteration *N*'s aggregated state. This is the property that makes sequential the right call for "build up a running total" or "stop calling the API once we've seen 5 successes" patterns; to stop early, add a [completion condition](#completion-condition).
+The output collection is built **once**, in iteration order, when the whole activity completes. Every iteration sees the variables as they were before the loop, plus its own `loopCounter` and element variable: with `total = 0` before the loop, three iterations of `_context.total = _context.total + 1` each compute `1`, and `total` is still `0` afterwards. For a running total, loop back through an exclusive gateway, as the [retry example](/fleans/guides/error-handling/#retries) does. To stop early, for example after five successes, add a [completion condition](#completion-condition).
 
 ## The implicit `loopCounter` variable
 
@@ -111,7 +112,7 @@ Multi-instance leans on the same scope-tree machinery covered in [Variables and 
 
 - Each iteration spawns into a **fresh child variable scope** (`ChildVariableScopeCreated` event), seeded by inheritance from the enclosing scope.
 - `loopCounter` plus (when applicable) `elementVariable` are written onto that child scope before the iteration body runs.
-- On iteration completion, if `outputElement` + `outputCollection` are configured, the iteration's `outputElement` value is appended to the enclosing scope's `outputCollection` array.
+- When the whole activity completes, if `outputElement` + `outputCollection` are configured, the `outputElement` value of every completed iteration is written to the enclosing scope's `outputCollection` array, in iteration order.
 - Concurrent parallel iterations have **independent** scopes — there is no last-writer-wins on `_context.item` mid-flight, because no two iterations write to the same scope.
 
 This is the same isolation that compensation handlers rely on (each handler runs in its own child scope — see [Error Handling](/fleans/guides/error-handling/#compensation)). Treat each iteration the way you would treat a compensation handler: it owns its scope, and the only contract back to the parent is the named `outputElement`.
@@ -152,7 +153,9 @@ Event sub-processes also do not support multi-instance — by BPMN spec, not a F
 
 - `_context.nrOfCompletedInstances >= 1` — 1-of-N approval
 - `_context.nrOfCompletedInstances >= 2` — majority (2-of-3)
-- `_context.nrOfActiveInstances == 0` — equivalent to "wait for all" (same as no condition)
+- `_context.nrOfActiveInstances == 0` — **parallel only**: equivalent to "wait for all" (same as no condition)
+
+In a **sequential** activity the condition is evaluated between iterations, when `nrOfActiveInstances` is always `0`, so that last example ends the loop after the first iteration. Count `nrOfCompletedInstances` there.
 
 **Output collection:** only outputs from *completed* iterations are included in `outputCollection`. Cancelled iterations contribute nothing.
 

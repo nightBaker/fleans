@@ -145,7 +145,8 @@ Content-Type: application/json
   "activitiesCount": 4,
   "sequenceFlowsCount": 3,
   "isActive": false,
-  "warnings": null
+  "warnings": null,
+  "unchanged": false
 }
 ```
 
@@ -202,9 +203,12 @@ Content-Type: application/json
   "closeReason": null,
   "deployedVersion": null,
   "deployError": null,
-  "reviewerGroups": ["release-managers"]
+  "reviewerGroups": ["release-managers"],
+  "warnings": null
 }
 ```
+
+`warnings` lists what the submit or deploy behind this response warned about, such as custom-task inputs it could not check.
 
 **Response (200)** — instead of `201`, when a `Pending` request already holds exactly the same `BpmnXml` and `DeployDisabled`: that request is returned and no new one is created, so submitting the same commit twice leaves one request for reviewers. An `Approved` request whose deploy failed does not count: submitting again creates a new request that tries the deploy again. A request whose XML is already the latest deployed version still goes through review; when it deploys, the deploy reports that version unchanged.
 
@@ -400,11 +404,12 @@ Content-Type: application/json
 {
   "deliveredCount": 2,
   "workflowInstanceIds": [
-    "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-    "8b2e1a7c-9d3f-4e5b-a1c2-d3e4f5a6b7c8"
+    "3fa85f64-5717-4562-b3fc-2c963f66afa6"
   ]
 }
 ```
+
+`workflowInstanceIds` lists only the instances this signal **started** through a signal start event, and is `null` when there are none. Here two waiting instances get the signal and one new instance was started.
 
 **Error responses**
 
@@ -468,12 +473,12 @@ Content-Type: application/json
 
 ### Read endpoints
 
-Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count. `isTotalCountCapped` since v1.0.5-beta.
+Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count. `isTotalCountCapped` since v1.0.5-beta. A `sorts` or `filters` field an endpoint doesn't list is **ignored, not rejected**: the answer is `200` with the unfiltered list, so check the spelling.
 
 | Verb | Path | Returns |
 | --- | --- | --- |
-| GET | `/Definitions` | Deployed process-definition versions (`processDefinitionId`, `processDefinitionKey`, `version`, `deployedAt`, `activitiesCount`, `sequenceFlowsCount`, `isActive`). Filterable on `ProcessDefinitionKey`, `Version`, `IsActive`; sortable on `ProcessDefinitionKey`, `Version`, `DeployedAt`. |
-| GET | `/Definitions/{key}/instances` | Instances of every version of `key` (`instanceId`, `processDefinitionId`, `isStarted`, `isCompleted`, `isCancelled`, timestamps). Filterable on `IsStarted`, `IsCompleted`, `IsCancelled`, `IsFailed`, `BusinessId`, `CreatedAt`; `businessId=<value>` is an exact-match filter. Each row also carries `businessId` (or `null`) and `stateVersion`, the event-log version the row reflects. |
+| GET | `/Definitions` | Deployed process-definition versions (`processDefinitionId`, `processDefinitionKey`, `version`, `deployedAt`, `activitiesCount`, `sequenceFlowsCount`, `isActive`; `warnings` and `unchanged` only mean something in a deploy response). Filterable on `ProcessDefinitionKey`, `Version`, `IsActive`; sortable on `ProcessDefinitionKey`, `Version`, `DeployedAt`. |
+| GET | `/Definitions/{key}/instances` | Instances of every version of `key` (`instanceId`, `processDefinitionId`, `isStarted`, `isCompleted`, `isCancelled`, timestamps). Filterable on `IsStarted`, `IsCompleted`, `IsCancelled`, `IsFailed`, `BusinessId`, `CreatedAt`; sortable on `CreatedAt`, `CompletedAt`, `ExecutionStartedAt`; `businessId=<value>` is an exact-match filter. Each row also carries `businessId` (or `null`) and `stateVersion`, the event-log version the row reflects. |
 | GET | `/Definitions/{key}/{version}/instances` | Same, restricted to one version. |
 | GET | `/custom-tasks` | Custom-task plugin catalog: one entry per task type with `displayName`, `parameterSchema`, the `siloNames` hosting it, `category` (or `null`), `visibility` (`Public` or `Private`) and `allowedProcessKeys` (empty for a public plugin), and `versions`, the [connected plugin versions](/fleans/concepts/custom-tasks/#catalog--liveness). A private plugin whose hosts are gone is listed with no `siloNames`. Not paginated. |
 | GET | `/custom-tasks/{taskType}` | One catalog entry; **404** if no plugin registers that task type. |
@@ -538,12 +543,12 @@ GET /UserTasks?assignee=alice&candidateGroup=approvers&page=1&pageSize=20&sorts=
 
 | Query param | Type | Description |
 |---|---|---|
-| `assignee` | `string?` | Restrict to tasks assigned to this user or claimed by it (matches the `Assignee` and `ClaimedBy` fields). |
+| `assignee` | `string?` | Restrict to tasks assigned to this user, claimed by it, or naming it as a candidate user. |
 | `candidateGroup` | `string?` | Restrict to tasks where this group is a candidate. |
 | `page` | `int` (default `1`) | 1-based page index. |
 | `pageSize` | `int` (default `20`) | Page size. |
-| `sorts` | `string?` | Sieve-style sort expression (e.g. `createdAt`, `-createdAt`). |
-| `filters` | `string?` | Sieve-style filter expression. |
+| `sorts` | `string?` | Sieve sort expression on `CreatedAt` (`CreatedAt`, `-CreatedAt`). |
+| `filters` | `string?` | Sieve filter expression on `TaskState` or `CreatedAt`. |
 
 **Success response (200)** — the paginated envelope, with the tasks in `items`:
 

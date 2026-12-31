@@ -85,6 +85,7 @@ Reference the [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans
 package in a generic host or an ASP.NET Core app:
 
 ```csharp
+// TaskNotifier.cs
 using Fleans.ExternalTasks.Sdk;
 
 public sealed class TaskNotifier(IUserNotifier notifier, ITaskInbox inbox) : WorkflowLifecycleEventHandler
@@ -108,6 +109,13 @@ public sealed class TaskNotifier(IUserNotifier notifier, ITaskInbox inbox) : Wor
         }
     }
 }
+```
+
+```csharp
+// Program.cs
+using Fleans.ExternalTasks.Sdk;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton<IUserNotifier, UserNotifier>();

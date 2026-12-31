@@ -52,7 +52,7 @@ The canonical XML shape, from the sample [`message-catch.bpmn`](/fleans/samples/
 Three load-bearing details:
 
 1. **The `xmlns:fleans="https://fleans.io/schema/bpmn/1.0"` namespace declaration** must appear on `<definitions>`. Without any declaration of the `fleans:` prefix the BPMN is not valid XML and the deploy fails (`'fleans' is an undeclared prefix`). A prefix declared with a *different* namespace URI is what goes unnoticed: `<fleans:subscription>` is then an unknown element, the message has no correlation key, and the catch event fails when it is reached (see below). Files exported from Camunda's modeler may use `xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"` instead — that's also accepted via Fleans's back-compat probe order.
-2. **The `=` prefix** is the Zeebe expression marker. Fleans strips leading `=` and space characters at parse time and treats the remainder as a single variable name. The engine does **not** evaluate arbitrary expressions — see [Variable resolution semantics](#variable-resolution-semantics) below.
+2. **The `=` prefix** is the Zeebe expression marker. Fleans strips leading `=` and space characters at parse time and treats the remainder as a variable name, or as [several separated by commas](#correlating-by-several-values). The engine does **not** evaluate arbitrary expressions — see [Variable resolution semantics](#variable-resolution-semantics) below.
 3. **Placement of `<extensionElements>` is project-specific** — read the caution that follows.
 
 :::caution[Place `<extensionElements>` inside `<bpmn:message>`, not inside the message-event element]
@@ -262,7 +262,7 @@ Writing `correlationKey="requestId"` (no `=` prefix) happens to work today becau
 :::
 
 :::caution[Compound expressions like `= a + b` are NOT supported]
-The engine performs a **plain variable lookup**, not expression evaluation. `correlationKey="= a + b"` resolves the variable named `"a + b"` (which doesn't exist), and the workflow aborts with `InvalidOperationException: Correlation variable 'a + b' is null …`. To match on several values, list them: `correlationKey="= a, b"` ([Correlating by several values](#correlating-by-several-values)). If the sender can only send one value, pre-compute it in a script task and reference the resulting single variable instead:
+The engine performs a **plain variable lookup**, not expression evaluation. `correlationKey="= a + b"` resolves the variable named `"a + b"` (which doesn't exist), and the catch event fails with `Correlation variable 'a + b' is null …`. To match on several values, list them: `correlationKey="= a, b"` ([Correlating by several values](#correlating-by-several-values)). If the sender can only send one value, pre-compute it in a script task and reference the resulting single variable instead:
 
 ```xml
 <scriptTask id="computeKey" scriptFormat="csharp">
@@ -276,7 +276,7 @@ The engine performs a **plain variable lookup**, not expression evaluation. `cor
 :::
 
 :::caution[Variable not in scope at subscription time]
-If the correlation variable is null (or absent) when the message-catch is reached, the workflow fails fast with `InvalidOperationException`. There is no fallback. Either pass the variable as part of the `POST /Execution/start` `Variables` payload, or set it via a script task that runs **before** the catch.
+If the correlation variable is null (or absent) when the message-catch is reached, the catch event fails with code `500`, and the instance with it unless an [error boundary](/fleans/guides/error-handling/) catches it. There is no fallback to an empty key. Either pass the variable as part of the `POST /Execution/start` `Variables` payload, or set it via a script task that runs **before** the catch.
 :::
 
 :::caution[`MessageName` is case-sensitive]

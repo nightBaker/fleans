@@ -13,7 +13,7 @@ This is the pattern for anything Fleans doesn't ship in the box: REST calls, ema
 2. **The engine maps inputs and queues the task.** When the workflow reaches the activity, the engine evaluates its `<fleans:input>` mappings and publishes the task on a durable stream.
 3. **A connected worker receives it.** The engine picks a connected worker of that type at random and sends it the resolved inputs and the variables its handler [declared](/fleans/guides/external-workers/#choose-which-variables-a-worker-receives), none by default.
 4. **Your handler runs.** It returns a result, or fails. The worker reports the outcome and the engine evaluates the `<fleans:output>` mappings against the result: only the mapped outputs reach the workflow scope, or, when the task has no outputs, the whole result does.
-5. **The catalog tracks who's connected.** Workers announce their task types, parameter schemas and access rules when they subscribe. The management UI reads `GET /custom-tasks`.
+5. **The catalog tracks who's connected.** Workers announce their task types, parameter schemas and access rules when they subscribe. The *Custom Tasks* page and `GET /custom-tasks` show it.
 
 <figure class="arch-diagram" style="--arch-ratio: 560 / 678; max-width: 600px; margin-inline: auto">
   <iframe data-arch-src="/fleans/diagrams/custom-task-dispatch.html" src="/fleans/diagrams/custom-task-dispatch.html?embed=1" title="Custom task dispatch sequence" loading="lazy"></iframe>
@@ -138,6 +138,7 @@ ready-to-run worker image, `ghcr.io/nightbaker/fleans-plugins`:
 | Plugin | Task type | NuGet package | Guide |
 |---|---|---|---|
 | REST Caller — outbound HTTP call, response mapped back into the workflow | `rest-call` | `Fleans.Plugins.RestCaller` | [REST Caller guide](https://github.com/nightBaker/fleans-plugins/blob/main/docs/rest-caller/README.md) |
+| JavaScript — runs `scriptFormat="javascript"` [script tasks](/fleans/guides/javascript-script-tasks/) | `fleans.script.javascript` | `Fleans.Plugins.JavaScript` | [JavaScript guide](https://github.com/nightBaker/fleans-plugins/blob/main/docs/javascript/README.md) |
 | Camunda 7 external tasks — see [below](#camunda-7-external-tasks) | `camunda:<topic>` | `Fleans.Plugins.CamundaExternalTask` | [Camunda guide](https://github.com/nightBaker/fleans-plugins/blob/main/docs/camunda-external-task/README.md) |
 
 Run the image next to the engine with `Fleans__ExternalTaskWorker__EngineUrl` pointing at the API (see

@@ -101,7 +101,7 @@ you run:
 curl -fsSL https://github.com/nightBaker/fleans/archive/refs/tags/v1.0.5-beta.tar.gz \
   | tar -xz --strip-components=2 fleans-1.0.5-beta/tests/load
 cd load
-export K6_TARGET_URL=http://fleans.internal:8080   # the REST API (Compose: fleans-core, Helm: <release>-core or -api)
+export K6_TARGET_URL=http://fleans.internal:8080   # the REST API (Compose: fleans-core, Helm: <fullname>-core or -api)
 ```
 
 **Authentication.** The scripts send no token. Point them at a test cluster that runs with

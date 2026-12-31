@@ -116,6 +116,7 @@ activity fails in one of these ways:
 | Custom task on a gRPC worker | Handler throws any other exception | `500` |
 | Any waiting task completed over REST | `POST /Execution/fail-activity` with `ErrorCode` | the request's `ErrorCode` |
 | User task | `POST /UserTasks/{activityInstanceId}/fail` with `ErrorCode` | the request's `ErrorCode` (default `500`) |
+| Any element | The engine cannot carry it out: a gateway with no true condition and no default flow, a message event without a correlation key or value, an invalid timer, a failing completion condition, a result that is too large, a disabled called process | `500` |
 | Call activity | The child instance fails with an unhandled error | see [Call Activities](/fleans/guides/call-activities-and-subprocesses/#error-propagation) |
 
 See the [REST reference](/fleans/reference/api/) for the request bodies, and
@@ -231,12 +232,17 @@ want to alert ops without cancelling the activity.
   running.
 
 ```xml
+<!-- In <bpmn:process> -->
 <bpmn:boundaryEvent id="sla-breach" attachedToRef="approval-process"
                     cancelActivity="false">
   <bpmn:escalationEventDefinition escalationRef="SlaBreach" />
 </bpmn:boundaryEvent>
+
+<!-- On <bpmn:definitions>, next to <bpmn:process>, not inside it; escalationCode is required -->
 <bpmn:escalation id="SlaBreach" escalationCode="SLA_BREACH" />
 ```
+
+An `escalationRef` whose declaration is missing or misplaced fails the deploy.
 
 Escalation boundaries may **only** be attached to a `SubProcess` or `CallActivity`
 — Fleans rejects them on regular tasks at parse time.

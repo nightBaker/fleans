@@ -64,7 +64,8 @@ By default a migration **does not move a deadline or a subscription silently**:
 - A renamed wait is re-registered under its new id. A timer keeps the time it had left.
 
 Turn on **Update event triggers** to re-arm the waits whose definition changed from the target
-version: the timer gets the target's duration (counting from when its element started), and a
+version: the timer gets the target's full duration, counting from the migration (50 minutes into a `PT1H` timer,
+a migration to `PT2H` makes it fire two hours later), and a
 message catch subscribes to the target's message name and correlation key.
 
 A non-interrupting boundary event that already fired is not armed again.
