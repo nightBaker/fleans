@@ -368,7 +368,7 @@ Switch providers with every silo stopped: events still queued in the old provide
 
 Fleans subscribes to streams only through implicit subscriptions: each handler grain declares the
 stream namespaces it consumes, and Orleans routes events by that declaration. So there is no
-subscription state to store, and no `PubSubStore` grain storage to configure. There is nothing to configure.
+subscription state to store, and no `PubSubStore` grain storage to configure.
 
 What changes when you opt into Kafka is **event durability** — the bytes flowing between
 `WorkflowEventsPublisher.Publish` and a custom-task handler's `OnNextAsync`. With the

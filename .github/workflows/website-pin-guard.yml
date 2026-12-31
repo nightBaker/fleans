@@ -44,11 +44,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Broken tables and cut-off commands build without an error (#1289).
-      - name: Lint tables and code fences
-        if: ${{ !cancelled() }}
-        run: node website/scripts/lint-docs.mjs
-
       - name: Collect current source-code references in website docs
         id: scan
         run: |
@@ -109,3 +104,8 @@ jobs:
           fi
 
           echo "✅ Website-pin guard: $(wc -l < "$current" | tr -d ' ') known violations match the allow-list."
+
+      # Broken tables and cut-off commands build without an error (#1289).
+      - name: Lint tables and code fences
+        if: ${{ !cancelled() }}
+        run: node website/scripts/lint-docs.mjs

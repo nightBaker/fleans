@@ -16,10 +16,10 @@ Search by process key at the top. Each row has these actions:
 |---|---|
 | **Edit** | Opens that version in the [BPMN editor](/fleans/guides/editor/). |
 | **Start** | Starts an instance of that version. The dialog takes a [business id](/fleans/reference/api/#business-id) and the initial variables as a JSON object. |
-| **Instances** | Lists the instances of the process. |
-| **Migrate** | Moves running instances to another version — see [Instance Migration](/fleans/guides/instance-migration/). |
+| **Instances** | Lists the instances of that version. |
+| **Migrate** | Moves running instances of that version to another version — see [Instance Migration](/fleans/guides/instance-migration/). |
 | **Promote** | Sends the version to another environment, when [environments](/fleans/guides/deployments/#environments-and-promotion) are configured. |
-| **Disable** / **Enable** | Stops or allows new instances. Running ones continue — see [what disabling stops](/fleans/reference/api/#disabling-and-enabling-a-process). |
+| **Disable** / **Enable** | Stops or allows new instances of the whole process, not of one version. Running ones continue — see [what disabling stops](/fleans/reference/api/#disabling-and-enabling-a-process). |
 
 ## Instance list
 

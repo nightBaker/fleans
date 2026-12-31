@@ -36,9 +36,10 @@ fleans apply processes/ --server http://localhost:8081
 Then run each path once over the [REST API](/fleans/reference/api/):
 
 1. Start an instance with test variables: `POST /Execution/start`.
-2. Play the outside world: complete a waiting task with `POST /Execution/complete-activity`, send a message
-   with `POST /Execution/message`, and make a task fail with `POST /Execution/fail-activity` to follow the
-   error path.
+2. Play the outside world: complete a waiting plain or service task with `POST /Execution/complete-activity`, claim
+   and complete a [user task](/fleans/guides/user-tasks/) through `/UserTasks` (`complete-activity` refuses
+   those), and send a message with `POST /Execution/message`. To follow an error path, fail a task with
+   `POST /Execution/fail-activity`.
 3. Read `GET /Instances/{id}/state` and compare the completed activities and the variables with what you
    expect. The [instance page](/fleans/guides/instances/#instance-page) shows the same on the diagram.
 
