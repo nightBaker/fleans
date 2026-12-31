@@ -25,8 +25,6 @@ Out of the box, every host exposes:
 - **OpenTelemetry traces** from the `Microsoft.Orleans.Runtime`, `Microsoft.Orleans.Application`, and `Fleans` activity sources, plus ASP.NET Core and HttpClient. Orleans emits grain-call spans only when `Orleans__EnableDistributedTracing=true`; the Compose bundle sets it, the Helm chart and plain containers don't.
 - **Structured logs** with workflow-aware scope fields (see [Logs and Debugging](/fleans/reference/troubleshooting-logs-debugging/#log-scope-fields)) generated via `[LoggerMessage]`. The `fleans-api`, `fleans-web` and `fleans-worker` images log at **Warning** by default (`Logging:LogLevel:Default`), and the bundle and chart keep it; set `Logging__LogLevel__Default=Information` to export the Information EventIds listed in the [EventId table](/fleans/reference/troubleshooting-logs-debugging/#eventid-ranges).
 
-Wiring lives in [`Fleans.ServiceDefaults/Extensions.cs`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.ServiceDefaults/Extensions.cs) — `ConfigureOpenTelemetry`, `AddDefaultHealthChecks`, and `MapDefaultEndpoints`. The Fleans-defined `Meter` and `ActivitySource` themselves live in [`Fleans.Application.Abstractions/Observability/FleansDiagnostics.cs`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.Application.Abstractions/Observability/FleansDiagnostics.cs) and are registered by name (no project reference required).
-
 ### Fleans-defined metrics
 
 Meter name: `Fleans` (instrumentation version `1.0.0`).

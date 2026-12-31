@@ -28,13 +28,13 @@
     { "id": "envConn", "type": "external", "label": "Connections", "sublabel": "ConnectionStrings__*", "stage": 0, "row": 4, "width": 150 },
     { "id": "role", "type": "backend", "label": "Fleans:Role", "sublabel": "Core | Worker | Combined | Api", "stage": 1, "row": 0, "width": 150 },
     { "id": "persist", "type": "database", "label": "Persistence", "sublabel": "Persistence:Provider", "stage": 1, "row": 1, "width": 150, "tag": "Sqlite | Postgres" },
-    { "id": "stream", "type": "messagebus", "label": "Streaming", "sublabel": "Fleans:Streaming:Provider", "stage": 1, "row": 2, "width": 150, "tag": "memory | kafka | azurequeue" },
+    { "id": "stream", "type": "messagebus", "label": "Streaming", "sublabel": "Fleans:Streaming:Provider", "stage": 1, "row": 2, "width": 150, "tag": "redis | kafka | azurequeue | memory" },
     { "id": "auth", "type": "security", "label": "Authority", "sublabel": "Authentication:Authority", "stage": 1, "row": 3, "width": 150, "tag": "OIDC issuer URL" },
     { "id": "conn", "type": "database", "label": "Conn. strings", "sublabel": "fleans, orleans-redis", "stage": 1, "row": 4, "width": 150, "tag": "ConnectionStrings:*" },
     { "id": "roleFx", "type": "backend", "label": "Silo name", "sublabel": "{role}-{machine}-{guid}", "stage": 2, "row": 0, "width": 150, "tag": "invalid value throws" },
     { "id": "persistFx", "type": "database", "label": "Schema setup", "sublabel": "MigrateAsync / EnsureCreated", "stage": 2, "row": 1, "width": 150, "tag": "typo throws" },
     { "id": "streamFx", "type": "messagebus", "label": "Stream provider", "sublabel": "memory is single-silo only", "stage": 2, "row": 2, "width": 150 },
-    { "id": "authFx", "type": "security", "label": "Auth on", "sublabel": "API JWT, Web OIDC sign-in", "stage": 2, "row": 3, "width": 150, "tag": "off when unset" },
+    { "id": "authFx", "type": "security", "label": "Auth on", "sublabel": "API JWT, Web OIDC sign-in", "stage": 2, "row": 3, "width": 150, "tag": "unset: no sign-in" },
     { "id": "connFx", "type": "database", "label": "Stores + cluster", "sublabel": "event store, Redis clustering", "stage": 2, "row": 4, "width": 150, "tag": "fleans required for Postgres" }
   ],
   "flows": [

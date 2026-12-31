@@ -22,14 +22,15 @@ import SpecRow from '../../components/SpecRow.astro';
 
 <Section title="Architecture" id="architecture">
   <Fragment slot="intro">
+    A workflow engine runs a multi-step business process — an approval, an order, an escalation — from a diagram, and remembers where each case stands, for minutes or months.
     Your backend talks REST to one Orleans cluster. Core and worker silos share it, and custom-task workers connect over gRPC;
-    state, clustering, reminders and streams plug into whichever storage and queues you already run —
-    Fleans ships SQLite, PostgreSQL, Redis, Kafka and Azure Queue, and any other Orleans provider fits the same seams.
+    each concern has its own choice of storage: state in SQLite or PostgreSQL (optionally Citus for the journal), clustering and reminders in Redis or PostgreSQL,
+    streams on Redis, Kafka or Azure Queue. Another provider is a code change to the hosts, not a setting.
     Start on <a href="/fleans/guides/topology-single-postgres/">one PostgreSQL</a> and grow into the <a href="/fleans/guides/topology-scalable/">layout built for scale</a>.
     New to silos, grains and journals? The <a href="/fleans/concepts/glossary/">glossary</a> explains the terms used on this site.
   </Fragment>
   <figure class="arch-diagram fl-frame" style="--arch-ratio: 1400 / 598">
-    <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans architecture: your backend calls fleans-api; Core and worker silos form one Orleans cluster backed by pluggable storage and queues: SQLite, PostgreSQL, Redis, Kafka, Azure Queue, or any other Orleans provider such as SQL Server, Cosmos DB, DynamoDB, Event Hubs and Amazon SQS" loading="eager"></iframe>
+    <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans architecture: your backend calls fleans-api; Core and worker silos form one Orleans cluster and the admin UI is a client of it; state is in PostgreSQL or SQLite, clustering in Redis or PostgreSQL, streams on Redis, Kafka or Azure Queue" loading="eager"></iframe>
     <figcaption>Interactive diagram. <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open full screen ↗</a></figcaption>
   </figure>
 </Section>

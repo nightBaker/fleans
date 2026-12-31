@@ -50,6 +50,8 @@ Allowed values: `Core`, `Worker`, `Combined` (case-insensitive), plus `Api` on `
 | Env var | Config key | Read at | Default |
 | --- | --- | --- | --- |
 | `Persistence__Provider` | `Persistence:Provider` | `Fleans.ServiceDefaults` | `"Sqlite"` (case-insensitive; accepts `Sqlite` or `Postgres`) |
+| `FLEANS_SQLITE_CONNECTION` | same | `Fleans.ServiceDefaults` | `DataSource=fleans-dev.db` (SQLite only) |
+| `FLEANS_QUERY_CONNECTION` | same | `Fleans.ServiceDefaults` | The primary connection (SQLite only) |
 | `Persistence__MaxEventsPerLoad` | `Persistence:MaxEventsPerLoad` | `Fleans.Persistence` | `1000` |
 | `Persistence__SnapshotInterval` | `Persistence:SnapshotInterval` | `Fleans.Persistence` | `500` |
 | `Persistence__Journal__Provider` | `Persistence:Journal:Provider` | `Fleans.ServiceDefaults` | Empty = `Postgres` (case-insensitive; accepts `Postgres`, `Citus` or `Sqlite`). On a SQLite main database without `fleans-journal` the journal stays in the SQLite file. |
@@ -149,6 +151,7 @@ How many buckets the subscriptions of one signal name are spread over. Each buck
 | `Fleans__Streaming__MaxEventDeliveryTime` | `Fleans:Streaming:MaxEventDeliveryTime` | `Fleans.ServiceDefaults` | `00:06:00` |
 | `Fleans__Streaming__Redis__TotalQueueCount` | `Fleans:Streaming:Redis:TotalQueueCount` | `Fleans.ServiceDefaults` | `8` — see [Tuning throughput](/fleans/reference/streaming/#tuning-throughput) |
 | `Fleans__Streaming__Kafka__QueueCount` | `Fleans:Streaming:Kafka:QueueCount` | (binding) | `8` — see [Tuning throughput](/fleans/reference/streaming/#tuning-throughput) |
+| `Fleans__Streaming__Kafka__ReplicationFactor` | `Fleans:Streaming:Kafka:ReplicationFactor` | (binding) | `3`, capped at the live broker count; used when a topic is created |
 | `Fleans__Streaming__Redis__MaxStreamLength` | `Fleans:Streaming:Redis:MaxStreamLength` | `Fleans.ServiceDefaults` | `100000` |
 | `Fleans__Streaming__Redis__TrimTimeMinutes` | `Fleans:Streaming:Redis:TrimTimeMinutes` | `Fleans.ServiceDefaults` | `5` |
 

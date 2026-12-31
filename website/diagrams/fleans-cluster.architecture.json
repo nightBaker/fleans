@@ -53,7 +53,7 @@
       "id": "worker",
       "type": "backend",
       "label": "fleans-worker",
-      "sublabel": "script + condition",
+      "sublabel": "scripts + projector",
       "pos": [
         320,
         40
@@ -97,7 +97,7 @@
       "id": "web",
       "type": "frontend",
       "label": "fleans-web",
-      "sublabel": "admin UI silo",
+      "sublabel": "admin UI (client)",
       "pos": [
         320,
         400
@@ -156,8 +156,7 @@
       "label": "Orleans cluster",
       "wraps": [
         "worker",
-        "api",
-        "web"
+        "api"
       ]
     },
     {

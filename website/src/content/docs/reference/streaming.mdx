@@ -213,9 +213,7 @@ if (!State.HasActiveEntry(activityInstanceId))
 }
 ```
 
-Once the activity instance has completed once, its entry leaves `HasActiveEntry`, so a second
-delivery is a logged no-op. **Do not remove that guard** without re-reading this page —
-it is what makes the at-least-once contract safe for the workflow engine.
+A second delivery for an activity instance that has already completed is a logged no-op.
 
 Replays also happen without a crash. Each Kafka topic is read by the silo the Orleans queue
 balancer gives it to; the silos do not join the Kafka consumer group. When a queue moves to another
@@ -366,19 +364,11 @@ Switch providers with every silo stopped: events still queued in the old provide
 
 **AzureQueue:** Supply an Azure Queue Storage connection string — see [Microsoft's Azure Storage connection-string docs](https://learn.microsoft.com/azure/storage/common/storage-configure-connection-string) for the format. For local dev, run [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite) as a sibling Compose service and point the connection string at it. The silo forwards `Fleans__Streaming__Provider=AzureQueue` + `Fleans__Streaming__AzureQueue__ConnectionString` to the Azure Queue producer.
 
-### Connection multiplexer aliasing (Redis only)
-
-The third-party Redis stream provider resolves a non-keyed `IConnectionMultiplexer` from DI. Aspire registers it as a *keyed* service (`AddKeyedRedisClient("orleans-redis")`). `FleanStreamingExtensions.AddRedisStreams` bridges the two with `TryAddSingleton<IConnectionMultiplexer>(...)` — reusing the same connection pool, no duplicate sockets. If another component needs a different non-keyed multiplexer, register it explicitly before `AddFleanStreaming` runs and `TryAddSingleton` will defer.
-
 ## Subscriptions and event durability
 
 Fleans subscribes to streams only through implicit subscriptions: each handler grain declares the
 stream namespaces it consumes, and Orleans routes events by that declaration. So there is no
-subscription state to store, and no `PubSubStore` grain storage to configure. Every silo in the
-cluster uses this mode through `AddFleanStreaming` (custom-task workers are gRPC clients and use no
-streams); a host that
-registers its stream provider by hand must call
-`ConfigureStreamPubSub(StreamPubSubType.ImplicitOnly)` too.
+subscription state to store, and no `PubSubStore` grain storage to configure. There is nothing to configure.
 
 What changes when you opt into Kafka is **event durability** — the bytes flowing between
 `WorkflowEventsPublisher.Publish` and a custom-task handler's `OnNextAsync`. With the
