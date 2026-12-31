@@ -355,7 +355,9 @@ and journal entries it has, the pointer's diagram coordinates and the zoom.
 The **Debug** button in the header switches the instance viewer to step through the instance's
 event journal one event at a time. That journal is the record the engine itself rebuilds the instance
 from. The **Debugger** panel takes the place of the Journal, Variables and Replay bar, and the URL
-gets `?debug=true`, so you can share a link that opens in debug mode.
+gets `?debug=true`, so you can share a link that opens in debug mode. With sign-in on, Debug needs the
+`debugger` or `admin` [role](/fleans/reference/authorization/): without it there is no button, and a
+shared link opens the normal view.
 
 - **Steps** — every journal event, oldest first, numbered by journal version: instance started, an
   element spawned / started / completed / failed / cancelled, variables merged into a scope, a

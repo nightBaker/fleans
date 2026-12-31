@@ -69,8 +69,8 @@ export default function () {
   }
 
   // Response shape: PagedResult<ProcessDefinitionSummary>
-  //   { Items: [{ ProcessDefinitionKey, Version, ... }], TotalCount, Page, PageSize }
-  const keys = defsRes.json('Items').map((d) => d.ProcessDefinitionKey);
+  //   { items: [{ processDefinitionKey, version, ... }], totalCount, page, pageSize }
+  const keys = defsRes.json('items').map((d) => d.processDefinitionKey);
 
   for (const fixture of FIXTURES) {
     const found = keys.some((k) => k === fixture.name);

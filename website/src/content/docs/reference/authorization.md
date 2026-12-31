@@ -13,7 +13,7 @@ each grant one thing:
 |------|----------------|----------|
 | `admin` | Everything: disable and enable definitions; migrate and purge instances; approve, reject and retry deploy requests; edit custom-task settings; promote to other environments | `operator`, `user`, `deployer`, `debugger`, `worker`, `starter`, `viewer` |
 | `operator` | Start and inspect instances; send messages and signals; complete or fail activities; run external-task workers of any task type | `user`, `worker`, `starter`, `viewer` |
-| `user` | The tasklist: list, claim, complete, fail and cancel user tasks | — |
+| `user` | The tasklist: list, claim and complete user tasks, and unclaim or fail one you hold | — |
 | `deployer` | Deploy definitions, directly or by submitting a deploy request, and use the editor | — |
 | `debugger` | Use the instance page's **Debug** mode (step through the journal) | — |
 | `worker` | Run [external-task workers](/fleans/guides/external-workers/) for the task types granted in the token, and nothing else | — |
@@ -21,8 +21,9 @@ each grant one thing:
 | `viewer` | Next release. Read definitions, instances and their variables, deploy requests, the custom-task catalog and lifecycle events, and change nothing: for [dashboards, auditors and monitoring](#read-only-access) | — |
 
 `deployer` and `debugger` add to whatever else the caller has. A token with `operator` and `deployer`
-can do both. `deployer` alone is enough for a CI pipeline that only deploys. `debugger` alone opens no
-page: the instance page needs `operator` (next release: or `viewer`), so give a person `operator` and `debugger`.
+can do both. `deployer` alone is enough for a pipeline that calls `POST /Definitions/deploy` directly; the
+[`fleans` CLI](/fleans/guides/gitops/) also reads the deployed versions, so it needs `operator` too (Next release: or `viewer`). `debugger` alone opens no
+page: the instance page needs `operator` (Next release: or `viewer`), so give a person `operator` and `debugger`.
 
 A signed-in caller with none of these roles gets `403 Forbidden` from every API endpoint and an
 *Access denied* page in the Admin UI. Anonymous API calls still get `401 Unauthorized`.
@@ -33,7 +34,8 @@ A signed-in caller with none of these roles gets `403 Forbidden` from every API 
 
 Fleans reads roles from one claim of the token, `Authentication:RoleClaim`, default `roles`. Each role
 is a separate value of that claim (a JSON array in the token). Role names are case-sensitive: `Admin`
-is not `admin`. Set the same claim name on the API (`Fleans.Api`) and the Admin UI (`Fleans.Web`).
+is not `admin`. Set the same claim name on the API (`Fleans.Api`), the Admin UI (`Fleans.Web`) and
+the MCP server (`Fleans.Mcp`).
 
 ```json
 {
@@ -49,7 +51,7 @@ Environment variable: `Authentication__RoleClaim=roles`.
 ### Identity providers
 
 - **Keycloak** puts realm roles under `realm_access.roles`, which Fleans does not read. Create realm
-  roles `admin`, `operator`, `user`, `deployer`, `debugger`, `worker`, `starter` and `viewer`, then add a **User Realm Role** mapper to the `fleans-api` and
+  roles `admin`, `operator`, `user`, `deployer`, `debugger` and `worker` (Next release: also `starter` and `viewer`), then add a **User Realm Role** mapper to the `fleans-api` and
   `fleans-web` clients with *Token Claim Name* `roles`, *Multivalued* on, and *Add to ID token*,
   *access token* and *userinfo* on. Keycloak also puts only `account` in the access token's `aud`
   by default, which the API and the MCP server reject (`401 invalid_token`). Add an **Audience**
@@ -58,17 +60,17 @@ Environment variable: `Authentication__RoleClaim=roles`.
   to the clients that call the MCP server. A shared client scope with these mappers, set as a
   default scope, saves repeating them per client.
 - **Microsoft Entra ID** sends app roles in the `roles` claim. Define app roles with the values
-  `admin`, `operator`, `user`, `deployer`, `debugger`, `worker`, `starter` and `viewer` on the app registration and assign them to users, groups or service
+  `admin`, `operator`, `user`, `deployer`, `debugger` and `worker` (Next release: also `starter` and `viewer`) on the app registration and assign them to users, groups or service
   principals.
 - **Auth0** needs an Action that copies the user's roles into a claim. If the claim name is
   namespaced (for example `https://fleans/roles`), set `Authentication:RoleClaim` to it.
 
-Service accounts need a role too. A CI pipeline that deploys needs `deployer`. An
+Service accounts need a role too. A CI pipeline that deploys needs `deployer`, plus `operator` when it uses the `fleans` CLI (Next release: or `viewer`). An
 [external-task worker](/fleans/guides/external-workers/) (`Fleans__ExternalTaskWorker__AccessToken`, or
 `Fleans__ExternalTaskWorker__ClientCredentials__*` to [get the token itself](/fleans/guides/external-workers/#1-reach-the-api))
 needs `worker` and a [task-type grant](#external-task-workers) (or `operator`, which may run every task type). Another environment's Admin UI that [promotes](/fleans/guides/deployments/#environments-and-promotion)
 versions here calls `POST /Deployments/requests` and reads `/Definitions/latest` and `/Deployments/requests`,
-so its client-credentials identity needs `deployer` and `operator` (next release: `viewer` is enough instead of `operator`).
+so its client-credentials identity needs `deployer` and `operator` (Next release: `viewer` is enough instead of `operator`).
 
 ## API endpoints
 
@@ -82,16 +84,16 @@ so its client-credentials identity needs `deployer` and `operator` (next release
 | `POST /UserTasks/{id}/claim`, `/complete` | ✓ | ✓ | | ✓ |
 | `POST /UserTasks/{id}/unclaim`, `/fail` | the user holding the claim | ✓ | | ✓ |
 | `POST /UserTasks/{id}/cancel` | | ✓ | | ✓ |
-| `POST /Execution/start`, `/message`, `/signal` — also `starter` (next release) | | ✓ | | ✓ |
+| `POST /Execution/start`, `/message`, `/signal` — also `starter` (Next release) | | ✓ | | ✓ |
 | `POST /Execution/evaluate-conditions` | | ✓ | | ✓ |
 | `POST /Execution/complete-activity`, `/fail-activity` | | ✓ | | ✓ |
-| `GET /Execution/{instanceId}/activities/{activityInstanceId}/variables` — also `viewer` (next release) | | ✓ | | ✓ |
-| `GET /Instances/{id}/state` — also `viewer` (next release) | | ✓ | | ✓ |
-| `GET /Definitions`, `/Definitions/latest`, `/Definitions/{key}/instances`, `/Definitions/{key}/{version}/instances`, `/Definitions/{key}/versions/{from}/migration-preview` — also `viewer` (next release) | | ✓ | | ✓ |
-| `GET /custom-tasks`, `GET /custom-tasks/{taskType}` — also `viewer` (next release) | | ✓ | | ✓ |
-| `GET /Deployments/requests`, `/Deployments/requests/{id}`, `/Deployments/requests/{id}/bpmn` — also `viewer` (next release) | | ✓ | | ✓ |
+| `GET /Execution/{instanceId}/activities/{activityInstanceId}/variables` — also `viewer` (Next release) | | ✓ | | ✓ |
+| `GET /Instances/{id}/state` — also `viewer` (Next release) | | ✓ | | ✓ |
+| `GET /Definitions`, `/Definitions/latest`, `/Definitions/{key}/instances`, `/Definitions/{key}/{version}/instances`, `/Definitions/{key}/versions/{from}/migration-preview` — also `viewer` (Next release) | | ✓ | | ✓ |
+| `GET /custom-tasks`, `GET /custom-tasks/{taskType}` — also `viewer` (Next release) | | ✓ | | ✓ |
+| `GET /Deployments/requests`, `/Deployments/requests/{id}`, `/Deployments/requests/{id}/bpmn` — also `viewer` (Next release) | | ✓ | | ✓ |
 | External-task worker gRPC service (`Subscribe`, `CompleteTask`, `FailTask`, …) — also `worker` | | ✓ | | ✓ |
-| [Lifecycle events](/fleans/guides/lifecycle-events/) gRPC service (`Subscribe`) — also `viewer` (next release) | | ✓ | | ✓ |
+| [Lifecycle events](/fleans/guides/lifecycle-events/) gRPC service (`Subscribe`) — also `viewer` (Next release) | | ✓ | | ✓ |
 | `POST /Definitions/deploy` | | | ✓ | ✓ |
 | `POST /Definitions/disable`, `/enable` | | | | ✓ |
 | `POST /Instances/purge`, `/Instances/{id}/migrate`, `/Instances/migrate` | | | | ✓ |
@@ -201,13 +203,14 @@ shows *Access denied* without going back to the identity provider.
 | Page | Needs |
 |------|-------|
 | Settings | signed in (any role or none) |
-| Workflows, process instances, an instance's page, Deployments, Events, Knowledge | `operator` (next release: or `viewer`) |
+| Home (`/`) | `operator` (Next release: or `viewer`). A user with only `deployer` or `debugger` lands on *Access denied* after sign-in; a deployer can open `/editor` directly |
+| Workflows, process instances, an instance's page, Deployments, Events, Knowledge | `operator` (Next release: or `viewer`) |
 | Editor | `deployer` or `admin` |
 | Custom Tasks (`/admin/custom-tasks`), Environments board (`/deployments/environments`) | `admin` |
 
 Buttons on these pages are hidden from callers without the role they need:
 
-- `operator` or `starter` (next release): **Start** on Workflows; **Send** and **Broadcast** on Events.
+- `operator` or `starter` (Next release): **Start** on Workflows; **Send message** and **Broadcast signal** on Events.
 - `admin`: **Migrate**, **Promote**, **Disable** / **Enable** on Workflows; **Migrate** on an instance
   page; **Environments**, the review note, **Approve**, **Reject** and **Retry deployment** on Deployments.
 - `deployer` or `admin`: **New** and **Edit** on Workflows (they open the editor); **Withdraw** on
@@ -231,12 +234,12 @@ A caller with only the `user` role sees its own work: `GET /UserTasks` lists the
 
 ## MCP server
 
-The MCP server (`Fleans.Mcp`) checks roles per tool, with the same role claim as the API:
+The [MCP server](/fleans/reference/mcp-server/) (`Fleans.Mcp`) checks roles per tool, with the same role claim as the API:
 
 | Tool | Needs |
 |------|-------|
 | `DeployWorkflow` | `deployer` or `admin` |
-| every other tool (list and inspect definitions and instances) | `operator` or `admin` (next release: or `viewer`) |
+| every other tool (list and inspect definitions and instances) | `operator` or `admin` (Next release: or `viewer`) |
 
 A call without the role fails with an *Access denied* tool error.
 
@@ -248,10 +251,10 @@ A call without the role fails with an *Access denied* tool error.
 
 | Symptom | Likely cause |
 |---------|-------------|
-| `403` on every endpoint with a valid token | The token has no `admin`, `operator`, `user` or `deployer` value (`worker` alone opens only the worker gRPC service, `starter` alone only start, message and signal, `viewer` alone only reads) in `Authentication:RoleClaim`. Decode the token and check the claim's name and values. |
+| `403` on every endpoint with a valid token | The token has no `admin`, `operator`, `user` or `deployer` value (`worker` alone opens only the worker gRPC service. Next release: `starter` alone opens only start, message and signal, `viewer` alone only reads) in `Authentication:RoleClaim`. Decode the token and check the claim's name and values. |
 | `403` only on deploy | The caller has no `deployer` (or `admin`) role. |
 | `403` only on disable, enable, migrate or purge | The caller is an `operator`. These need `admin`. |
 | Worker `Subscribe` fails with `PermissionDenied` | The token has only `worker`, and a task type the host registers is missing from `fleans_task_types` (or `Authentication:TaskTypesClaim`). The error names the missing types. |
 | Worker `CompleteTask` fails with `PermissionDenied` | Another identity received the task. Every replica of a worker host must present the same identity: the token's `sub` (with client credentials, the client's service account), or its client id when the token has no `sub`. In practice, give all replicas the same client credentials. |
-| Admin UI shows *Access denied* after sign-in | The ID token or UserInfo has no role. With Keycloak, turn on *Add to ID token* or *Add to userinfo* on the roles mapper. |
+| Admin UI shows *Access denied* after sign-in | The ID token or UserInfo has no role: with Keycloak, turn on *Add to ID token* or *Add to userinfo* on the roles mapper. Or the user has only `deployer` or `debugger`, which don't open the home page: a deployer opens `/editor`. |
 | Roles are in the token but still `403` | The values differ in case (`Admin`), or the roles are nested, like Keycloak's `realm_access.roles`. Fleans reads only one top-level claim. |

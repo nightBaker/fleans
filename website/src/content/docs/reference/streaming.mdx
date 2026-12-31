@@ -47,10 +47,10 @@ The provider name is read once at silo startup from configuration:
 | `Fleans:Streaming:AzureQueue:QueueNames`                | JSON array of strings            | `["fleans-stream-0"…"fleans-stream-7"]` |
 | `Fleans:Streaming:AzureQueue:MessageVisibilityTimeout`  | TimeSpan string (e.g. `00:01:00`) | Azure SDK default (30 s) |
 
-Match is case-insensitive. Any other value throws `ArgumentException` at startup —
-add a new case to `FleanStreamingExtensions.AddFleanStreaming` if you ship another provider.
+Match is case-insensitive. Any other value stops the host at startup: the list is closed, and another
+provider is a change to the Fleans source.
 
-For `azurequeue`, exactly one of `ConnectionString` or `AccountName` must be set.
+For `azurequeue`, set `ConnectionString` or `AccountName`; with both, the connection string is used.
 `ConnectionString` is used for local dev (Azurite). `AccountName` enables Managed Identity
 (`DefaultAzureCredential`) for production Azure deployments.
 
@@ -168,7 +168,7 @@ partially provisioned one), and the producer is idempotent with `acks=all`.
 
 | Gap | Why it hurts | Workaround |
 |---|---|---|
-| At-least-once delivery (offset commit after handler success) | Silo crash between handler success and offset commit → event replays | Safe by design — every consumer routes to a `WorkflowInstance` method guarded by `HasActiveEntry`. **Do not remove that guard.** See [Delivery contract](#delivery-contract--at-least-once) |
+| At-least-once delivery (offset commit after handler success) | Silo crash between handler success and offset commit → event replays | Safe by design — the engine ignores an event it has already handled. See [Delivery contract](#delivery-contract--at-least-once) |
 | Dead-letter topic off by default | A record that keeps failing is dropped after `DeliveryRetryWindow` with only an error log | Set `EnableDeadLetterQueue=true` — see [Poison records](#poison-records-and-the-dead-letter-topic) |
 | One partition per topic | Records are ordered by offset, which Kafka orders only within a partition, so a topic must not be split | Raise `QueueCount` for parallelism — each queue is its own topic. Startup fails on an existing topic with more than one partition; never `kafka-topics --alter --partitions`. See [Tuning throughput](#tuning-throughput) |
 | No schema registry integration | Codec is the Orleans codec; non-Orleans consumers cannot decode the stream | Treat Kafka topics as silo-internal |
@@ -184,7 +184,7 @@ The Azure Queue provider is backed by the Microsoft-maintained `Microsoft.Orlean
 |---|---|
 | Managed Identity (`AccountName` path) | ✅ Covered — uses `DefaultAzureCredential` |
 | Message retry / poison-message handling | ⚠️ No dead-letter queue — an event whose delivery keeps failing is retried for `Fleans:Streaming:MaxEventDeliveryTime` and then skipped, as with Redis. Alert on the subscriber's error logs |
-| OTLP monitoring | ✅ Covered — Orleans Streams telemetry emitted via `Orleans.Telemetry`; no extra wiring needed |
+| OTLP monitoring | ✅ Covered — the `orleans-streams-*` metrics of the `Microsoft.Orleans` meter; no extra wiring needed |
 | Managed Identity token rotation | ✅ `DefaultAzureCredential` handles refresh transparently |
 | Cross-queue message ordering | ⚠️ Per-queue FIFO only — ordering across the 8 default `fleans-stream-*` queues is not guaranteed (same trade-off as Kafka partitions) |
 
@@ -427,13 +427,13 @@ Throughput across the queue-backed providers is governed by two independent clas
 |---|---|---|
 | `Fleans__Streaming__PollPeriod` | `00:00:00.100` (Orleans default) | How often each pulling agent reads its queue. A stream event waits up to one period before delivery, so it bounds the per-hop latency of custom tasks and read-model updates. A shorter period lowers that wait and polls the backend (Redis, Kafka, Azure Queue) more often. Must be a positive `TimeSpan`. |
 
-Script tasks and conditions are not affected: they do not travel on a stream.
+C# script tasks and conditions are not affected: they do not travel on a stream. Script tasks in another format (JavaScript) are custom tasks, and do.
 
 ### Delivery window and Redis trimming
 
 | Knob | Default | What it does |
 |---|---|---|
-| `Fleans__Streaming__MaxEventDeliveryTime` | `00:06:00` | How long a silo keeps retrying one stream event before skipping it for good. Nothing is logged when an event is skipped and the instance stays stuck, so the window must be longer than your slowest custom task. Set the same value on engine silos and plugin hosts. Must be a positive `TimeSpan`. |
+| `Fleans__Streaming__MaxEventDeliveryTime` | `00:06:00` | How long a silo keeps retrying one stream event before skipping it for good. Nothing is logged when an event is skipped and the instance stays stuck, so the window must be longer than your slowest custom task. Set the same value on every engine silo. Must be a positive `TimeSpan`. |
 | `Fleans__Streaming__Redis__MaxStreamLength` | `100000` | Maximum entries kept per Redis stream (one stream per queue). Redis trims by length whether or not an entry was delivered, so a backlog longer than this loses events. Size it above the largest backlog you expect (peak events per second per queue × the longest consumer outage) with headroom; memory grows with length × `TotalQueueCount`. |
 
 The trade-off of a long window: a subscriber that keeps failing holds its queue for the whole window before the event is dropped (or, on Kafka with `EnableDeadLetterQueue`, dead-lettered).

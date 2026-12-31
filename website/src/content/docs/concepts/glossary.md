@@ -26,7 +26,7 @@ The terms below are used throughout this site. Each links to the page that expla
 | `Worker` | script execution, conditional-start evaluation and the read-model projector |
 | `Api` | nothing — runs the REST API and the external-worker gRPC endpoint as an Orleans client |
 
-**Host / workload** — one deployable process. The images are `fleans-api` (the engine host, any role), `fleans-worker` (Worker role only), `fleans-web` (admin UI) and `fleans-mcp`. Deployments name them after their role: in the Compose bundle the services are `fleans-core`, `fleans-worker`, `fleans-management` (the admin UI) and `fleans-mcp`.
+**Host / workload** — one deployable process. The images are `fleans-api` (the engine host, any role), `fleans-worker` (defaults to the Worker role), `fleans-web` (admin UI) and `fleans-mcp`. Deployments name them after their role: in the Compose bundle the services are `fleans-core`, `fleans-worker`, `fleans-management` (the admin UI) and `fleans-mcp`.
 
 **Reminder** — a durable Orleans timer kept in the reminder store (Redis or PostgreSQL). BPMN timers are reminders.
 

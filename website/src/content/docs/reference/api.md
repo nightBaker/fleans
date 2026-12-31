@@ -7,7 +7,7 @@ sidebar:
 
 All paths below are relative to the API base URL. The examples use `http://localhost:8081`, where the [Quick Start](/fleans/guides/quick-start/) Compose bundle serves the API (the admin UI is on `http://localhost:8080`); on your own deployment, use its API host instead.
 
-Request bodies are JSON; property names in requests are case-insensitive (`WorkflowId` and `workflowId` both work). Responses use camelCase property names (`workflowInstanceId`), and paginated responses wrap their rows in `items`. Endpoints are grouped by controller: `/Definitions/*` (deploy, disable, enable, list), `/Execution/*` (start, message, signal, complete-activity, fail-activity, evaluate-conditions), `/Instances/*` (state, purge, migrate), `/UserTasks/*`, `/Deployments/*` (deployment requests) and `/custom-tasks/*` (the custom-task catalog). With authentication on, each endpoint also needs a role (`admin`, `operator`, `user` or `deployer`) — see [Authorization (roles)](/fleans/reference/authorization/#api-endpoints). The old `/Workflow/*` prefix was removed when the controller was split (see [PR #614](https://github.com/nightBaker/fleans/pull/614)) and now returns `404`.
+Request bodies are JSON; property names in requests are case-insensitive (`WorkflowId` and `workflowId` both work). Responses use camelCase property names (`workflowInstanceId`), and paginated responses wrap their rows in `items`. Endpoints are grouped by controller: `/Definitions/*` (deploy, disable, enable, list), `/Execution/*` (start, message, signal, complete-activity, fail-activity, evaluate-conditions), `/Instances/*` (state, purge, migrate), `/UserTasks/*`, `/Deployments/*` (deployment requests) and `/custom-tasks/*` (the custom-task catalog). With authentication on, each endpoint also needs a role (`admin`, `operator`, `user` or `deployer`; Next release: also `starter` or `viewer`) — see [Authorization (roles)](/fleans/reference/authorization/#api-endpoints). The old `/Workflow/*` prefix was removed when the controller was split (see [PR #614](https://github.com/nightBaker/fleans/pull/614)) and now returns `404`.
 
 | Endpoint | Method | Body |
 |---|---|---|
@@ -277,7 +277,7 @@ Content-Type: application/json
 
 Pinning the version does not make the start safe to repeat: every `POST /Execution/start` creates a new instance, so sending the same request again after a lost response or a `202` starts a second one. Look for the instance first: by the id a `202` returned, or by your business id (`GET /Definitions/my-process/instances?businessId=order-123`). That list runs slightly behind, so an empty answer right after a failed request does not prove that nothing started. When a start must happen once, use a message start event and send the message with an [`IdempotencyKey`](#retrying-a-message); it starts the latest version, not a pinned one.
 
-The instance runs that version even when a newer one has been deployed since. Its `processDefinitionId` on `GET /Instances/{id}/state` and `GET /Definitions/{key}/instances` is the one you sent. The responses and the timeout are the same as for a start by key, and so is the permission (operator role):
+The instance runs that version even when a newer one has been deployed since. Its `processDefinitionId` on `GET /Instances/{id}/state` and `GET /Definitions/{key}/instances` is the one you sent. The responses and the timeout are the same as for a start by key, and so is the permission (`operator` role; Next release: or `starter`):
 
 | Case | Response |
 |---|---|
