@@ -191,6 +191,16 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                     _state.State.Status = MessageSubscriptionStatus.Delivering;
                     break;
 
+                // The same while the subscriber's own delivery is in flight: a foreign send is not
+                // refused as concurrent (409), which would tell the caller that the key is taken. A send
+                // for the subscriber buffered meanwhile is not foreign: it is refused, so the caller
+                // retries it once that subscriber takes the key.
+                case MessageSubscriptionStatus.Delivering
+                    when businessId is not null && _state.State.Subscription!.BusinessId != businessId
+                         && _state.State.Pending?.Subscription.BusinessId != businessId:
+                    LogDeliveryBusinessIdMismatch(grainKey);
+                    return null;
+
                 case MessageSubscriptionStatus.Delivering:
                     throw new InvalidOperationException(
                         $"Concurrent delivery: grain '{grainKey}' is already delivering.");

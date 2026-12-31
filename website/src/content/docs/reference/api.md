@@ -258,11 +258,11 @@ Content-Type: application/json
 
 Since v1.0.4-beta.
 
-`WorkflowId` always starts the latest version. If a new version is deployed between the moment a client looks the process up and the moment it starts it, the client gets the new version. A client that records which version it started, retries a start, or keeps starting an older version while a new one is being checked can pin the version with `ProcessDefinitionId`, as Camunda 7 clients do with `POST /process-definition/{id}/start`:
+`WorkflowId` always starts the latest version. If a new version is deployed between the moment a client looks the process up and the moment it starts it, the client gets the new version. A client that records which version it started, or keeps starting an older version while a new one is being checked, can pin the version with `ProcessDefinitionId`, as Camunda 7 clients do with `POST /process-definition/{id}/start`:
 
 1. Look up the version's id: `GET /Definitions?filters=ProcessDefinitionKey==my-process&sorts=-Version&pageSize=1` returns the latest version, with its `processDefinitionId`.
 2. Store that id with your own record, such as the order.
-3. Start it, and on a retry start it again with the same id:
+3. Start it with that id:
 
 ```json
 POST /Execution/start
@@ -274,6 +274,8 @@ Content-Type: application/json
   "BusinessId": "order-123"
 }
 ```
+
+Pinning the version does not make the start safe to repeat: every `POST /Execution/start` creates a new instance, so sending the same request again after a lost response or a `202` starts a second one. Look for the instance first: by the id a `202` returned, or by your business id (`GET /Definitions/my-process/instances?businessId=order-123`). That list runs slightly behind, so an empty answer right after a failed request does not prove that nothing started. When a start must happen once, use a message start event and send the message with an [`IdempotencyKey`](#retrying-a-message); it starts the latest version, not a pinned one.
 
 The instance runs that version even when a newer one has been deployed since. Its `processDefinitionId` on `GET /Instances/{id}/state` and `GET /Definitions/{key}/instances` is the one you sent. The responses and the timeout are the same as for a start by key, and so is the permission (operator role):
 
@@ -332,6 +334,7 @@ Content-Type: application/json
 - **400** — `CorrelationKeys` together with `CorrelationKey`, empty, with a blank name or value, containing `businessId`, or with one entry and no `BusinessId` (ProblemDetails)
 - **400** — a blank `IdempotencyKey`, or one that makes `MessageName` + `/` + the URL-escaped key longer than 1024 characters (ProblemDetails)
 - **404** — `{"error": "No subscription or start event found for message 'payment-received'"}` — no workflow instance is waiting for this message and correlation key, and no enabled process has a message start event for it
+- **409** — a delivery to the instance waiting on this message and correlation key is still running (ProblemDetails, `detail`: `Concurrent delivery: …`). It takes well under a second: send the request again, with the same `IdempotencyKey` if it has one. A `BusinessId` that matches neither the waiting instance nor one that started waiting during that delivery gets the same answer as no subscription, never this `409`
 
 #### Scoping a message to a business id
 

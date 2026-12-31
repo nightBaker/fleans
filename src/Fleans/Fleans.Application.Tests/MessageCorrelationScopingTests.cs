@@ -118,6 +118,77 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
     }
 
     [TestMethod]
+    public async Task SingleKey_ForeignBusinessId_WhileTheOwnersDeliveryIsInFlight_IsNotDelivered()
+    {
+        // Arrange — ORDER-A waits on sign-9, and a send from another business object arrives while
+        // ORDER-A's own delivery is in flight
+        await Deploy("single-biz-inflight", "signActionId");
+        var a = await Start("single-biz-inflight", "ORDER-A", signActionId: "sign-9");
+        await AssertWaiting(a);
+        var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.BuildForValue(MessageName, MessageCorrelationValue.Single("sign-9")));
+        bool? foreignDelivered = null;
+        MessageDeliveryFaults.FailNextDeliveryBeforeApply(a,
+            during: async () => foreignDelivered = (await CommandService.SendMessage(
+                MessageName, "sign-9", new ExpandoObject(), businessId: "ORDER-X")).Delivered,
+            error: () => new TimeoutException("Injected failure before apply"));
+
+        // Act
+        await Assert.ThrowsExactlyAsync<TimeoutException>(
+            () => correlation.DeliverMessage(new ExpandoObject(), "send-1", "ORDER-A").AsTask());
+
+        // Assert — the same outcome as no subscription, not "Concurrent delivery" (409), so the
+        // caller cannot tell that another business id's instance waits on the key (#1238)
+        Assert.AreEqual(false, foreignDelivered);
+        await AssertWaiting(a);
+        var own = await CommandService.SendMessage(MessageName, "sign-9", new ExpandoObject(), businessId: "ORDER-A");
+        Assert.IsTrue(own.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(a))!.IsCompleted);
+    }
+
+    [TestMethod]
+    public async Task SingleKey_BusinessIdOfTheBufferedSubscriber_WhileAnothersDeliveryIsInFlight_IsRefusedAsConcurrent()
+    {
+        // Arrange — while ORDER-A's delivery is in flight, ORDER-B starts waiting on the same key
+        // (its subscribe is buffered) and a send for ORDER-B arrives. The delivery's first attempt
+        // fails transiently, so its retry completes ORDER-A.
+        await Deploy("single-biz-buffered", "signActionId");
+        var a = await Start("single-biz-buffered", "ORDER-A", signActionId: "sign-10");
+        await AssertWaiting(a);
+        var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
+            MessageCorrelationKey.BuildForValue(MessageName, MessageCorrelationValue.Single("sign-10")));
+        Guid b = default;
+        InvalidOperationException? refusal = null;
+        MessageDeliveryFaults.FailNextDeliveryBeforeApply(a,
+            during: async () =>
+            {
+                b = await Start("single-biz-buffered", "ORDER-B", signActionId: "sign-10");
+                await AssertWaiting(b);
+                try
+                {
+                    await CommandService.SendMessage(MessageName, "sign-10", new ExpandoObject(), businessId: "ORDER-B");
+                }
+                catch (InvalidOperationException e)
+                {
+                    refusal = e;
+                }
+            },
+            error: () => new Orleans.Runtime.OrleansException("Injected transient failure"));
+
+        // Act
+        var receiver = await correlation.DeliverMessage(new ExpandoObject(), "send-1", "ORDER-A");
+
+        // Assert — refused (409), not "nobody waits" (404 or a new instance), and a retry reaches ORDER-B
+        Assert.AreEqual(a, receiver);
+        Assert.IsNotNull(refusal, "a send for a waiting instance must not be reported undelivered");
+        StringAssert.Contains(refusal.Message, "Concurrent delivery");
+        await AssertWaiting(b);
+        var retried = await CommandService.SendMessage(MessageName, "sign-10", new ExpandoObject(), businessId: "ORDER-B");
+        Assert.IsTrue(retried.Delivered);
+        Assert.IsTrue((await QueryService.GetStateSnapshot(b))!.IsCompleted);
+    }
+
+    [TestMethod]
     public async Task BusinessIdOnlyKey_CorrelatesByBusinessIdAlone()
     {
         // Arrange
