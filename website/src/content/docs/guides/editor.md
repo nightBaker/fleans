@@ -52,7 +52,6 @@ The palette offers every BPMN element. The engine rejects at deploy most of the 
 receive and business-rule tasks, message end events, a task with two outgoing flows), but a few
 unsupported elements, such as an ad-hoc sub-process, are **silently dropped** with their sequence flows —
 check [BPMN Support](/fleans/concepts/bpmn-support/) before you use an element. A few shapes
-
 deploy cleanly and then simply wait, because they expect someone outside the engine:
 
 - a plain task, a manual task, or a service task with no type waits for `POST /Execution/complete-activity`;

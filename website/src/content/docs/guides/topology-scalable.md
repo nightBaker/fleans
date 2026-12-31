@@ -29,7 +29,6 @@ already know you need this one.
 | `fleans-api` | `fleans-api` · `Api` | REST and the gRPC endpoint custom-task workers connect to — an Orleans client with no grains; the [admission limit](/fleans/reference/configuration/#admission-control) answers `429` when the cluster is saturated | requests per second, CPU |
 | `fleans-core` | `fleans-api` · `Core` | workflow instances, message and signal correlation, timers; conditions run in process | CPU, `fleans.journal.append.duration` |
 | `fleans-worker` | `fleans-worker` · `Worker` (the Helm chart runs the `fleans-api` image with `Fleans__Role=Worker`) | script tasks (stateless workers) and the read-model projector | CPU (watch `fleans.projection.lag`, but don't scale out on it: busy projector buckets don't move to new silos) |
-
 | `fleans-plugins` | `fleans-plugins` (not a silo) | custom tasks on a gRPC worker — REST Caller, Camunda external tasks, or your own image | CPU |
 | `fleans-web`, `fleans-mcp` | `fleans-web`, `fleans-mcp` | admin UI, MCP server; read the replica | manual |
 
@@ -347,7 +346,6 @@ ports on `127.0.0.1` only and refuses to start without a generated `POSTGRES_PAS
 other machines, turn on [authentication](/fleans/reference/authentication/) first and then drop the
 `127.0.0.1:` prefix — see the bundle's [`FLEANS_BIND_ADDRESS` and `AUTH_ALLOW_ANONYMOUS`](/fleans/guides/self-host-docker-compose/#2-run-the-stack).
 Scale a
-
 silo role with `docker compose up -d --scale fleans-core=3` (the silos publish no host ports).
 
 ## Sizing and scaling

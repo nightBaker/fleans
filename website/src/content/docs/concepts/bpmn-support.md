@@ -117,7 +117,6 @@ This page is the canonical coverage matrix for BPMN 2.0 elements in Fleans. Ever
 | Sequence Flow | `<bpmn:sequenceFlow>` | ✅ | `ParseSequenceFlows` | every fixture | Every flow needs an `id`. `<conditionExpression>` and `default="…"` are honoured on flows leaving a gateway. Only a gateway may split or route by condition: a task or event with more than one outgoing flow, or with a conditional or default outgoing flow, is rejected at deploy — add a gateway after it. See [Gateways, Timers and Signals](/fleans/guides/gateways-and-conditions/). |
 | Message Flow | `<bpmn:messageFlow>` | ❌ | — | — | Cross-pool messaging not implemented. |
 | Association | `<bpmn:association>` | ⚠️ | `ParseActivities` | [#24-compensation](https://github.com/nightBaker/fleans/tree/main/tests/manual/24-compensation-event/) | Read only to link a compensation boundary event to its handler. Annotation-to-flow links are ignored. |
-
 | Data Association | `<bpmn:dataInputAssociation>` / `<bpmn:dataOutputAssociation>` | ❌ | — | — | Data-object flow links not parsed. |
 
 ### Swimlanes and Artifacts

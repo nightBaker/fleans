@@ -279,7 +279,6 @@ docker run -d --name fleans-worker --restart on-failure --network host \
 docker run -d --name fleans-web --restart on-failure --network host \
   --env-file fleans.env \
   -e Authentication__ClientId=fleans-web -e Authentication__ClientSecret=change-me \
-
   ghcr.io/nightbaker/fleans-web:1.0.5-beta
 ```
 

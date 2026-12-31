@@ -253,6 +253,5 @@ A call without the role fails with an *Access denied* tool error.
 | `403` only on disable, enable, migrate or purge | The caller is an `operator`. These need `admin`. |
 | Worker `Subscribe` fails with `PermissionDenied` | The token has only `worker`, and a task type the host registers is missing from `fleans_task_types` (or `Authentication:TaskTypesClaim`). The error names the missing types. |
 | Worker `CompleteTask` fails with `PermissionDenied` | Another identity received the task. Every replica of a worker host must present the same identity: the token's `sub` (with client credentials, the client's service account), or its client id when the token has no `sub`. In practice, give all replicas the same client credentials. |
-
 | Admin UI shows *Access denied* after sign-in | The ID token or UserInfo has no role. With Keycloak, turn on *Add to ID token* or *Add to userinfo* on the roles mapper. |
 | Roles are in the token but still `403` | The values differ in case (`Admin`), or the roles are nested, like Keycloak's `realm_access.roles`. Fleans reads only one top-level claim. |

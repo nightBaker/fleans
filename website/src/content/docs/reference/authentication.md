@@ -198,7 +198,6 @@ Sign-in is on when **both** `Authority` and `ClientId` are set (same key namespa
 |-----|----------|---------|-------------|
 | `Authority` | Yes (to enable auth) | *(absent — starts only in `Development` or with `AllowAnonymous=true`)* | OIDC issuer URL. |
 | `ClientId` | Yes when `Authority` is set | *(absent)* | OAuth client id registered with the IdP. Must be a confidential client. An `Authority` without it fails startup. |
-
 | `ClientSecret` | Yes when auth on | — | Confidential-client secret. Use `dotnet user-secrets` in dev; env var `Authentication__ClientSecret` (or a Secret/Key Vault binding) in prod. **Never commit.** |
 | `RequireHttpsMetadata` | No | `true` | Set to `false` only for local Keycloak dev mode (HTTP). |
 | `CookieExpireMinutes` | No | `60` | Sliding session cookie lifetime. Mirror the IdP's access-token / management-page session lifetime so admin sessions in the UI and tokens used against the API don't drift apart. |

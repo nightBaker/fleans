@@ -113,7 +113,6 @@ objects are `core-fleans`, `fleans-core`, `fleans-web` and so on.
 | PostgreSQL — StatefulSet + Service + password Secret | `<fullname>-postgres` | `postgres:16` · 5432 | `postgres.enabled=true` |
 | Redis — StatefulSet + Service + password Secret | `<fullname>-redis` | `redis:7-alpine` · 6379 | `redis.enabled=true` |
 | NetworkPolicies — Redis, PostgreSQL, Core pods (and Worker pods with `worker.enabled`) | `<fullname>-redis`, `-postgres`, `-core`, `-worker` | — | `networkPolicy.enabled=true` |
-
 | Silo ServiceAccount + Role + RoleBinding | `<fullname>-silo` | — | `clustering.kubernetes.enabled=true` |
 | Ingress (to the admin UI only) | `<fullname>` | — | `ingress.enabled=false` |
 | HorizontalPodAutoscaler / KEDA `ScaledObject` | per silo Deployment | — | `*.autoscaling.enabled=false` |
@@ -141,7 +140,6 @@ on the install command line via `--set` or pass a `-f my-values.yaml` overlay.
 | `core.replicas` | `1` | Number of Core silos. |
 | `core.resources.requests` | `cpu: 250m, memory: 512Mi` | Right-sized for ~10 active workflows; bump for higher throughput. |
 | `core.resources.limits.memory` | `1Gi` | Hard cap. It covers the silo **and** its [expression processes](/fleans/reference/configuration/#expression-isolation), which run inside the same pod: size it as silo + `Processes` × (`MemoryLimitMegabytes` + about 30 MB), up to 316 MB extra with the defaults. Raise the limit when you raise either setting, or the whole silo is OOM-killed. The same applies to `worker.resources`. |
-
 | `api.enabled` | `false` | Set `true` to add `<fullname>-api`: REST only (`Fleans__Role=Api`), an Orleans client with no grains, behind its own Service. Scales REST apart from the silos. |
 | `api.replicas` | `2` | REST-only replicas when `api.enabled=true`. |
 | `worker.enabled` | `false` | Set `true` to run script tasks and the read-model projector on their own pods. While `false`, the core silos run them. |
