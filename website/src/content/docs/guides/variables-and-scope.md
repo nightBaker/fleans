@@ -22,8 +22,8 @@ Types that round-trip cleanly:
   and the persisted state produce; a script can assign an `int` or a `decimal` (`1.5m`), but after
   the instance is reloaded the value is a `long` or `double` again. Don't mix `double` and
   `decimal` in an expression — it fails at run time.
-- Strings. A string in ISO 8601 date-time form sent through the API becomes a `DateTime`, also
-  inside nested objects — see [Date-time values](/fleans/reference/api/#date-time-values-in-variables).
+- Strings. A string in ISO 8601 date-time form sent through the API becomes a `DateTime` (in UTC
+  when the string has an offset or `Z`), also inside nested objects — see [Date-time values](/fleans/reference/api/#date-time-values-in-variables).
   A date without a time stays a string.
 - Booleans
 - Nested objects (you can build a tree by assigning one ExpandoObject's field to another)

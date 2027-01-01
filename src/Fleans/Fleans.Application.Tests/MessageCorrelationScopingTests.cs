@@ -384,9 +384,9 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
             MessageName, null, vars, correlationKeys: Keys(("signActionId", "s"))));
     }
 
-    /// <summary>Request variables as <c>VariableConverter</c> hands them to the engine: parsed by Newtonsoft's defaults.</summary>
+    /// <summary>Request variables as <c>VariableConverter</c> hands them to the engine.</summary>
     private static ExpandoObject RestVariables(string json)
-        => Newtonsoft.Json.JsonConvert.DeserializeObject<ExpandoObject>(json)!;
+        => VariableJson.Deserialize(json);
 
     private static Dictionary<string, string> Keys(params (string Name, string Value)[] keys)
         => keys.ToDictionary(k => k.Name, k => k.Value);

@@ -6,7 +6,7 @@
 @using Microsoft.FluentUI.AspNetCore.Components
 @using System.Dynamic
 @using System.Text.Json
-@using Newtonsoft.Json
+@using Fleans.Domain
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<Events> L
 @inject IWorkflowCommandService CommandService
@@ -267,7 +267,7 @@
                     return;
                 }
 
-                variables = JsonConvert.DeserializeObject<ExpandoObject>(variablesJson)!;
+                variables = VariableJson.Deserialize(variablesJson);
             }
             catch (Exception ex) when (ex is System.Text.Json.JsonException or Newtonsoft.Json.JsonException)
             {

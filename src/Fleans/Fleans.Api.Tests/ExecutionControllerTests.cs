@@ -108,6 +108,21 @@ public class ExecutionControllerTests
     }
 
     [TestMethod]
+    public async Task CompleteActivity_DateTimeWithAnOffset_IsPassedAsUtc()
+    {
+        // Act (#1273)
+        await _controller.CompleteActivity(
+            new CompleteActivityRequest(InstanceId, "charge", new() { ["paidAt"] = "2026-12-18T15:00:00+05:00" }));
+
+        // Assert
+        await _commands.Received(1).CompleteActivity(InstanceId, "charge", Arg.Is<ExpandoObject>(v =>
+            IsUtc(((IDictionary<string, object?>)v)["paidAt"], new DateTime(2026, 12, 18, 10, 0, 0))));
+    }
+
+    private static bool IsUtc(object? value, DateTime expected)
+        => value is DateTime { Kind: DateTimeKind.Utc } dateTime && dateTime == expected;
+
+    [TestMethod]
     public async Task CompleteActivity_WithoutActivityInstanceId_CompletesByActivityId()
     {
         // Act

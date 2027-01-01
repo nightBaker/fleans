@@ -41,6 +41,21 @@ public class ExpressionHostProtocolTests
         Assert.AreEqual(stream.Length, stream.Position);
     }
 
+    [TestMethod]
+    public void ReadResponse_DateTimeWithAnOffset_IsReadAsUtc()
+    {
+        // Arrange — a script that assigns a date-time string (#1273)
+        var frame = ExpressionHostProtocol.Success("2026-12-18T15:00:00+05:00");
+
+        // Act
+        var response = ExpressionHostProtocol.ReadResponse(frame[4..], ExpressionHostProtocol.ReadValue);
+
+        // Assert
+        var value = Assert.IsInstanceOfType<DateTime>(response.Result);
+        Assert.AreEqual(new DateTime(2026, 12, 18, 10, 0, 0), value);
+        Assert.AreEqual(DateTimeKind.Utc, value.Kind);
+    }
+
     private static void AssertFrame(Stream stream, string json)
     {
         Span<byte> header = stackalloc byte[4];
