@@ -253,6 +253,8 @@ if (authEnabled)
 // Always on: pages carry [Authorize(Policy = ...)] (#720), which endpoint routing refuses to run
 // without this middleware. With auth off the policies allow everyone.
 app.UseAuthorization();
+if (authEnabled)
+    app.Services.GetRequiredService<ProcessAccess>().LogStartup();
 
 app.MapStaticAssets();
 // A real HTTP response is required to write a cookie; an interactive Blazor circuit

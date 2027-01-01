@@ -31,14 +31,14 @@ public class MessageEffectHandlerTests
         context.GrainFactory.Returns(grainFactory);
 
         var handler = new MessageEffectHandler(Substitute.For<ILogger<MessageEffectHandler>>());
-        var effect = new SubscribeMessageEffect(messageName, correlationKey, workflowInstanceId, activityId, hostActivityInstanceId);
+        var effect = new SubscribeMessageEffect(messageName, correlationKey, workflowInstanceId, activityId, hostActivityInstanceId, "orders");
 
         // Act
         await handler.HandleAsync(effect, context);
 
         // Assert
         await context.Received(1).PersistStateAsync();
-        await corrGrain.Received(1).Subscribe(workflowInstanceId, activityId, hostActivityInstanceId);
+        await corrGrain.Received(1).Subscribe(workflowInstanceId, activityId, hostActivityInstanceId, "orders");
     }
 
     [TestMethod]
@@ -58,12 +58,12 @@ public class MessageEffectHandlerTests
         var grainKey = MessageCorrelationKey.Build(messageName, correlationKey);
         grainFactory.GetGrain<IMessageCorrelationGrain>(grainKey, null)
             .Returns(corrGrain);
-        corrGrain.When(g => g.Subscribe(workflowInstanceId, activityId, hostActivityInstanceId))
+        corrGrain.When(g => g.Subscribe(workflowInstanceId, activityId, hostActivityInstanceId, "orders"))
             .Do(_ => throw new Exception("connection failed"));
         context.GrainFactory.Returns(grainFactory);
 
         var handler = new MessageEffectHandler(Substitute.For<ILogger<MessageEffectHandler>>());
-        var effect = new SubscribeMessageEffect(messageName, correlationKey, workflowInstanceId, activityId, hostActivityInstanceId);
+        var effect = new SubscribeMessageEffect(messageName, correlationKey, workflowInstanceId, activityId, hostActivityInstanceId, "orders");
 
         // Act
         await handler.HandleAsync(effect, context);

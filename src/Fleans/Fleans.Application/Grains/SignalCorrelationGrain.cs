@@ -37,7 +37,8 @@ public partial class SignalCorrelationGrain : Grain, ISignalCorrelationGrain
         _logger = logger;
     }
 
-    public async ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId)
+    public async ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId,
+        string processDefinitionKey)
     {
         var signalName = SignalName;
 
@@ -46,7 +47,7 @@ public partial class SignalCorrelationGrain : Grain, ISignalCorrelationGrain
         {
             if (!_state.State.AddSubscription(
                     new SignalSubscription(workflowInstanceId, activityId, hostActivityInstanceId)
-                        { SignalName = signalName }))
+                        { SignalName = signalName, ProcessDefinitionKey = processDefinitionKey }))
             {
                 LogDuplicateSubscription(signalName, workflowInstanceId, activityId);
                 return;
@@ -148,7 +149,8 @@ public partial class SignalCorrelationGrain : Grain, ISignalCorrelationGrain
         {
             var items = page
                 .Select(sub => new SignalDeliveryItem(
-                    sub.WorkflowInstanceId, sub.ActivityId, sub.HostActivityInstanceId, $"signal:{Guid.NewGuid():N}"))
+                    sub.WorkflowInstanceId, sub.ActivityId, sub.HostActivityInstanceId, $"signal:{Guid.NewGuid():N}",
+                    sub.ProcessDefinitionKey))
                 .ToList();
             try
             {
@@ -174,7 +176,8 @@ public partial class SignalCorrelationGrain : Grain, ISignalCorrelationGrain
     {
         var signalName = SignalName;
         await RestoreSubscriptions(signalName, items
-            .Select(i => new SignalSubscription(i.WorkflowInstanceId, i.ActivityId, i.HostActivityInstanceId) { SignalName = signalName })
+            .Select(i => new SignalSubscription(i.WorkflowInstanceId, i.ActivityId, i.HostActivityInstanceId)
+                { SignalName = signalName, ProcessDefinitionKey = i.ProcessDefinitionKey })
             .ToList());
     }
 

@@ -21,7 +21,7 @@ public partial class UserTaskGrain : Grain, IUserTaskGrain
         _state = state;
     }
 
-    public async Task Register(Guid workflowInstanceId, string activityId,
+    public async Task Register(Guid workflowInstanceId, string processDefinitionKey, string activityId,
         string? assignee, IReadOnlyList<string> candidateGroups,
         IReadOnlyList<string> candidateUsers, IReadOnlyList<string>? expectedOutputVariables)
     {
@@ -33,6 +33,7 @@ public partial class UserTaskGrain : Grain, IUserTaskGrain
         var activityInstanceId = this.GetPrimaryKey();
         _state.State.ActivityInstanceId = activityInstanceId;
         _state.State.WorkflowInstanceId = workflowInstanceId;
+        _state.State.ProcessDefinitionKey = processDefinitionKey;
         _state.State.ActivityId = activityId;
         _state.State.Assignee = assignee;
         _state.State.CandidateGroups = candidateGroups;

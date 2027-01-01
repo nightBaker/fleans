@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Fleans.ServiceDefaults.Authorization;
 
@@ -59,6 +60,17 @@ public static class FleansPolicies
     public const string RequireWorker = nameof(RequireWorker);
     public const string RequireStart = nameof(RequireStart);
     public const string RequireViewer = nameof(RequireViewer);
+
+    // Also pass for a caller holding the role for some processes only (#1269). An endpoint that
+    // names one must check the process against ProcessAccess.ScopeOf; the policies above keep
+    // requiring the global role.
+    public const string RequireAdminOfProcess = nameof(RequireAdminOfProcess);
+    public const string RequireOperatorOfProcess = nameof(RequireOperatorOfProcess);
+    public const string RequireUserOfProcess = nameof(RequireUserOfProcess);
+    public const string RequireDeployOfProcess = nameof(RequireDeployOfProcess);
+    public const string RequireDebugOfProcess = nameof(RequireDebugOfProcess);
+    public const string RequireStartOfProcess = nameof(RequireStartOfProcess);
+    public const string RequireViewerOfProcess = nameof(RequireViewerOfProcess);
 }
 
 public static class FleansAuthorizationExtensions
@@ -78,31 +90,51 @@ public static class FleansAuthorizationExtensions
     public static AuthorizationBuilder AddFleansRolePolicies(
         this IServiceCollection services, IConfiguration configuration, bool authEnabled)
     {
-        var builder = services.AddAuthorizationBuilder();
-        if (!authEnabled)
-        {
-            builder.AddPolicy(FleansPolicies.RequireAdmin, AllowAll);
-            builder.AddPolicy(FleansPolicies.RequireOperator, AllowAll);
-            builder.AddPolicy(FleansPolicies.RequireUser, AllowAll);
-            builder.AddPolicy(FleansPolicies.RequireDeploy, AllowAll);
-            builder.AddPolicy(FleansPolicies.RequireDebug, AllowAll);
-            builder.AddPolicy(FleansPolicies.RequireWorker, AllowAll);
-            builder.AddPolicy(FleansPolicies.RequireStart, AllowAll);
-            builder.AddPolicy(FleansPolicies.RequireViewer, AllowAll);
-            return builder;
-        }
+        services.AddSingleton(sp => new ProcessAccess(
+            configuration, authEnabled, sp.GetRequiredService<ILogger<ProcessAccess>>()));
 
+        var builder = services.AddAuthorizationBuilder();
         var roleClaim = ResolveRoleClaim(configuration);
-        builder.AddPolicy(FleansPolicies.RequireAdmin, Require(roleClaim, FleansRoles.Admin));
-        builder.AddPolicy(FleansPolicies.RequireOperator, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator));
-        builder.AddPolicy(FleansPolicies.RequireUser, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.User));
-        builder.AddPolicy(FleansPolicies.RequireDeploy, Require(roleClaim, FleansRoles.Admin, FleansRoles.Deployer));
-        builder.AddPolicy(FleansPolicies.RequireDebug, Require(roleClaim, FleansRoles.Admin, FleansRoles.Debugger));
-        builder.AddPolicy(FleansPolicies.RequireWorker, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Worker));
-        builder.AddPolicy(FleansPolicies.RequireStart, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Starter));
-        builder.AddPolicy(FleansPolicies.RequireViewer, Require(roleClaim, FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Viewer));
+        foreach (var (policy, roles) in PolicyRoles)
+            builder.AddPolicy(policy, authEnabled ? Require(roleClaim, roles) : AllowAll);
+
+        services.AddOptions<AuthorizationOptions>().Configure<ProcessAccess>((options, access) =>
+        {
+            foreach (var (processPolicy, policy) in ProcessPolicies)
+                options.AddPolicy(processPolicy, authEnabled ? RequireOfProcess(access, policy) : AllowAll);
+        });
         return builder;
     }
+
+    /// <summary>The roles that satisfy each policy, the one table behind the policies and <see cref="ProcessAccess"/>.</summary>
+    private static readonly Dictionary<string, string[]> PolicyRoles = new()
+    {
+        [FleansPolicies.RequireAdmin] = [FleansRoles.Admin],
+        [FleansPolicies.RequireOperator] = [FleansRoles.Admin, FleansRoles.Operator],
+        [FleansPolicies.RequireUser] = [FleansRoles.Admin, FleansRoles.Operator, FleansRoles.User],
+        [FleansPolicies.RequireDeploy] = [FleansRoles.Admin, FleansRoles.Deployer],
+        [FleansPolicies.RequireDebug] = [FleansRoles.Admin, FleansRoles.Debugger],
+        [FleansPolicies.RequireWorker] = [FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Worker],
+        [FleansPolicies.RequireStart] = [FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Starter],
+        [FleansPolicies.RequireViewer] = [FleansRoles.Admin, FleansRoles.Operator, FleansRoles.Viewer],
+    };
+
+    // Process variant → the policy it widens. No RequireWorker: tasks of one type come from every
+    // process, so a process role must not open the worker service.
+    private static readonly Dictionary<string, string> ProcessPolicies = new()
+    {
+        [FleansPolicies.RequireAdminOfProcess] = FleansPolicies.RequireAdmin,
+        [FleansPolicies.RequireOperatorOfProcess] = FleansPolicies.RequireOperator,
+        [FleansPolicies.RequireUserOfProcess] = FleansPolicies.RequireUser,
+        [FleansPolicies.RequireDeployOfProcess] = FleansPolicies.RequireDeploy,
+        [FleansPolicies.RequireDebugOfProcess] = FleansPolicies.RequireDebug,
+        [FleansPolicies.RequireStartOfProcess] = FleansPolicies.RequireStart,
+        [FleansPolicies.RequireViewerOfProcess] = FleansPolicies.RequireViewer,
+    };
+
+    internal static string[] RolesOf(string policy) => PolicyRoles[policy];
+
+    internal static bool HasProcessVariant(string policy) => ProcessPolicies.ContainsValue(policy);
 
     /// <summary>
     /// The role claim name: <c>Authentication:RoleClaim</c>, or <see cref="DefaultRoleClaim"/> when blank.
@@ -182,4 +214,9 @@ public static class FleansAuthorizationExtensions
         policy => policy
             .RequireAuthenticatedUser()
             .RequireAssertion(ctx => HasAnyRole(ctx.User, roleClaim, roles));
+
+    private static Action<AuthorizationPolicyBuilder> RequireOfProcess(ProcessAccess access, string policy) =>
+        builder => builder
+            .RequireAuthenticatedUser()
+            .RequireAssertion(ctx => !access.ScopeOf(ctx.User, policy).IsNone);
 }

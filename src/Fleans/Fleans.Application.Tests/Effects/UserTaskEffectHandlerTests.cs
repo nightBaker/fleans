@@ -23,7 +23,7 @@ public class UserTaskEffectHandlerTests
         _context = Substitute.For<IEffectContext>();
         var factory = Substitute.For<IGrainFactory>();
         _task = Substitute.For<IUserTaskGrain>();
-        _effect = new RegisterUserTaskEffect(Guid.NewGuid(), Guid.NewGuid(), "approval",
+        _effect = new RegisterUserTaskEffect(Guid.NewGuid(), "orders", Guid.NewGuid(), "approval",
             "alice", new List<string> { "managers" }, new List<string> { "bob" },
             new List<string> { "approved" });
         factory.GetGrain<IUserTaskGrain>(_effect.ActivityInstanceId, null).Returns(_task);
@@ -145,6 +145,6 @@ public class UserTaskEffectHandlerTests
     }
 
     private Task Register(IUserTaskGrain grain) => grain.Register(
-        _effect.WorkflowInstanceId, _effect.ActivityId, _effect.Assignee,
+        _effect.WorkflowInstanceId, _effect.ProcessDefinitionKey, _effect.ActivityId, _effect.Assignee,
         _effect.CandidateGroups, _effect.CandidateUsers, _effect.ExpectedOutputVariables);
 }

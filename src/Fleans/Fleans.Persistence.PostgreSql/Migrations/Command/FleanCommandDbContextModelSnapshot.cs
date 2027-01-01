@@ -395,6 +395,10 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.Property<Guid?>("CorrelatedInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CorrelatedProcessDefinitionKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<string>("ETag")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -473,6 +477,11 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.Property<Guid>("HostActivityInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ProcessDefinitionKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.Property<Guid>("WorkflowInstanceId")
                         .HasColumnType("uuid");
 
@@ -548,6 +557,11 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
                     b.Property<Guid>("HostActivityInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ProcessDefinitionKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
                     b.HasKey("SignalName", "Bucket", "WorkflowInstanceId", "ActivityId", "HostActivityInstanceId");
 
                     b.ToTable("SignalSubscriptions", (string)null);
@@ -621,6 +635,11 @@ namespace Fleans.Persistence.PostgreSql.Migrations.Command
 
                     b.Property<string>("ExpectedOutputVariables")
                         .HasColumnType("text");
+
+                    b.Property<string>("ProcessDefinitionKey")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
 
                     b.Property<int>("TaskState")
                         .HasColumnType("integer");

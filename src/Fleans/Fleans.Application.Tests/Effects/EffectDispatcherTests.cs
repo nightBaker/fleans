@@ -48,8 +48,8 @@ public class EffectDispatcherTests
         IInfrastructureEffect[] registrations =
         [
             new RegisterTimerEffect(instanceId, instanceId, "t", TimeSpan.FromSeconds(1)),
-            new SubscribeMessageEffect("m", "42", instanceId, "a", instanceId),
-            new SubscribeSignalEffect("s", instanceId, "a", instanceId),
+            new SubscribeMessageEffect("m", "42", instanceId, "a", instanceId, "orders"),
+            new SubscribeSignalEffect("s", instanceId, "a", instanceId, "orders"),
         ];
         IInfrastructureEffect[] cleanups =
         [

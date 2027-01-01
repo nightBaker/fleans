@@ -255,6 +255,8 @@ if (!authEnabled)
     app.Logger.LogWorkerEndpointUnauthenticated();
 else if (string.IsNullOrWhiteSpace(builder.Configuration["Authentication:UserIdClaim"]))
     app.Logger.LogUserIdClaimDefault();
+if (authEnabled)
+    app.Services.GetRequiredService<ProcessAccess>().LogStartup();
 // Lifecycle-event subscribers see every instance's user tasks and outcomes (#1166).
 app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireViewer);
 app.MapDefaultEndpoints();

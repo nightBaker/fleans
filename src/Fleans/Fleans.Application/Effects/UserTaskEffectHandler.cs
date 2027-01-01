@@ -31,6 +31,7 @@ public partial class UserTaskEffectHandler : IEffectHandler
                         GrainFactoryRetryExtensions.UserTaskRegistrationOpId(regTask.ActivityInstanceId),
                         grain => grain.Register(
                             regTask.WorkflowInstanceId,
+                            regTask.ProcessDefinitionKey,
                             regTask.ActivityId,
                             regTask.Assignee,
                             regTask.CandidateGroups,

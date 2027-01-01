@@ -19,11 +19,11 @@ public class SignalCorrelationGrainRaceTests : WorkflowTestBase
             var instanceId = Guid.NewGuid();
             var hostId = Guid.NewGuid();
 
-            await grain.Subscribe(instanceId, "activity1", hostId);
+            await grain.Subscribe(instanceId, "activity1", hostId, "process");
 
             var subscribeTask = Task.Run(async () =>
             {
-                await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid());
+                await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid(), "process");
             });
             var unsubscribeTask = Task.Run(async () =>
             {
@@ -60,7 +60,7 @@ public class SignalCorrelationGrainRaceTests : WorkflowTestBase
         {
             var instanceId = Guid.NewGuid();
             var hostId = Guid.NewGuid();
-            await grain.Subscribe(instanceId, $"activity-{i}", hostId);
+            await grain.Subscribe(instanceId, $"activity-{i}", hostId, "process");
             await grain.Unsubscribe(instanceId, $"activity-{i}", hostId);
         }
 

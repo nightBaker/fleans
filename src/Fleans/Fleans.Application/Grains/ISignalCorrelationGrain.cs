@@ -10,7 +10,8 @@ namespace Fleans.Application.Grains;
 /// </summary>
 public interface ISignalCorrelationGrain : IGrainWithIntegerCompoundKey
 {
-    ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId);
+    /// <param name="processDefinitionKey">The subscribing instance's process (#1269).</param>
+    ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId, string processDefinitionKey);
     ValueTask Unsubscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId);
 
     /// <summary>Delivers to every subscriber of this bucket; returns how many were delivered.</summary>

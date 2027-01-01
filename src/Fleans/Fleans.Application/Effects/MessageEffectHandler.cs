@@ -59,7 +59,8 @@ public partial class MessageEffectHandler : IEffectHandler
             var corrGrain = context.GrainFactory.GetGrain<IMessageCorrelationGrain>(grainKey);
 
             await context.PersistStateAsync(); // persist before external call
-            await corrGrain.Subscribe(subMsg.WorkflowInstanceId, subMsg.ActivityId, subMsg.HostActivityInstanceId, subMsg.BusinessId);
+            await corrGrain.Subscribe(subMsg.WorkflowInstanceId, subMsg.ActivityId, subMsg.HostActivityInstanceId,
+                subMsg.ProcessDefinitionKey, subMsg.BusinessId);
             LogMessageSubscriptionRegistered(subMsg.ActivityId, subMsg.MessageName, subMsg.CorrelationKey);
         }
         // The persist found the instance retiring (#845): not a registration failure — the turn

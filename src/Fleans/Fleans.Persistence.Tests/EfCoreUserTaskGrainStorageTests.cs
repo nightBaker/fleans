@@ -25,6 +25,7 @@ public class EfCoreUserTaskGrainStorageTests : PersistenceTestBase
             State = new UserTaskState
             {
                 WorkflowInstanceId = Guid.NewGuid(), // no WorkflowInstances row
+                ProcessDefinitionKey = "orders",
                 ActivityId = "approve",
                 TaskState = UserTaskLifecycleState.Created,
                 CreatedAt = DateTimeOffset.UtcNow
@@ -39,6 +40,7 @@ public class EfCoreUserTaskGrainStorageTests : PersistenceTestBase
         await storage.ReadStateAsync("state", grainId, read);
         Assert.IsTrue(read.RecordExists);
         Assert.AreEqual("approve", read.State.ActivityId);
+        Assert.AreEqual("orders", read.State.ProcessDefinitionKey);
         Assert.AreEqual(write.State.WorkflowInstanceId, read.State.WorkflowInstanceId);
     }
 }

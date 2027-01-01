@@ -75,7 +75,7 @@ public partial class SignalEffectHandler : IEffectHandler
         try
         {
             await context.PersistStateAsync(); // persist before external call
-            await signalGrain.Subscribe(subSig.WorkflowInstanceId, subSig.ActivityId, subSig.HostActivityInstanceId);
+            await signalGrain.Subscribe(subSig.WorkflowInstanceId, subSig.ActivityId, subSig.HostActivityInstanceId, subSig.ProcessDefinitionKey);
             LogSignalSubscriptionRegistered(subSig.ActivityId, subSig.SignalName);
         }
         // The persist found the instance retiring (#845): not a registration failure — the turn

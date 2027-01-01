@@ -21,4 +21,6 @@ public sealed record SignalDeliveryItem(
     [property: Id(0)] Guid WorkflowInstanceId,
     [property: Id(1)] string ActivityId,
     [property: Id(2)] Guid HostActivityInstanceId,
-    [property: Id(3)] string OperationId);
+    [property: Id(3)] string OperationId,
+    // Kept so a subscription restored after a failed delivery is stored with its process again (#1269).
+    [property: Id(4)] string ProcessDefinitionKey);

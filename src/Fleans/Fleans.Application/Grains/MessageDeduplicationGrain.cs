@@ -67,10 +67,10 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
         // failed after the instance applied it is acknowledged there instead of applied again, while
         // the same key after the window is a new message (#1155).
         var sentAt = Record.DeliveryWindowStart(now);
-        Guid? receiverId;
+        MessageReceiver? receiver;
         try
         {
-            receiverId = await MessageDelivery.TryCorrelate(
+            receiver = await MessageDelivery.TryCorrelate(
                 _grainFactory, messageName, correlationValues, businessId, variables,
                 operationId: $"message-send:{key}:{sentAt.UtcTicks}");
         }
@@ -80,12 +80,12 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
             throw;
         }
 
-        if (receiverId is { } receiver)
+        if (receiver is not null)
         {
-            Record.RecordCorrelated(sentAt, receiver);
+            Record.RecordCorrelated(sentAt, receiver.WorkflowInstanceId, receiver.ProcessDefinitionKey);
             await _state.WriteStateAsync();
-            LogCorrelatedRecorded(key, receiver);
-            return SendMessageResult.CorrelatedTo(receiver);
+            LogCorrelatedRecorded(key, receiver.WorkflowInstanceId);
+            return SendMessageResult.CorrelatedTo(receiver.WorkflowInstanceId);
         }
 
         var plan = await _startEvents.PlanMessageStarts(messageName);

@@ -187,7 +187,7 @@ public partial class WorkflowExecution
                     wait.ActivityId, entry.ActivityInstanceId));
                 break;
             case WaitKind.Signal:
-                registrations.Add(new SubscribeSignalEffect(wait.SignalName!, _state.Id, wait.ActivityId, entry.ActivityInstanceId));
+                registrations.Add(new SubscribeSignalEffect(wait.SignalName!, _state.Id, wait.ActivityId, entry.ActivityInstanceId, ProcessDefinitionKey));
                 break;
         }
     }

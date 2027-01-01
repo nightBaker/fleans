@@ -66,7 +66,7 @@ public class SignalStreamDeliveryTests : WorkflowTestBase
         var hostId = (await WaitForCondition(instanceId, s => s.ActiveActivities.Any(a => a.ActivityId == CatchId)))
             .ActiveActivities.Single(a => a.ActivityId == CatchId).ActivityInstanceId;
         var page = new Fleans.Domain.Events.SignalDeliveryPage(signalName, 0,
-            [new Fleans.Domain.Events.SignalDeliveryItem(instanceId, CatchId, hostId, "signal:" + Guid.NewGuid().ToString("N"))]);
+            [new Fleans.Domain.Events.SignalDeliveryItem(instanceId, CatchId, hostId, "signal:" + Guid.NewGuid().ToString("N"), "process")]);
         var stream = GetSiloService<IClusterClient>().GetStreamProvider(Abstractions.Events.WorkflowEventStreams.StreamProvider)
             .GetStream<Fleans.Domain.Events.SignalDeliveryPage>(Orleans.Runtime.StreamId.Create(
                 Abstractions.Events.WorkflowEventStreams.SignalDeliveryStreamNamespace,

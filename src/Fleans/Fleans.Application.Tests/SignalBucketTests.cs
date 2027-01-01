@@ -65,8 +65,8 @@ public class SignalBucketTests : WorkflowTestBase
         var bucket = Cluster.GrainFactory.GetSignalCorrelationGrain(signalName, instanceId, Signals);
 
         // Act — the subscribe effect delivered twice more
-        await bucket.Subscribe(instanceId, CatchId, hostId);
-        await bucket.Subscribe(instanceId, CatchId, hostId);
+        await bucket.Subscribe(instanceId, CatchId, hostId, "process");
+        await bucket.Subscribe(instanceId, CatchId, hostId, "process");
 
         // Assert — one subscription, one delivery, completed once
         Assert.AreEqual(1, await BroadcastSignal(signalName));
@@ -89,7 +89,7 @@ public class SignalBucketTests : WorkflowTestBase
 
         // Assert — nothing left to deliver, and the bucket still accepts a new subscription
         Assert.AreEqual(0, await BroadcastSignal(signalName));
-        await bucket.Subscribe(instanceId, CatchId, hostId);
+        await bucket.Subscribe(instanceId, CatchId, hostId, "process");
         Assert.AreEqual(1, await BroadcastSignal(signalName));
         await WaitForCondition(instanceId, s => s.IsCompleted);
     }

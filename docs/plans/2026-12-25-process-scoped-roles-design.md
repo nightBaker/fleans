@@ -1,6 +1,6 @@
 # Process-scoped roles: grant a role for some processes only
 
-**Status:** proposed · **Date:** 2026-12-25 · **Issue:** [#1269](https://github.com/nightBaker/fleans/issues/1269)
+**Status:** in progress (delivery step 1 of 4 done) · **Date:** 2026-12-25 · **Issue:** [#1269](https://github.com/nightBaker/fleans/issues/1269)
 
 ## Problem
 
@@ -271,7 +271,7 @@ signal behaviour from `SignalEventReceivedCmd` in the engine source.
 
 Each PR is safe to merge alone: the switch is off, and what is not converted refuses process roles.
 
-1. **Foundation:** `ProcessScope`, `ProcessAccess`, the policy table, the switch, and process keys on
+1. **Foundation** (done): `ProcessScope`, `ProcessAccess`, the policy table, the switch, and process keys on
    subscriptions, user tasks and deduplication records, with the migration.
 2. **Reads and user tasks** in REST, and lifecycle events.
 3. **Writes** in REST: start, messages, signals, conditions, activities, deploy, disable/enable,

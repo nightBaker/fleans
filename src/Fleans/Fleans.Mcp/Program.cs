@@ -75,6 +75,7 @@ if (authEnabled)
 {
     app.UseAuthentication();
     app.UseAuthorization();
+    app.Services.GetRequiredService<ProcessAccess>().LogStartup();
 }
 else if (anonymous)
 {

@@ -4,9 +4,10 @@ namespace Fleans.Application.Grains;
 
 public interface IMessageCorrelationGrain : IGrainWithStringKey
 {
+    /// <param name="processDefinitionKey">The subscribing instance's process (#1269).</param>
     /// <param name="businessId">The subscribing instance's business id, which a send may require (#1238).</param>
     ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId,
-        string? businessId = null);
+        string processDefinitionKey, string? businessId = null);
 
     /// <summary>
     /// Removes the subscription of the listener <paramref name="hostActivityInstanceId"/> of
@@ -24,8 +25,14 @@ public interface IMessageCorrelationGrain : IGrainWithStringKey
     /// any other gets <c>null</c>, as if there were no subscription (#1238).
     /// </summary>
     /// <returns>
-    /// The id of the instance that holds the subscription and received the message (for a catch in a
+    /// The instance that holds the subscription and received the message (for a catch in a
     /// called process, that child instance), or <c>null</c> when nothing received it (#1250).
     /// </returns>
-    ValueTask<Guid?> DeliverMessage(ExpandoObject variables, string? operationId = null, string? businessId = null);
+    ValueTask<MessageReceiver?> DeliverMessage(ExpandoObject variables, string? operationId = null, string? businessId = null);
 }
+
+/// <summary>The instance that received a message, and its process (#1269).</summary>
+[GenerateSerializer]
+public sealed record MessageReceiver(
+    [property: Id(0)] Guid WorkflowInstanceId,
+    [property: Id(1)] string ProcessDefinitionKey);

@@ -5,7 +5,7 @@ namespace Fleans.Application.Grains;
 
 public interface IUserTaskGrain : IGrainWithGuidKey
 {
-    Task Register(Guid workflowInstanceId, string activityId,
+    Task Register(Guid workflowInstanceId, string processDefinitionKey, string activityId,
         string? assignee, IReadOnlyList<string> candidateGroups,
         IReadOnlyList<string> candidateUsers, IReadOnlyList<string>? expectedOutputVariables);
 
