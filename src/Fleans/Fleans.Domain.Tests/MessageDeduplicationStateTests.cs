@@ -70,12 +70,13 @@ public class MessageDeduplicationStateTests
         var receiverId = Guid.NewGuid();
 
         // Act
-        state.RecordCorrelated(later, receiverId);
+        state.RecordCorrelated(later, receiverId, "payments");
 
         // Assert
         Assert.AreEqual(MessageDeduplicationStatus.Correlated, state.Status);
         Assert.AreEqual(later, state.ReceivedAt);
         Assert.AreEqual(receiverId, state.CorrelatedInstanceId);
+        Assert.AreEqual("payments", state.CorrelatedProcessDefinitionKey);
         Assert.IsEmpty(state.StartedInstanceIds);
     }
 
@@ -101,7 +102,7 @@ public class MessageDeduplicationStateTests
     public void DeliveryWindowStart_AfterAnExpiredDelivery_IsNow()
     {
         var state = new MessageDeduplicationState();
-        state.RecordCorrelated(At, Guid.NewGuid());
+        state.RecordCorrelated(At, Guid.NewGuid(), "payments");
         var later = At + MessageDeduplicationState.Window + TimeSpan.FromMinutes(1);
 
         Assert.AreEqual(later, state.DeliveryWindowStart(later));

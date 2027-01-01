@@ -28,7 +28,7 @@ public class EfCoreMessageDeduplicationPurgeTests : PersistenceTestBase
     {
         var record = new MessageDeduplicationState { Key = key, ETag = Guid.NewGuid().ToString("N") };
         if (status == MessageDeduplicationStatus.Correlated)
-            record.RecordCorrelated(at, Guid.NewGuid());
+            record.RecordCorrelated(at, Guid.NewGuid(), "orders");
         else
         {
             var id = Guid.NewGuid();
@@ -123,7 +123,7 @@ public class EfCoreMessageDeduplicationPurgeTests : PersistenceTestBase
         var previousETag = state.ETag;
 
         await Service(fixture.CommandFactory).PurgeCompletedAsync(Now.AddDays(-7));
-        state.State.RecordCorrelated(Now, Guid.NewGuid());
+        state.State.RecordCorrelated(Now, Guid.NewGuid(), "orders");
         await storage.WriteStateAsync("state", id, state);
 
         Assert.AreNotEqual(previousETag, state.ETag);

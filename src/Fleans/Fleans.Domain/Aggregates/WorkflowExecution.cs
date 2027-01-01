@@ -20,6 +20,9 @@ public partial class WorkflowExecution
 {
     private readonly WorkflowInstanceState _state;
     private readonly IWorkflowDefinition _definition;
+
+    /// <summary>The process of this instance: every version of a process has its key as the workflow id.</summary>
+    private string ProcessDefinitionKey => _definition.WorkflowId;
     private readonly List<WorkflowEvent> _uncommittedEvents = [];
 
     // Domain services
@@ -958,7 +961,7 @@ public partial class WorkflowExecution
 
                 case RegisterSignalCommand signal:
                     effects.Add(new SubscribeSignalEffect(
-                        signal.SignalName, _state.Id, signal.ActivityId, activityInstanceId));
+                        signal.SignalName, _state.Id, signal.ActivityId, activityInstanceId, ProcessDefinitionKey));
                     break;
 
                 case StartChildWorkflowCommand startChild:
@@ -1010,7 +1013,7 @@ public partial class WorkflowExecution
                         regUserTask.ExpectedOutputVariables?.ToList()));
                     var currentEntry = _state.GetActiveEntry(activityInstanceId);
                     effects.Add(new RegisterUserTaskEffect(
-                        _state.Id, activityInstanceId,
+                        _state.Id, ProcessDefinitionKey, activityInstanceId,
                         currentEntry.ActivityId, regUserTask.Assignee,
                         regUserTask.CandidateGroups.ToList(), regUserTask.CandidateUsers.ToList(),
                         regUserTask.ExpectedOutputVariables?.ToList()));
@@ -1674,7 +1677,7 @@ public partial class WorkflowExecution
         {
             var signalDef = _definition.GetSignalDefinition(signalStart.SignalDefinitionId);
             list.Add(new SubscribeSignalEffect(
-                signalDef.Name, _state.Id, signalStart.ActivityId, scopeContainerId));
+                signalDef.Name, _state.Id, signalStart.ActivityId, scopeContainerId, ProcessDefinitionKey));
         }
         return list;
     }
@@ -1748,7 +1751,7 @@ public partial class WorkflowExecution
         if (!string.IsNullOrWhiteSpace(correlationKey))
             Emit(new MessageSubscribed(hostActivityInstanceId, activityId, messageName, correlationKey));
         return new SubscribeMessageEffect(
-            messageName, correlationKey, _state.Id, activityId, hostActivityInstanceId, _state.BusinessId);
+            messageName, correlationKey, _state.Id, activityId, hostActivityInstanceId, ProcessDefinitionKey, _state.BusinessId);
     }
 
     /// <summary>
@@ -1760,7 +1763,7 @@ public partial class WorkflowExecution
     {
         if (_state.FindSubscribedMessageKey(hostActivityInstanceId, activityId, messageName) is { } correlationKey)
             effects.Add(new SubscribeMessageEffect(
-                messageName, correlationKey, _state.Id, activityId, hostActivityInstanceId, _state.BusinessId));
+                messageName, correlationKey, _state.Id, activityId, hostActivityInstanceId, ProcessDefinitionKey, _state.BusinessId));
     }
 
     /// <summary>
@@ -3827,7 +3830,7 @@ public partial class WorkflowExecution
             var signalDef = _definition.GetSignalDefinition(signalStart.SignalDefinitionId);
             effects.Add(new SubscribeSignalEffect(
                 signalDef.Name, _state.Id, signalStart.ActivityId,
-                enclosingScopeContainerId ?? _state.Id));
+                enclosingScopeContainerId ?? _state.Id, ProcessDefinitionKey));
         }
 
         return effects.AsReadOnly();
@@ -4071,7 +4074,7 @@ public partial class WorkflowExecution
             {
                 effects.Add(new SubscribeSignalEffect(
                     _definition.GetSignalDefinition(sigDef.SignalDefinitionId).Name,
-                    _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId));
+                    _state.Id, boundaryActivity.ActivityId, hostEntry.ActivityInstanceId, ProcessDefinitionKey));
             }
         }
 

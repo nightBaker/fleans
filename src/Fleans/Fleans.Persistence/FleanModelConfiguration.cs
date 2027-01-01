@@ -195,6 +195,7 @@ internal static class FleanModelConfiguration
             sub.Property(s => s.CorrelationKey).HasMaxLength(MessageCorrelationKey.MaxLength);
             sub.Property(s => s.ActivityId).HasMaxLength(256);
             sub.Property(s => s.BusinessId).HasMaxLength(BusinessIdRules.MaxLength);
+            sub.Property(s => s.ProcessDefinitionKey).HasMaxLength(256);
         });
 
         modelBuilder.Entity<SignalCorrelationState>(entity =>
@@ -223,6 +224,7 @@ internal static class FleanModelConfiguration
             sub.HasKey(s => new { s.SignalName, s.Bucket, s.WorkflowInstanceId, s.ActivityId, s.HostActivityInstanceId });
             sub.Property(s => s.SignalName).HasMaxLength(512);
             sub.Property(s => s.ActivityId).HasMaxLength(256);
+            sub.Property(s => s.ProcessDefinitionKey).HasMaxLength(256);
         });
 
         // BREAKING CHANGE: MessageStartEventListenerState persistence migrated from JSON
@@ -271,6 +273,7 @@ internal static class FleanModelConfiguration
             entity.Property(e => e.ActivityId).HasMaxLength(256);
             entity.Property(e => e.Assignee).HasMaxLength(256);
             entity.Property(e => e.ClaimedBy).HasMaxLength(256);
+            entity.Property(e => e.ProcessDefinitionKey).HasMaxLength(256);
             entity.Property(e => e.ETag).HasMaxLength(64);
 
             entity.Property(e => e.CandidateGroups)
@@ -353,6 +356,7 @@ internal static class FleanModelConfiguration
             entity.HasIndex(e => e.ReceivedAt);
             entity.Property(e => e.Key).HasMaxLength(MessageCorrelationKey.MaxLength);
             entity.Property(e => e.ETag).HasMaxLength(64);
+            entity.Property(e => e.CorrelatedProcessDefinitionKey).HasMaxLength(256);
 
             entity.Property(e => e.PlannedStarts)
                 .HasConversion(

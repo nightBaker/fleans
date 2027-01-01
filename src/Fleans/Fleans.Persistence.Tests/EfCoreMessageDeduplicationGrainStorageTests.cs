@@ -51,7 +51,7 @@ public class EfCoreMessageDeduplicationGrainStorageTests : PersistenceTestBase
         var grainId = GrainId.Create("messagededuplication", $"orderPaid/req-{Guid.NewGuid():N}");
         var receiverId = Guid.NewGuid();
         var write = new TestGrainState<MessageDeduplicationState> { State = new MessageDeduplicationState() };
-        write.State.RecordCorrelated(DateTimeOffset.UtcNow, receiverId);
+        write.State.RecordCorrelated(DateTimeOffset.UtcNow, receiverId, "orders");
 
         // Act
         await storage.WriteStateAsync("state", grainId, write);
@@ -61,6 +61,7 @@ public class EfCoreMessageDeduplicationGrainStorageTests : PersistenceTestBase
         // Assert — a repeat of the send answers with this id (#1250)
         Assert.AreEqual(MessageDeduplicationStatus.Correlated, read.State.Status);
         Assert.AreEqual(receiverId, read.State.CorrelatedInstanceId);
+        Assert.AreEqual("orders", read.State.CorrelatedProcessDefinitionKey);
     }
 
     [DataTestMethod]
@@ -73,7 +74,7 @@ public class EfCoreMessageDeduplicationGrainStorageTests : PersistenceTestBase
         var storage = new EfCoreMessageDeduplicationGrainStorage(fixture.CommandFactory);
         var grainId = GrainId.Create("messagededuplication", $"orderPlaced/req-{Guid.NewGuid():N}");
         var write = new TestGrainState<MessageDeduplicationState> { State = new MessageDeduplicationState() };
-        write.State.RecordCorrelated(DateTimeOffset.UtcNow, Guid.NewGuid());
+        write.State.RecordCorrelated(DateTimeOffset.UtcNow, Guid.NewGuid(), "orders");
         await storage.WriteStateAsync("state", grainId, write);
         var stale = new TestGrainState<MessageDeduplicationState> { State = write.State, ETag = "stale" };
 

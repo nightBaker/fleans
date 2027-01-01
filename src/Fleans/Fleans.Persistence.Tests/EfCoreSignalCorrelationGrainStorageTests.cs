@@ -25,7 +25,7 @@ public class EfCoreSignalCorrelationGrainStorageTests : PersistenceTestBase
         var grainId = NewGrainId("approvalSignal");
         var instanceId = Guid.NewGuid();
         var hostId = Guid.NewGuid();
-        var sub1 = new SignalSubscription(instanceId, "waitApproval", hostId);
+        var sub1 = new SignalSubscription(instanceId, "waitApproval", hostId) { ProcessDefinitionKey = "orders" };
         var sub2 = new SignalSubscription(Guid.NewGuid(), "waitConfirm", Guid.NewGuid());
         var state = CreateGrainState(sub1, sub2);
 
@@ -42,6 +42,7 @@ public class EfCoreSignalCorrelationGrainStorageTests : PersistenceTestBase
         Assert.AreEqual(instanceId, approval.WorkflowInstanceId);
         Assert.AreEqual(hostId, approval.HostActivityInstanceId);
         Assert.AreEqual("approvalSignal", approval.SignalName);
+        Assert.AreEqual("orders", approval.ProcessDefinitionKey);
         Assert.AreEqual(state.ETag, readState.ETag);
         Assert.IsTrue(readState.RecordExists);
     }

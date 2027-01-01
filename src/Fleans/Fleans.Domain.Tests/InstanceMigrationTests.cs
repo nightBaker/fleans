@@ -512,7 +512,7 @@ public class InstanceMigrationTests
         CollectionAssert.AreEqual(new IInfrastructureEffect[]
         {
             new UnsubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, entry.ActivityInstanceId),
-            new SubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, "paymentReceived", entry.ActivityInstanceId),
+            new SubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, "paymentReceived", entry.ActivityInstanceId, "order"),
         }, effects.ToList());
         Assert.AreEqual(new SubscribedMessage(entry.ActivityInstanceId, "paymentReceived", "OrderPaid", "o-1"),
             run.State.SubscribedMessages.Single(), "the key follows the listener to its new id");
@@ -534,7 +534,7 @@ public class InstanceMigrationTests
         CollectionAssert.AreEqual(new IInfrastructureEffect[]
         {
             new UnsubscribeMessageEffect("OrderPaid", "o-0", run.State.Id, entry.ActivityInstanceId),
-            new SubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, "paymentReceived", entry.ActivityInstanceId),
+            new SubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, "paymentReceived", entry.ActivityInstanceId, "order"),
         }, effects.ToList());
         Assert.AreEqual(new SubscribedMessage(entry.ActivityInstanceId, "paymentReceived", "OrderPaid", "o-1"),
             run.State.SubscribedMessages.Single());
@@ -554,7 +554,7 @@ public class InstanceMigrationTests
         CollectionAssert.AreEqual(new IInfrastructureEffect[]
         {
             new UnsubscribeMessageEffect("OrderPaid", "o-1", run.State.Id, entry.ActivityInstanceId),
-            new SubscribeMessageEffect("OrderShipped", "o-1", run.State.Id, "paid", entry.ActivityInstanceId),
+            new SubscribeMessageEffect("OrderShipped", "o-1", run.State.Id, "paid", entry.ActivityInstanceId, "order"),
         }, effects.ToList());
     }
 
@@ -569,7 +569,7 @@ public class InstanceMigrationTests
 
         CollectionAssert.AreEqual(new IInfrastructureEffect[]
         {
-            new SubscribeSignalEffect("Alarm", run.State.Id, "abort", entry.ActivityInstanceId),
+            new SubscribeSignalEffect("Alarm", run.State.Id, "abort", entry.ActivityInstanceId, "order"),
         }, effects.ToList());
     }
 
@@ -599,7 +599,7 @@ public class InstanceMigrationTests
         CollectionAssert.AreEqual(new IInfrastructureEffect[]
         {
             new UnsubscribeSignalEffect("Alarm", run.State.Id, "wait", entry.ActivityInstanceId),
-            new SubscribeSignalEffect("Alarm", run.State.Id, "pause", entry.ActivityInstanceId),
+            new SubscribeSignalEffect("Alarm", run.State.Id, "pause", entry.ActivityInstanceId, "order"),
         }, effects.ToList());
     }
 

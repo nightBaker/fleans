@@ -25,7 +25,8 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
         var state = CreateGrainState(
             new MessageSubscription(instanceId, "waitPayment", hostActivityInstanceId, "order-123")
             {
-                BusinessId = "ORDER-123"
+                BusinessId = "ORDER-123",
+                ProcessDefinitionKey = "orders"
             });
 
         await storage.WriteStateAsync(StateName, grainId, state);
@@ -42,6 +43,7 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
         Assert.AreEqual(hostActivityInstanceId, readState.State.Subscription.HostActivityInstanceId);
         Assert.AreEqual("paymentReceived/order-123", readState.State.Subscription.MessageName);
         Assert.AreEqual("ORDER-123", readState.State.Subscription.BusinessId);
+        Assert.AreEqual("orders", readState.State.Subscription.ProcessDefinitionKey);
         Assert.AreEqual(state.ETag, readState.ETag);
         Assert.IsTrue(readState.RecordExists);
     }
@@ -62,7 +64,8 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
 
         state.State.Subscription = new MessageSubscription(Guid.NewGuid(), "act2", Guid.NewGuid(), "key1")
         {
-            BusinessId = "ORDER-2"
+            BusinessId = "ORDER-2",
+            ProcessDefinitionKey = "billing"
         };
         await storage.WriteStateAsync(StateName, grainId, state);
 
@@ -72,6 +75,7 @@ public class EfCoreMessageCorrelationGrainStorageTests : PersistenceTestBase
         await storage.ReadStateAsync(StateName, grainId, readState);
         Assert.AreEqual("act2", readState.State.Subscription!.ActivityId);
         Assert.AreEqual("ORDER-2", readState.State.Subscription.BusinessId);
+        Assert.AreEqual("billing", readState.State.Subscription.ProcessDefinitionKey);
     }
 
     [DataTestMethod]

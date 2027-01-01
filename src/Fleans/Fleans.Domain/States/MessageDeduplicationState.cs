@@ -31,6 +31,8 @@ public class MessageDeduplicationState
     [Id(5)] public string? ETag { get; set; }
     /// <summary>The instance a correlated send was delivered to — what a retry returns (#1250); null otherwise.</summary>
     [Id(6)] public Guid? CorrelatedInstanceId { get; set; }
+    /// <summary>The process of <see cref="CorrelatedInstanceId"/> (#1269); planned starts carry their own.</summary>
+    [Id(7)] public string? CorrelatedProcessDefinitionKey { get; set; }
 
     /// <summary>Whether a send within the last <see cref="Window"/> left an outcome to return.</summary>
     public bool IsRecorded(DateTimeOffset now)
@@ -49,12 +51,16 @@ public class MessageDeduplicationState
     /// <summary>A delivery attempted at <paramref name="at"/> failed: no outcome, but its time is kept.</summary>
     public void RecordFailedDelivery(DateTimeOffset at) => Reset(at);
 
-    /// <summary>The message was delivered to <paramref name="receiverId"/>, the running instance subscribed to its correlation key.</summary>
-    public void RecordCorrelated(DateTimeOffset at, Guid receiverId)
+    /// <summary>
+    /// The message was delivered to <paramref name="receiverId"/>, the running instance of
+    /// <paramref name="processDefinitionKey"/> subscribed to its correlation key.
+    /// </summary>
+    public void RecordCorrelated(DateTimeOffset at, Guid receiverId, string processDefinitionKey)
     {
         Reset(at);
         Status = MessageDeduplicationStatus.Correlated;
         CorrelatedInstanceId = receiverId;
+        CorrelatedProcessDefinitionKey = processDefinitionKey;
     }
 
     /// <summary>Records the instance ids the message's start events will use, before starting any.</summary>
@@ -94,6 +100,7 @@ public class MessageDeduplicationState
         PlannedStarts = new List<PlannedStart>();
         StartedInstanceIds = new List<Guid>();
         CorrelatedInstanceId = null;
+        CorrelatedProcessDefinitionKey = null;
     }
 }
 

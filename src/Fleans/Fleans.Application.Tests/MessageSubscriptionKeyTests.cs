@@ -97,9 +97,9 @@ public class MessageSubscriptionKeyTests : WorkflowTestBase
 
     /// <summary>The id of the instance the message reached, or null.</summary>
     private async Task<Guid?> Deliver(string correlationValue)
-        => await Cluster.GrainFactory
+        => (await Cluster.GrainFactory
             .GetGrain<IMessageCorrelationGrain>(MessageCorrelationKey.Build(MessageName, correlationValue))
-            .DeliverMessage(new ExpandoObject());
+            .DeliverMessage(new ExpandoObject()))?.WorkflowInstanceId;
 
     /// <summary>
     /// start → sub(innerStart → innerTask → innerEnd) → end, with an interrupting

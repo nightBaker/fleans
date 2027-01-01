@@ -179,7 +179,7 @@ public class MessageCorrelationScopingTests : WorkflowTestBase
         var receiver = await correlation.DeliverMessage(new ExpandoObject(), "send-1", "ORDER-A");
 
         // Assert — refused (409), not "nobody waits" (404 or a new instance), and a retry reaches ORDER-B
-        Assert.AreEqual(a, receiver);
+        Assert.AreEqual(a, receiver?.WorkflowInstanceId);
         Assert.IsNotNull(refusal, "a send for a waiting instance must not be reported undelivered");
         StringAssert.Contains(refusal.Message, "Concurrent delivery");
         await AssertWaiting(b);

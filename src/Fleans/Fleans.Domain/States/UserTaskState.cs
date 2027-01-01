@@ -15,4 +15,6 @@ public class UserTaskState
     [Id(9)] public UserTaskLifecycleState TaskState { get; set; }
     [Id(10)] public DateTimeOffset CreatedAt { get; set; }
     [Id(11)] public string ETag { get; set; } = "";
+    /// <summary>The process of the task's instance (#1269).</summary>
+    [Id(12)] public string ProcessDefinitionKey { get; set; } = "";
 }

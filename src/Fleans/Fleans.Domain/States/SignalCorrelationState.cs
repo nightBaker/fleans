@@ -107,4 +107,7 @@ public record SignalSubscription(
 
     /// <summary>The bucket of <see cref="SignalName"/> holding this subscription; set by storage.</summary>
     [Id(4)] public int Bucket { get; init; }
+
+    /// <summary>The process of the subscribing instance (#1269).</summary>
+    [Id(5)] public string ProcessDefinitionKey { get; init; } = string.Empty;
 }

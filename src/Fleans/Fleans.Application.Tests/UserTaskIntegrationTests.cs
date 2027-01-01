@@ -411,7 +411,7 @@ public class UserTaskIntegrationTests : WorkflowTestBase
         var createdAt = created.CreatedAt;
 
         await workflow.ClaimUserTask(activityInstanceId, "john", []);
-        await task.Register(workflow.GetPrimaryKey(), "userTask1", "john", [], [], null);
+        await task.Register(workflow.GetPrimaryKey(), "process", "userTask1", "john", [], [], null);
 
         var claimed = await task.GetState();
         Assert.IsNotNull(claimed);
@@ -420,7 +420,7 @@ public class UserTaskIntegrationTests : WorkflowTestBase
         Assert.AreEqual(createdAt, claimed.CreatedAt);
 
         await workflow.CompleteUserTask(activityInstanceId, "john", new ExpandoObject());
-        await task.Register(workflow.GetPrimaryKey(), "userTask1", "john", [], [], null);
+        await task.Register(workflow.GetPrimaryKey(), "process", "userTask1", "john", [], [], null);
 
         var completed = await task.GetState();
         Assert.IsNotNull(completed);

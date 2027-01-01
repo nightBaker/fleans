@@ -164,7 +164,7 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         // Assert — the repeat is acknowledged without reaching "second"; the next message reaches it
         Assert.IsTrue(afterFailure.CompletedActivityIds.Contains("first"));
         Assert.IsNull(foreignRepeat, "a repeat scoped to another business id does not learn the instance (#1238)");
-        Assert.AreEqual(instanceId, repeated, "the repeat counts as delivered, to this instance (#1250)");
+        Assert.AreEqual(instanceId, repeated?.WorkflowInstanceId, "the repeat counts as delivered, to this instance (#1250)");
         Assert.IsTrue(afterRepeat!.ActiveActivityIds.Contains("second"), "the repeat is not applied to the next catch");
         Assert.IsTrue(next);
         var done = await WaitForCondition(instanceId, s => s.IsCompleted);
@@ -192,7 +192,7 @@ public class MessageDeliveryRetryTests : WorkflowTestBase
         await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("wait"));
         var correlation = Correlation(orderId);
         MessageDeliveryFaults.FailNextDeliveryBeforeApply(instanceId,
-            during: () => correlation.Subscribe(Guid.NewGuid(), "otherCatch", Guid.NewGuid()).AsTask(),
+            during: () => correlation.Subscribe(Guid.NewGuid(), "otherCatch", Guid.NewGuid(), "process").AsTask(),
             error: () => new TimeoutException("Injected failure before apply"));
 
         // Act — the failed delivery, then the next message

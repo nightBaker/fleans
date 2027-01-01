@@ -40,4 +40,7 @@ public record MessageSubscription(
 
     /// <summary>The subscribing instance's business id; a send that names one must match it (#1238).</summary>
     [Id(5)] public string? BusinessId { get; init; }
+
+    /// <summary>The process of the subscribing instance (#1269).</summary>
+    [Id(6)] public string ProcessDefinitionKey { get; init; } = string.Empty;
 }

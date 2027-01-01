@@ -55,7 +55,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     }
 
     public async ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId,
-        string? businessId = null)
+        string processDefinitionKey, string? businessId = null)
     {
         var grainKey = this.GetPrimaryKeyString();
         // The grain key stays the row key (MessageName); CorrelationKey holds the caller's raw key.
@@ -69,7 +69,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Empty:
                     _state.State.Subscription = new MessageSubscription(
                         workflowInstanceId, activityId, hostActivityInstanceId, correlationKey)
-                        { MessageName = grainKey, BusinessId = businessId };
+                        { MessageName = grainKey, BusinessId = businessId, ProcessDefinitionKey = processDefinitionKey };
                     _state.State.Status = MessageSubscriptionStatus.Subscribed;
                     await _state.WriteStateAsync();
                     LogSubscribed(grainKey, workflowInstanceId, activityId);
@@ -91,7 +91,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 case MessageSubscriptionStatus.Delivering:
                     var pendingSub = new MessageSubscription(
                         workflowInstanceId, activityId, hostActivityInstanceId, correlationKey)
-                        { MessageName = grainKey, BusinessId = businessId };
+                        { MessageName = grainKey, BusinessId = businessId, ProcessDefinitionKey = processDefinitionKey };
                     _state.State.Pending = new PendingMessageIntent(pendingSub);
                     await _state.WriteStateAsync();
                     LogSubscribeBuffered(grainKey);
@@ -151,7 +151,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         }
     }
 
-    public async ValueTask<Guid?> DeliverMessage(ExpandoObject variables, string? operationId = null,
+    public async ValueTask<MessageReceiver?> DeliverMessage(ExpandoObject variables, string? operationId = null,
         string? businessId = null)
     {
         var grainKey = this.GetPrimaryKeyString();
@@ -184,7 +184,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 // instance's Subscribe throws instead of replacing it.
                 case MessageSubscriptionStatus.Subscribed when _state.State.AppliedOperationId == operationId:
                     LogRepeatAcknowledged(grainKey, operationId);
-                    return _state.State.Subscription!.WorkflowInstanceId;
+                    return ReceiverOf(_state.State.Subscription!);
 
                 case MessageSubscriptionStatus.Subscribed:
                     subscription = _state.State.Subscription!;
@@ -324,7 +324,7 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         if (consumed || attemptedBefore)
         {
             LogDelivered(grainKey, subscription.WorkflowInstanceId, subscription.ActivityId, consumed);
-            return subscription.WorkflowInstanceId;
+            return ReceiverOf(subscription);
         }
 
         // A stale subscription (the instance no longer waits on it): reported undelivered so the
@@ -332,6 +332,9 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         LogDeliveryNotConsumed(grainKey, subscription.WorkflowInstanceId, subscription.ActivityId, pendingMaterialized);
         return null;
     }
+
+    private static MessageReceiver ReceiverOf(MessageSubscription subscription) =>
+        new(subscription.WorkflowInstanceId, subscription.ProcessDefinitionKey);
 
     [LoggerMessage(EventId = 9003, Level = LogLevel.Warning,
         Message = "Message correlation '{GrainKey}' was stale: workflowInstanceId={WorkflowInstanceId}, activityId={ActivityId} no longer waits on it. The message is reported undelivered; the stale subscription is gone (replaced by a subscribe that arrived meanwhile: {PendingMaterialized})")]

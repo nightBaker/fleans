@@ -69,12 +69,12 @@ internal static class MessageDelivery
     /// Delivers <paramref name="variables"/> to the running instance subscribed to
     /// <paramref name="messageName"/> + the first of <paramref name="correlationValues"/> that has a
     /// subscriber. With a <paramref name="businessId"/> only a subscriber of that business id
-    /// receives it (#1238). Returns the id of the instance that received it (#1250), or <c>null</c>
+    /// receives it (#1238). Returns the instance that received it (#1250), or <c>null</c>
     /// when nothing matches; a value over the key length limit can
     /// have no subscriber, so it is skipped. <paramref name="operationId"/> names the send for
     /// <see cref="IMessageCorrelationGrain.DeliverMessage"/> (#1155).
     /// </summary>
-    public static async Task<Guid?> TryCorrelate(
+    public static async Task<MessageReceiver?> TryCorrelate(
         IGrainFactory grainFactory, string messageName, IReadOnlyList<string> correlationValues,
         string? businessId, ExpandoObject variables, string? operationId = null)
     {

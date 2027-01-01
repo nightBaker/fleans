@@ -30,12 +30,12 @@ public class SignalEffectHandlerTests
         context.GrainFactory.Returns(grainFactory);
 
         var handler = new SignalEffectHandler(Substitute.For<ILogger<SignalEffectHandler>>(), Options.Create(Signals));
-        var effect = new SubscribeSignalEffect(signalName, workflowInstanceId, activityId, hostActivityInstanceId);
+        var effect = new SubscribeSignalEffect(signalName, workflowInstanceId, activityId, hostActivityInstanceId, "orders");
 
         await handler.HandleAsync(effect, context);
 
         await context.Received(1).PersistStateAsync();
-        await signalGrain.Received(1).Subscribe(workflowInstanceId, activityId, hostActivityInstanceId);
+        await signalGrain.Received(1).Subscribe(workflowInstanceId, activityId, hostActivityInstanceId, "orders");
     }
 
     [TestMethod]
@@ -53,12 +53,12 @@ public class SignalEffectHandlerTests
 
         grainFactory.GetGrain<ISignalCorrelationGrain>(Signals.BucketFor(workflowInstanceId), signalName, null)
             .Returns(signalGrain);
-        signalGrain.When(g => g.Subscribe(workflowInstanceId, activityId, hostActivityInstanceId))
+        signalGrain.When(g => g.Subscribe(workflowInstanceId, activityId, hostActivityInstanceId, "orders"))
             .Do(_ => throw new Exception("connection failed"));
         context.GrainFactory.Returns(grainFactory);
 
         var handler = new SignalEffectHandler(Substitute.For<ILogger<SignalEffectHandler>>(), Options.Create(Signals));
-        var effect = new SubscribeSignalEffect(signalName, workflowInstanceId, activityId, hostActivityInstanceId);
+        var effect = new SubscribeSignalEffect(signalName, workflowInstanceId, activityId, hostActivityInstanceId, "orders");
 
         await handler.HandleAsync(effect, context);
 

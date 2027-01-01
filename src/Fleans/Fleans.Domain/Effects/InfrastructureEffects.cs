@@ -18,9 +18,11 @@ public record UnregisterTimerEffect(
 /// <param name="CorrelationKey">The canonical correlation value (<see cref="MessageCorrelationValue"/>).</param>
 /// <param name="BusinessId">The instance's business id: a send that names one delivers only to an
 /// instance with the same one (#1238).</param>
+/// <param name="ProcessDefinitionKey">The process of the instance, which process roles are checked against (#1269).</param>
 public record SubscribeMessageEffect(
     string MessageName, string CorrelationKey,
     Guid WorkflowInstanceId, string ActivityId, Guid HostActivityInstanceId,
+    string ProcessDefinitionKey,
     string? BusinessId = null) : IInfrastructureEffect;
 /// <summary>
 /// Removes the subscription the listener hosted by <paramref name="HostActivityInstanceId"/> holds
@@ -33,9 +35,10 @@ public record UnsubscribeMessageEffect(
     Guid WorkflowInstanceId, Guid HostActivityInstanceId) : IInfrastructureEffect;
 
 // Signal
+/// <param name="ProcessDefinitionKey">The process of the instance, which process roles are checked against (#1269).</param>
 public record SubscribeSignalEffect(
     string SignalName, Guid WorkflowInstanceId,
-    string ActivityId, Guid HostActivityInstanceId) : IInfrastructureEffect;
+    string ActivityId, Guid HostActivityInstanceId, string ProcessDefinitionKey) : IInfrastructureEffect;
 public record UnsubscribeSignalEffect(
     string SignalName, Guid WorkflowInstanceId, string ActivityId, Guid HostActivityInstanceId) : IInfrastructureEffect;
 public record ThrowSignalEffect(string SignalName) : IInfrastructureEffect;
@@ -64,8 +67,9 @@ public record NotifyParentFailedEffect(
     Exception Exception) : IInfrastructureEffect;
 
 // User task
+/// <param name="ProcessDefinitionKey">The process of the instance, which process roles are checked against (#1269).</param>
 public record RegisterUserTaskEffect(
-    Guid WorkflowInstanceId, Guid ActivityInstanceId, string ActivityId,
+    Guid WorkflowInstanceId, string ProcessDefinitionKey, Guid ActivityInstanceId, string ActivityId,
     string? Assignee, IReadOnlyList<string> CandidateGroups,
     IReadOnlyList<string> CandidateUsers,
     IReadOnlyList<string>? ExpectedOutputVariables) : IInfrastructureEffect;

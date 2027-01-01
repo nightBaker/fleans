@@ -14,10 +14,10 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
     public async Task Subscribe_OnSubscribed_ThrowsInvalidOperation()
     {
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>("sm-test/key2");
-        await grain.Subscribe(Guid.NewGuid(), "activity1", Guid.NewGuid());
+        await grain.Subscribe(Guid.NewGuid(), "activity1", Guid.NewGuid(), "process");
 
         await Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid()));
+            async () => await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid(), "process"));
     }
 
     [TestMethod]
@@ -26,14 +26,14 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         // Arrange — a non-interrupting multiple boundary re-arms every message it waits for (#1138).
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>($"sm-test/same-{Guid.NewGuid():N}");
         var (instanceId, hostId) = (Guid.NewGuid(), Guid.NewGuid());
-        await grain.Subscribe(instanceId, "boundary1", hostId);
+        await grain.Subscribe(instanceId, "boundary1", hostId, "process");
 
         // Act
-        await grain.Subscribe(instanceId, "boundary1", hostId);
+        await grain.Subscribe(instanceId, "boundary1", hostId, "process");
 
         // Assert — still one subscriber: another one is a duplicate, and an unsubscribe empties it.
         await Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await grain.Subscribe(instanceId, "boundary1", Guid.NewGuid()));
+            async () => await grain.Subscribe(instanceId, "boundary1", Guid.NewGuid(), "process"));
         await grain.Unsubscribe(instanceId, hostId);
         Assert.IsNull(await grain.DeliverMessage(new ExpandoObject()));
     }
@@ -44,7 +44,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         // Arrange — a cleanup that names a key another instance waits on (#1258).
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>($"sm-test/owner-{Guid.NewGuid():N}");
         var (instanceId, hostId) = (Guid.NewGuid(), Guid.NewGuid());
-        await grain.Subscribe(instanceId, "activity1", hostId);
+        await grain.Subscribe(instanceId, "activity1", hostId, "process");
 
         // Act — another instance, and another host of the same instance
         await grain.Unsubscribe(Guid.NewGuid(), Guid.NewGuid());
@@ -52,11 +52,11 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
 
         // Assert — still subscribed: a second subscriber is a duplicate
         await Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid()));
+            async () => await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid(), "process"));
 
         // The subscriber's own unsubscribe frees the key
         await grain.Unsubscribe(instanceId, hostId);
-        await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid());
+        await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid(), "process");
     }
 
     [TestMethod]
@@ -85,13 +85,13 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>("sm-test/key6");
 
         var (instanceId, firstHostId, secondHostId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        await grain.Subscribe(instanceId, "activity1", firstHostId);
+        await grain.Subscribe(instanceId, "activity1", firstHostId, "process");
         await grain.Unsubscribe(instanceId, firstHostId);
-        await grain.Subscribe(instanceId, "activity2", secondHostId);
+        await grain.Subscribe(instanceId, "activity2", secondHostId, "process");
         await grain.Unsubscribe(instanceId, secondHostId);
 
         // Final state is Empty — subscribe should succeed
-        await grain.Subscribe(Guid.NewGuid(), "activity3", Guid.NewGuid());
+        await grain.Subscribe(Guid.NewGuid(), "activity3", Guid.NewGuid(), "process");
     }
 
     [TestMethod]
@@ -156,14 +156,14 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         var catchInstanceId = done.CompletedActivities.Single(a => a.ActivityId == "waitPayment").ActivityInstanceId;
         var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
             MessageCorrelationKey.Build("stalePayment", key));
-        await correlation.Subscribe(instance.GetPrimaryKey(), "waitPayment", catchInstanceId);
+        await correlation.Subscribe(instance.GetPrimaryKey(), "waitPayment", catchInstanceId, "process");
 
         // Act
         var delivered = await correlation.DeliverMessage(new ExpandoObject()) is not null;
 
         // Assert — nothing consumed it, and the key is free again.
         Assert.IsFalse(delivered, "a message no instance consumed must not be reported delivered");
-        await correlation.Subscribe(Guid.NewGuid(), "other", Guid.NewGuid());
+        await correlation.Subscribe(Guid.NewGuid(), "other", Guid.NewGuid(), "process");
     }
 
     [TestMethod]
@@ -174,7 +174,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         // so the retry must not report it undelivered and let it start something else (#847).
         var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>($"sm-test/retry-{Guid.NewGuid():N}");
         var instance = await StartedInstanceWithFinishedCatch();
-        await correlation.Subscribe(instance.InstanceId, "waitPayment", instance.CatchInstanceId);
+        await correlation.Subscribe(instance.InstanceId, "waitPayment", instance.CatchInstanceId, "process");
         var oversized = new ExpandoObject();
         ((IDictionary<string, object?>)oversized)["blob"] = new string('x', 2 * 1024 * 1024);
         await Assert.ThrowsAsync<Exception>(async () => await correlation.DeliverMessage(oversized));
@@ -207,7 +207,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
             }, "<xml/>");
         var correlation = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
             MessageCorrelationKey.Build(messageName, "order-1"));
-        await correlation.Subscribe(Guid.NewGuid(), "waitPayment", Guid.NewGuid());
+        await correlation.Subscribe(Guid.NewGuid(), "waitPayment", Guid.NewGuid(), "process");
         var commands = GetSiloService<IWorkflowCommandService>();
 
         // Act
@@ -216,7 +216,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         // Assert — the stale subscription didn't count; the start event took the message.
         Assert.IsTrue(result.Delivered);
         Assert.HasCount(1, result.WorkflowInstanceIds!);
-        await correlation.Subscribe(Guid.NewGuid(), "other", Guid.NewGuid());
+        await correlation.Subscribe(Guid.NewGuid(), "other", Guid.NewGuid(), "process");
     }
 
     private async Task<(Guid InstanceId, Guid CatchInstanceId)> StartedInstanceWithFinishedCatch()
@@ -249,7 +249,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
             // Arrange
             var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>($"sm-race/key-{i}");
             var (firstInstance, firstHost) = (Guid.NewGuid(), Guid.NewGuid());
-            await grain.Subscribe(firstInstance, "activity1", firstHost);
+            await grain.Subscribe(firstInstance, "activity1", firstHost, "process");
 
             // Act — another subscriber takes the key while the first one leaves it
             var second = Task.Run(() => TrySubscribe(grain, "activity2"));
@@ -264,7 +264,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
     {
         try
         {
-            await grain.Subscribe(Guid.NewGuid(), activityId, Guid.NewGuid());
+            await grain.Subscribe(Guid.NewGuid(), activityId, Guid.NewGuid(), "process");
             return true;
         }
         catch (InvalidOperationException)
@@ -281,7 +281,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         // (old serialized state), infer Subscribed.
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>("sm-test/backcompat");
         var instanceId = Guid.NewGuid();
-        await grain.Subscribe(instanceId, "activity1", Guid.NewGuid());
+        await grain.Subscribe(instanceId, "activity1", Guid.NewGuid(), "process");
 
         // Force deactivation of all grains
         await ForceAllGrainDeactivation();
@@ -289,6 +289,6 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         // After reactivation, the grain should still be in Subscribed state.
         // Observable: duplicate subscribe throws.
         await Assert.ThrowsAsync<InvalidOperationException>(
-            async () => await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid()));
+            async () => await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid(), "process"));
     }
 }

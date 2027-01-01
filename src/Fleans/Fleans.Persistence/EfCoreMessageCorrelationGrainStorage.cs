@@ -80,7 +80,8 @@ public class EfCoreMessageCorrelationGrainStorage : IGrainStorage
                     ActivityId = state.Subscription.ActivityId,
                     HostActivityInstanceId = state.Subscription.HostActivityInstanceId,
                     CorrelationKey = state.Subscription.CorrelationKey,
-                    BusinessId = state.Subscription.BusinessId
+                    BusinessId = state.Subscription.BusinessId,
+                    ProcessDefinitionKey = state.Subscription.ProcessDefinitionKey
                 };
             }
         }
