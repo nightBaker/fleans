@@ -53,7 +53,7 @@ Request bodies are JSON; property names in requests are case-insensitive (`Workf
 
 Every endpoint that takes `Variables` stores a string in ISO 8601 date-time form as a date, including inside nested objects and lists. Its original text and UTC offset are not kept: `"2026-01-01T10:00:00+05:00"` is stored as the instant `2026-01-01T05:00:00Z`. The variable is not a string afterwards, in expressions or when read back.
 
-In expressions, a date-time sent with an offset or `Z` is a UTC `DateTime`, whatever the server's time zone, so `Hour` gives the UTC hour; compare it with `DateTime.UtcNow`, not `DateTime.Now`. One sent without an offset is kept as written, with no time zone. An instant outside the years 1–9999 in UTC, such as `"9999-12-31T23:59:59-05:00"`, is stored as the nearest end of that range.
+An instant outside the years 1–9999 in UTC, such as `"9999-12-31T23:59:59-05:00"`, is stored as the nearest end of that range.
 
 A date without a time, such as `"2026-01-01"`, stays a string. To keep a date-time as text, send it in a form that isn't ISO 8601, such as with a prefix (`"at 2026-01-01T10:00:00+05:00"`).
 

@@ -108,19 +108,20 @@ public class ExecutionControllerTests
     }
 
     [TestMethod]
-    public async Task CompleteActivity_DateTimeWithAnOffset_IsPassedAsUtc()
+    [DoNotParallelize] // changes the process time zone
+    public async Task CompleteActivity_DateTimeAtTheEndOfTheRange_IsPassedAsWritten()
     {
-        // Act (#1273)
+        // Arrange (#1273)
+        using var _ = new Fleans.Domain.Tests.ServerTimeZone("Asia/Almaty");
+
+        // Act
         await _controller.CompleteActivity(
-            new CompleteActivityRequest(InstanceId, "charge", new() { ["paidAt"] = "2026-12-18T15:00:00+05:00" }));
+            new CompleteActivityRequest(InstanceId, "charge", new() { ["paidAt"] = "9999-12-31T23:59:59+00:00" }));
 
         // Assert
         await _commands.Received(1).CompleteActivity(InstanceId, "charge", Arg.Is<ExpandoObject>(v =>
-            IsUtc(((IDictionary<string, object?>)v)["paidAt"], new DateTime(2026, 12, 18, 10, 0, 0))));
+            Equals(((IDictionary<string, object?>)v)["paidAt"], new DateTime(9999, 12, 31, 23, 59, 59))));
     }
-
-    private static bool IsUtc(object? value, DateTime expected)
-        => value is DateTime { Kind: DateTimeKind.Utc } dateTime && dateTime == expected;
 
     [TestMethod]
     public async Task CompleteActivity_WithoutActivityInstanceId_CompletesByActivityId()

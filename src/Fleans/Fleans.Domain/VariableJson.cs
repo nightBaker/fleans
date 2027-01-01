@@ -6,10 +6,10 @@ namespace Fleans.Domain;
 /// <summary>
 /// Reads workflow variables from JSON wherever a value enters the engine: REST, the admin UI, a
 /// worker's result and the expression host. Same rules as Newtonsoft's defaults (an ISO 8601
-/// date-time string becomes a <see cref="DateTime"/>, #1038), except that a date-time with an offset
-/// is read straight to UTC. Newtonsoft goes through the server's local time and clamps there, which
-/// moved values near <see cref="DateTime.MinValue"/> / <see cref="DateTime.MaxValue"/> by up to the
-/// server's UTC offset (#1273).
+/// date-time string becomes a <see cref="DateTime"/>, #1038), except for a date-time with an offset
+/// near <see cref="DateTime.MinValue"/> / <see cref="DateTime.MaxValue"/>: Newtonsoft reads it as
+/// local time and clamps there, which moved it by up to the server's UTC offset (#1273). Such a
+/// value is read as UTC instead.
 /// </summary>
 public static class VariableJson
 {
@@ -26,9 +26,9 @@ public static class VariableJson
     public static JsonTextReader CreateReader(TextReader text) => new VariableReader(text);
 
     /// <summary>
-    /// The date-time a string reads as, or <c>null</c> when it stays text: UTC when it has an offset,
-    /// <see cref="DateTimeKind.Unspecified"/> when it has none. An instant outside the range of
-    /// <see cref="DateTime"/> gives the nearest end of the range.
+    /// The date-time a string reads as, or <c>null</c> when it stays text. An instant that
+    /// does not fit the server's local time is given in UTC, and one outside the range of
+    /// <see cref="DateTime"/> as the nearest end of the range.
     /// </summary>
     public static DateTime? ReadDateTime(string text)
     {
@@ -40,10 +40,21 @@ public static class VariableJson
             return null;
         if (dateTime.Kind != DateTimeKind.Local)
             return dateTime;
-        if (Read(text, DateParseHandling.DateTimeOffset) is DateTimeOffset instant)
-            return instant.UtcDateTime;
 
-        return DateTime.SpecifyKind(dateTime.Year == 1 ? DateTime.MinValue : DateTime.MaxValue, DateTimeKind.Utc);
+        object? instant;
+        try
+        {
+            instant = Read(text, DateParseHandling.DateTimeOffset);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return dateTime; // an offset beyond ±14 hours, which only DateTimeOffset refuses
+        }
+
+        var utc = instant is DateTimeOffset value
+            ? value.UtcDateTime
+            : DateTime.SpecifyKind(dateTime.Year == 1 ? DateTime.MinValue : DateTime.MaxValue, DateTimeKind.Utc);
+        return dateTime.ToUniversalTime() == utc ? dateTime : utc;
     }
 
     private static object? Read(string text, DateParseHandling handling)

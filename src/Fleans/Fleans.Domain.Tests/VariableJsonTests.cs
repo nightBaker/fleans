@@ -42,28 +42,29 @@ public class VariableJsonTests
     }
 
     [TestMethod]
-    public void Deserialize_ReadsDateTimesInNestedObjectsAndLists_AsUtc()
+    public void Deserialize_ReadsDateTimesInNestedObjectsAndLists()
     {
+        // Arrange
+        using var _ = new ServerTimeZone("Asia/Almaty");
+
         // Act
-        var variables = Read("""{ "order": { "due": "2026-12-18T15:00:00+05:00" }, "dates": ["2026-12-18T15:00:00+05:00"] }""");
+        var variables = Read("""{ "order": { "due": "9999-12-31T23:59:59+00:00" }, "dates": ["9999-12-31T23:59:59+00:00"] }""");
 
         // Assert
-        var expected = new DateTime(2026, 12, 18, 10, 0, 0, DateTimeKind.Utc);
-        var due = (DateTime)((IDictionary<string, object?>)variables["order"]!)["due"]!;
-        var listed = (DateTime)((List<object>)variables["dates"]!)[0];
-        Assert.AreEqual(expected, due);
-        Assert.AreEqual(DateTimeKind.Utc, due.Kind);
-        Assert.AreEqual(expected, listed);
-        Assert.AreEqual(DateTimeKind.Utc, listed.Kind);
+        var expected = new DateTime(9999, 12, 31, 23, 59, 59);
+        Assert.AreEqual(expected, ((IDictionary<string, object?>)variables["order"]!)["due"]);
+        Assert.AreEqual(expected, ((List<object>)variables["dates"]!)[0]);
     }
 
     [TestMethod]
     public void Deserialize_ReadsEverythingElse_LikeNewtonsoftsDefaults()
     {
         // Arrange
+        using var _ = new ServerTimeZone("Asia/Almaty");
         const string json = """
             { "n": 1, "d": 1.5, "b": true, "z": null, "date": "2026-12-18", "text": "0123456789Text", "empty": "",
               "ms": "/Date(0)/", "utc": "2026-12-18T10:00:00.25Z", "none": "2026-12-18T10:00:00",
+              "offset": "2026-12-18T15:00:00+03:00", "wideOffset": "2026-12-18T10:00:00+15:00", "msOffset": "/Date(0+1500)/",
               "2026-12-18T15:00:00+05:00": "name", "list": [1, "a", { "x": 2 }] }
             """;
 
@@ -74,26 +75,14 @@ public class VariableJsonTests
         var expected = Newtonsoft.Json.JsonConvert.DeserializeObject<ExpandoObject>(json);
         Assert.AreEqual(Newtonsoft.Json.JsonConvert.SerializeObject(expected), Newtonsoft.Json.JsonConvert.SerializeObject(variables));
         foreach (var (name, value) in expected!)
-            Assert.AreEqual(value?.GetType(), ((IDictionary<string, object?>)variables)[name]?.GetType(), name);
+        {
+            var read = ((IDictionary<string, object?>)variables)[name];
+            Assert.AreEqual(value?.GetType(), read?.GetType(), name);
+            Assert.AreEqual((value as DateTime?)?.Kind, (read as DateTime?)?.Kind, name);
+        }
         Assert.IsEmpty(Read("null"));
         Assert.Throws<Newtonsoft.Json.JsonException>(() => VariableJson.Deserialize("{} x"));
     }
 
     private static IDictionary<string, object?> Read(string json) => VariableJson.Deserialize(json);
-
-    /// <summary>The process runs in the given time zone until disposed (TZ, which .NET reads on Linux and macOS).</summary>
-    private sealed class ServerTimeZone : IDisposable
-    {
-        private readonly string? _before = Environment.GetEnvironmentVariable("TZ");
-
-        public ServerTimeZone(string id) => Set(id);
-
-        public void Dispose() => Set(_before);
-
-        private static void Set(string? id)
-        {
-            Environment.SetEnvironmentVariable("TZ", id);
-            TimeZoneInfo.ClearCachedData();
-        }
-    }
 }

@@ -29,4 +29,8 @@
     <ProjectReference Include="..\Fleans.Api\Fleans.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Fleans.Domain.Tests\ServerTimeZone.cs" Link="ServerTimeZone.cs" />
+  </ItemGroup>
+
 </Project>
