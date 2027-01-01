@@ -642,7 +642,7 @@ curl http://localhost:8081/UserTasks/8b2e1a7c-9d3f-4e5b-a1c2-d3e4f5a6b7c8
 
 #### `POST /UserTasks/{activityInstanceId}/claim`
 
-Claims a pending task for `UserId`. Subsequent claims by a different user overwrite the claim — Fleans does not enforce first-claim-wins (see the [User Tasks guide](/fleans/guides/user-tasks/) for the lifecycle table).
+Claims a pending task for `UserId`. The first claim wins: claiming a task that is already claimed is a `409`, also for the user who holds it, until it is unclaimed (see the [User Tasks guide](/fleans/guides/user-tasks/) for the lifecycle table).
 
 **Request**
 
@@ -666,7 +666,7 @@ Content-Type: application/json
 - **400** — `{"error": "UserId is required"}` — auth disabled and the body is missing or `UserId` is empty/whitespace.
 - **403** — JWT auth only: `{"error": "UserId does not match the authenticated user"}` when the body `UserId` differs from the token, or `{"error": "Authenticated user has no user id claim"}` when the token lacks the configured claim.
 - **404** — `{"error": "User task '<id>' not found"}` — no pending task with that activity-instance id.
-- **409** — claim rejected by the domain layer (e.g. caller is not in `Assignee` / `CandidateUsers` / `CandidateGroups`); the body is the underlying `InvalidOperationException` message.
+- **409** — claim rejected by the domain layer (the caller is not in `Assignee` / `CandidateUsers` / `CandidateGroups`, or the task is already claimed); the body is the underlying `InvalidOperationException` message.
 
 **Curl example**
 
@@ -691,7 +691,7 @@ POST /UserTasks/8b2e1a7c-9d3f-4e5b-a1c2-d3e4f5a6b7c8/unclaim
 Content-Type: application/json
 ```
 
-**Success response (200)** — empty body. Note: succeeds whether the task was previously claimed or not.
+**Success response (200)** — empty body. A task nobody has claimed answers `409` (`"Task must be in Claimed state to unclaim"`).
 
 **Error response (404)**
 
