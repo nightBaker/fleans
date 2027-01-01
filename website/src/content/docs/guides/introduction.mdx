@@ -1,154 +1,90 @@
 ---
 title: Introduction
-description: What Fleans is, how it deploys, and where to start.
+description: What Fleans does, and where to read how to run it, configure it and use it.
 ---
 
-import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+Fleans is a BPMN 2.0 workflow engine. You draw a process as a diagram, deploy it and start instances of
+it over REST. The engine keeps the state of each instance, waits for people, timers and messages, and
+hands work to your services. It runs as a set of containers; your application can be written in any
+language that speaks HTTP.
 
-Fleans is a BPMN 2.0 workflow engine built on [Microsoft Orleans](https://learn.microsoft.com/en-us/dotnet/orleans/).
-It ships as a set of containers; your application drives workflows over the REST API,
-in any language that speaks HTTP.
+New here? Do the [Quick Start](/fleans/guides/quick-start/) first: it takes about five minutes and needs
+only Docker.
 
-The engine targets approvals, order flows, escalations, and other multi-step business
-logic that benefits from a visual workflow model rather than ad-hoc state machines.
+## Find your page
 
-## What problem does a workflow engine solve?
+### Run it
 
-Take an expense claim. An employee submits it, a manager approves it within three days or it
-escalates, finance pays it through a payment API, and the employee is notified. Written as ordinary
-service code, that process is spread across a `status` column, a cron job that looks for stale
-approvals, a queue consumer that calls the payment API and retries it, and a few `if` statements
-deciding what comes next. Each one works on its own; nothing holds the whole process, so nobody can
-easily answer "where is claim 4711, and why is it stuck?", and changing the order of the steps
-means changing all four.
+| You want to | Read |
+|---|---|
+| Try it on your machine | [Quick Start](/fleans/guides/quick-start/) |
+| Pick a way to run it for real | [Choose how to run Fleans](/fleans/reference/self-hosting/) |
+| Run it on one host | [Docker Compose](/fleans/guides/self-host-docker-compose/) |
+| Run it on Kubernetes | [Helm chart](/fleans/guides/self-host-helm/) |
 
-A workflow engine moves that process into one model the engine runs:
+### Configure it
+
+| You want to | Read |
+|---|---|
+| Change a setting | [Configuration](/fleans/reference/configuration/) |
+| Require sign-in | [Authentication](/fleans/reference/authentication/) and [roles](/fleans/reference/authorization/) |
+| Use your own PostgreSQL | [Persistence](/fleans/reference/persistence/) |
+| Send logs, metrics and traces to your own tools | [Configuring observability](/fleans/guides/configuring-observability/) |
+
+### Use it
+
+| You want to | Read |
+|---|---|
+| Draw and deploy a process | [BPMN editor](/fleans/guides/editor/) |
+| Pick the right task or gateway | [Choosing a task type and gateway](/fleans/guides/choosing-elements/) |
+| See what is running, and why it is stuck | [Workflows and instances](/fleans/guides/instances/), [Common issues](/fleans/reference/troubleshooting-common-issues/) |
+| Start processes and send messages from your code | [REST API](/fleans/reference/api/) |
+| Run your own code as a step | [External workers](/fleans/guides/external-workers/) |
+| Have a person approve or fill in something | [User tasks](/fleans/guides/user-tasks/) |
+
+## When you need a workflow engine
+
+Take an expense claim: an employee submits it, a manager approves it within three days or it escalates,
+and finance pays it through a payment API. Without an engine, those rules are spread over several
+services. With one, they are in one diagram that the engine runs:
 
 | Without an engine | With Fleans |
 |---|---|
-| A `status` column and `if` statements decide the next step | The BPMN diagram is the next step; the engine moves each instance along it |
+| A `status` column and `if` statements decide the next step | The BPMN diagram is the next step |
 | A cron job looks for approvals older than three days | A [timer](/fleans/guides/gateways-and-conditions/#timers) on the approval escalates it |
-| A queue consumer calls the payment API and retries | A [service task](/fleans/guides/service-tasks/) hands the call to a worker; failures go to [error handling](/fleans/guides/error-handling/) you can see in the diagram |
+| A queue consumer calls the payment API and retries | A [service task](/fleans/guides/service-tasks/) hands the call to a worker; failures follow the [error path](/fleans/guides/error-handling/) in the diagram |
 | A table of pending approvals and an API to update it | A [user task](/fleans/guides/user-tasks/) a manager claims and completes |
-| Undo steps written by hand when something fails half-way | [Compensation](/fleans/guides/error-handling/#compensation) runs the undo steps in order |
+| Undo steps written by hand | [Compensation](/fleans/guides/error-handling/#compensation) runs the undo steps in order |
 | Logs from four services to find a stuck claim | The admin UI shows each instance's position, variables and history |
 
-Each instance survives restarts: its state is an event-sourced journal, timers are durable
-reminders, and an instance that waits for weeks is not held in memory while it waits. A state machine
-library gives you the transitions but not the persistence, timers or tooling; a queue gives you
-delivery but not the order of steps; cron gives you time but not the process. Fleans combines them.
+Instances survive restarts: state and timers are stored durably, and an instance that waits for weeks
+does not stay in memory.
 
-## What is BPMN?
+Never used BPMN? Read [What is BPMN?](/fleans/concepts/bpmn-overview/) first.
 
-BPMN (Business Process Model and Notation) is the industry-standard visual language for
-describing workflows. It defines a small set of symbols — events, activities, gateways,
-and flows — that combine into executable process diagrams.
+## What you run
 
-<LinkCard
-  title="What is BPMN?"
-  description="A quick primer on the BPMN 2.0 standard before diving into Fleans-specific features."
-  href="/fleans/concepts/bpmn-overview/"
-/>
-
-<LinkCard
-  title="Choosing a task type and gateway"
-  description="Two decision tables: which task runs a step, and which gateway splits or joins the flow."
-  href="/fleans/guides/choosing-elements/"
-/>
-
-## How it fits into your stack
-
-Fleans runs as a cluster of its own — four container images published from this repository,
-deployed via Docker Compose or the Helm chart, plus the optional `fleans-plugins` image from the
-[fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository. Your application sits
-outside that cluster and calls the REST API served by the `fleans-api` *image*: reachable as the
-`fleans-core` service in the Compose bundle and as the `<fullname>-core` Service in the Helm chart
-([how the chart names things](/fleans/guides/self-host-helm/#what-the-chart-deploys)).
+Your application stays outside the cluster and calls the REST API.
 
 <figure class="arch-diagram" style="--arch-ratio: 1400 / 598">
   <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans deployment architecture" loading="lazy"></iframe>
-  <figcaption>Your application sits outside the cluster and calls the REST API served by the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;fullname&gt;-core</code> in Helm). <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
+  <figcaption>Your application calls the REST API served by the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;fullname&gt;-core</code> in Helm). <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
 </figure>
 
-- **`fleans-api`** — REST API + Orleans silo; this is the surface your app talks to. The
-  Compose bundle (service `fleans-core`) and the Helm chart run it in the Core role; on its
-  own it defaults to `Combined`, which also does the Worker role's work.
-- **`fleans-web`** — Blazor admin UI for deploying BPMN diagrams and inspecting running workflows
-  (service `fleans-management` in the Compose bundle).
-- **`fleans-worker`** — Orleans silo (Worker role) running script tasks, the conditions of
-  conditional start events and the read-model projector that keeps the instance lists up to date. Gateway conditions are evaluated on the Core silo. Without a worker
-  silo, that work falls back to the other silos.
-- **`fleans-mcp`** — MCP server for AI-tool integrations.
-- *(optional)* **custom worker host** — a .NET process you build to add your own task types.
-  It does not join the Orleans cluster: it connects to the REST host (`fleans-api` image) over gRPC and receives tasks.
+| Image | What it does | Compose service |
+|---|---|---|
+| `fleans-api` | REST API and the engine itself | `fleans-core` |
+| `fleans-web` | Admin UI: draw and deploy processes, inspect instances | `fleans-management` |
+| `fleans-worker` | Runs script tasks and keeps the instance lists up to date. Without it, `fleans-api` does this work. | `fleans-worker` |
+| `fleans-mcp` | [MCP server](/fleans/reference/mcp-server/) for AI tools | `fleans-mcp` |
+| `fleans-plugins` *(optional)* | [Ready-made tasks](/fleans/concepts/custom-tasks/#ready-made-plugins-fleans-plugins): REST calls, Camunda 7 external tasks | — |
+| Your own worker *(optional)* | [Your task types](/fleans/guides/custom-worker-host/); connects to the API over gRPC | — |
 
-  See [Hosting Workers](/fleans/guides/custom-worker-host/) and the
-  [template repo](https://github.com/nightBaker/fleans-custom-worker-example).
+The names in the Helm chart are in [What the chart deploys](/fleans/guides/self-host-helm/#what-the-chart-deploys).
+How the parts work inside is in [Architecture](/fleans/concepts/architecture/).
 
-A new task *type* is a worker you run next to the engine: in .NET with an `ExternalTaskHandler`, or in
-any language with a gRPC client. The standard task set — Service Tasks, User Tasks, Script Tasks —
-plus the ready-made plugins in [fleans-plugins](https://github.com/nightBaker/fleans-plugins)
-(REST caller, Camunda 7 external tasks) covers most use cases without writing a plugin.
+## What is not supported
 
-## Choose your path
-
-Three tracks. They overlap and you can mix them.
-
-<CardGrid>
-  <LinkCard
-    title="App developer"
-    description="Drive workflows from your application over REST."
-    href="/fleans/guides/quick-start/"
-  />
-  <LinkCard
-    title="Plugin author"
-    description="Write a custom worker host with your own task types (.NET)."
-    href="/fleans/concepts/custom-tasks/"
-  />
-  <LinkCard
-    title="Operator"
-    description="Deploy and run the engine on Docker Compose or Kubernetes."
-    href="/fleans/guides/self-host-docker-compose/"
-  />
-</CardGrid>
-
-**App developer** — driving workflows from your application:
-
-1. [Quick Start](/fleans/guides/quick-start/) — download the release bundle, run it, deploy a sample workflow.
-2. [Service Tasks](/fleans/guides/service-tasks/) — call out to your code or HTTP endpoints.
-3. [User Tasks](/fleans/guides/user-tasks/) — human-in-the-loop steps.
-4. [Variables and scope](/fleans/guides/variables-and-scope/) — how workflow state flows between activities.
-
-**Plugin author** — adding new task types:
-
-1. [Custom Tasks](/fleans/concepts/custom-tasks/) — how workers receive tasks.
-2. [Writing Custom Tasks](/fleans/guides/writing-custom-tasks/) — implement a handler.
-3. [Hosting Workers](/fleans/guides/custom-worker-host/) — package and deploy your worker alongside the engine.
-
-**Operator** — running the engine in your environment:
-
-1. [Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) — the published bundle.
-2. [Self-host with Helm](/fleans/guides/self-host-helm/) — Kubernetes deployment.
-3. [Architecture](/fleans/concepts/architecture/) — how the engine is structured under the hood.
-
-:::tip
-The tracks overlap. An operator probably also wants the App-developer track to understand
-what they are running, and a plugin author needs the App-developer track to test their
-handler end-to-end.
-:::
-
-## What's supported today
-
-Fleans implements a growing subset of BPMN 2.0 — events, activities, gateways, sequence
-flows, plus message/signal/timer/error boundary events and compensation handlers.
-
-<LinkCard
-  title="BPMN Support"
-  description="The current coverage matrix of BPMN elements."
-  href="/fleans/concepts/bpmn-support/"
-/>
-
-:::note
-Pools and lanes are accepted: a collaboration deploys its executable pool's process, and lanes are
-kept in the BPMN. Message flows between pools are not executed, and lanes don't assign work.
-:::
+Fleans runs a subset of BPMN 2.0. Check [BPMN support](/fleans/concepts/bpmn-support/) before you use an
+element. Pools and lanes are accepted, but message flows between pools are not executed and lanes don't
+assign work.

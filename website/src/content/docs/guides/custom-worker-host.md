@@ -42,6 +42,29 @@ and ship the resulting container image alongside the engine.
 
   You should see `Fleans.ExternalTasks.Sdk` and your plugin packages, and nothing with Orleans in its name.
 
+## NuGet packages
+
+| Package | Holds |
+|---|---|
+| [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans.ExternalTasks.Sdk/) | Everything a .NET worker needs: `ExternalTaskHandler`, `AddFleansExternalTaskWorker`, `AddExternalTaskHandler<T>` and the protocol file under `protos/`. Targets .NET 11. |
+| [`Fleans.Plugins.RestCaller`](https://www.nuget.org/packages/Fleans.Plugins.RestCaller/) | The ready-made `rest-call` task, from [fleans-plugins](https://github.com/nightBaker/fleans-plugins). Register it with `AddRestCallerPlugin()`. |
+
+```bash
+dotnet add package Fleans.ExternalTasks.Sdk --version 1.0.5-beta
+dotnet add package Fleans.Plugins.RestCaller --version 1.0.5-beta   # only for rest-call
+```
+
+To check that a restored package is the one nuget.org accepted:
+
+```bash
+dotnet nuget verify --all \
+  ~/.nuget/packages/fleans.externaltasks.sdk/1.0.5-beta/fleans.externaltasks.sdk.1.0.5-beta.nupkg
+```
+
+It exits `0` for a valid nuget.org **repository** signature and fails with `NU3004` on an unsigned or
+changed package. The signature proves the package was not altered after upload, not who published it;
+publisher signing is planned ([#728](https://github.com/nightBaker/fleans/issues/728)).
+
 ## Configuration
 
 The worker's settings are under `Fleans:ExternalTaskWorker`; the
@@ -98,7 +121,6 @@ random, and each process runs up to `MaxConcurrentTasks` tasks at once. Give eac
 Workers talk to the engine over a versioned protocol (`fleans.externaltasks.v1`) rather than
 sharing its cluster, so they don't have to be redeployed in lockstep. Which SDK and engine versions work together:
 [Versioning and support](/fleans/reference/versioning-and-support/#compatibility-between-components).
-
 
 ## Cross-references
 
