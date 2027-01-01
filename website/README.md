@@ -45,9 +45,10 @@ website/
 │   ├── assets/hero.svg       # Landing page hero illustration
 │   ├── content/docs/         # All docs pages
 │   │   ├── index.mdx         # Landing page (splash template)
-│   │   ├── guides/           # Getting Started section
-│   │   ├── concepts/         # Architecture, BPMN support
-│   │   └── reference/        # API reference
+│   │   ├── guides/           # How-to pages
+│   │   ├── concepts/         # Architecture, BPMN support, BPMN elements
+│   │   ├── reference/        # REST API, settings, operations
+│   │   └── roadmap/          # Road to 1.0
 │   ├── content.config.ts     # Starlight content collection
 │   └── styles/custom.css     # Brand color overrides
 └── public/favicon.svg
@@ -93,6 +94,6 @@ The landing page and docs share one theme ("Saddle" direction): tokens in `src/s
 
 ## Documentation rules
 
-**Documentation is part of "done", not a follow-up task.** Any new feature, BPMN element, API endpoint, or user-facing behavior MUST be reflected in the docs site in the same PR. Update the relevant page under `website/src/content/docs/` (e.g. new BPMN activity → `concepts/bpmn-support.md`; new endpoint → `reference/api.md`; new workflow → add a guide). If no suitable page exists, create one and add it to the Starlight sidebar in `astro.config.mjs`.
+**Documentation is part of "done", not a follow-up task.** Any new feature, BPMN element, API endpoint, or user-facing behavior MUST be reflected in the docs site in the same PR. Update the relevant page under `website/src/content/docs/` (e.g. new BPMN activity → `concepts/bpmn-support.md`; new endpoint → `reference/api.md`; new workflow → add a guide). If no suitable page exists, create one and add it to the Starlight sidebar in `astro.config.mjs`. How pages are grouped and written: [`docs/conventions/documentation.md`](../docs/conventions/documentation.md#structure-run-configure-use).
 
 **Load-test results publishing:** `src/content/docs/reference/load-testing.md` publishes load-test results **only for the current public release version** of Fleans. Each result section MUST be headed with `### Fleans vX.Y.Z — YYYY-MM-DD — <stack description>` so readers can scope numbers to a release + run date. When a new release ships, REMOVE prior-version sections from the website page in the same release PR — do not let stale numbers accumulate publicly. The full historical reports stay in [fleans-load-results](https://github.com/nightBaker/fleans-load-results) at `<run-id>/report.md`; only the website page is curated.

@@ -105,4 +105,4 @@ repository's automated tests run against. Other versions may work but are not te
 
 
 The versions the released artifacts ship are also listed on
-[Self-hosting](/fleans/reference/self-hosting/).
+[Choose how to run Fleans](/fleans/reference/self-hosting/).

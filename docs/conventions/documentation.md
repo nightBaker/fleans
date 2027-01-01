@@ -11,6 +11,16 @@ When deciding where a new doc belongs, ask: *does it require working in the sour
 
 The CI guard at `.github/workflows/website-pin-guard.yml` enforces that website docs don't introduce source-code line pins or `src/Fleans/` paths.
 
+## Structure: run, configure, use
+
+The reader is a practitioner with a task, not someone reading front to back. The website's sidebar (`website/astro.config.mjs`) and the README follow the reader's three questions: **Run** (how do I start it), **Configure** (how do I change it), **Use** (how do I work with it). Operations, reference and background come after them.
+
+- **A new page goes into the group whose question it answers.** Add a row for it to the matching table in `guides/introduction.mdx` only when most readers need it.
+- **Steps and commands first, reasons after.** A page opens with what it is for in one or two sentences, then what to do. Optional steps (signature checks, tuning) go to the end, with a link from where they apply.
+- **Short sentences, lists over paragraphs, one fact per list item.** A paragraph that documents three settings is three list items.
+- **Say what the reader sees.** Name the container, page or button, not the source project or class.
+- **No history** ("was removed in…", PR links) unless a reader of the current release still acts on it.
+
 ## Documentation website mechanics
 
 The public docs site lives in `website/` — an Astro + Starlight project deployed to GitHub Pages via `.github/workflows/deploy-website.yml` (Node 22, deploy job gated to `main`).

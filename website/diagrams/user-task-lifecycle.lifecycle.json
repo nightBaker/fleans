@@ -39,7 +39,7 @@
       "id": "claimed",
       "type": "active",
       "label": "Claimed",
-      "sublabel": "re-claim overwrites claimedBy",
+      "sublabel": "a second claim gets 409",
       "lane": "main",
       "col": 2,
       "step": "02"

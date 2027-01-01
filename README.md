@@ -27,11 +27,21 @@
 
 ---
 
-Fleans is a **distributed BPMN 2.0 workflow engine** for .NET. Model business processes visually, deploy XML, and let Orleans handle the hard parts — durable state, clustering, retries, grain-level isolation. Long-running sagas, human-in-the-loop approvals, event-driven orchestration — without hand-rolling a state machine.
+Fleans is a **BPMN 2.0 workflow engine** for .NET. Draw a business process, deploy the XML, and the engine keeps the state of every instance, waits for people, timers and messages, and hands work to your services.
 
-## Get running in 60 seconds
+## Run it
 
-**Prerequisites:** .NET 11 SDK + Docker (Aspire boots a Redis container).
+**To use Fleans** — Docker is all you need:
+
+```bash
+curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.5-beta/docker-compose-v1.0.5-beta.zip
+unzip docker-compose-v1.0.5-beta.zip -d fleans && cd fleans
+./init-env.sh && docker compose up -d
+```
+
+Admin UI: <http://localhost:8080>. REST API: <http://localhost:8081>. Step by step: [Quick Start](https://nightbaker.github.io/fleans/guides/quick-start/). For production, [choose how to run Fleans](https://nightbaker.github.io/fleans/reference/self-hosting/): Docker Compose, Helm or your own containers.
+
+**To work on Fleans** — .NET 11 SDK and Docker:
 
 ```bash
 git clone https://github.com/nightBaker/fleans.git
@@ -39,9 +49,49 @@ cd fleans/src/Fleans
 dotnet run --project Fleans.Aspire
 ```
 
-Aspire boots the full dev stack — `Fleans.Api` (Orleans silo), `Fleans.Web` (Blazor admin), and Redis — then opens the dashboard with live logs, distributed tracing, and the Orleans Dashboard pre-wired. The admin UI is on the `Fleans.Web` endpoint.
+Aspire starts the API (`fleans-core`), the admin UI (`fleans-management`), the MCP server and Redis, and opens a dashboard with their addresses, logs and traces.
 
-For **production deployments** (Docker Compose, Kubernetes/Helm, bare VM), follow the [self-host guides](https://nightbaker.github.io/fleans/reference/self-hosting/) on the docs site. Two layouts to choose from: [**simplest start — one PostgreSQL**](https://nightbaker.github.io/fleans/guides/topology-single-postgres/) (no Redis, no Kafka) and [**recommended for scale**](https://nightbaker.github.io/fleans/guides/topology-scalable/) (the Road-to-1.0 layout: Citus journal, read replicas, Kafka).
+## Configure it
+
+Settings are environment variables on the containers. [Configuration](https://nightbaker.github.io/fleans/reference/configuration/) lists the common changes first, then every key. Also: [sign-in](https://nightbaker.github.io/fleans/reference/authentication/), [roles](https://nightbaker.github.io/fleans/reference/authorization/), [database](https://nightbaker.github.io/fleans/reference/persistence/), [streaming](https://nightbaker.github.io/fleans/reference/streaming/).
+
+## Use it
+
+Save this as `hello.bpmn`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
+  <process id="hello" isExecutable="true">
+    <startEvent id="start" />
+    <scriptTask id="greet" scriptFormat="csharp">
+      <script>_context.greeting = "Hello " + _context.name</script>
+    </scriptTask>
+    <endEvent id="end" />
+    <sequenceFlow id="f1" sourceRef="start" targetRef="greet" />
+    <sequenceFlow id="f2" sourceRef="greet" targetRef="end" />
+  </process>
+</definitions>
+```
+
+Deploy it and start an instance (needs `jq`):
+
+```bash
+jq -Rs '{BpmnXml: .}' hello.bpmn | curl -X POST http://localhost:8081/Definitions/deploy \
+  -H "Content-Type: application/json" -d @-
+
+curl -X POST http://localhost:8081/Execution/start -H "Content-Type: application/json" \
+  -d '{"WorkflowId":"hello","Variables":{"name":"Ann"}}'
+```
+
+The instance, with its `greeting` variable, is on the **Workflows** page of the admin UI. Next:
+
+- [BPMN editor](https://nightbaker.github.io/fleans/guides/editor/) — draw and deploy in the browser
+- [Choosing a task type and gateway](https://nightbaker.github.io/fleans/guides/choosing-elements/) — which element to use
+- [External workers](https://nightbaker.github.io/fleans/guides/external-workers/) — run your own code as a step
+- [User tasks](https://nightbaker.github.io/fleans/guides/user-tasks/), [messages](https://nightbaker.github.io/fleans/guides/message-correlation/), [error handling](https://nightbaker.github.io/fleans/guides/error-handling/)
+- [REST API](https://nightbaker.github.io/fleans/reference/api/) — every endpoint
+- [BPMN support](https://nightbaker.github.io/fleans/concepts/bpmn-support/) — what is and is not implemented
 
 ## Why Fleans
 
@@ -54,29 +104,9 @@ For **production deployments** (Docker Compose, Kubernetes/Helm, bare VM), follo
 | **Plugin model for custom tasks** | Every custom task runs on a worker that connects to the API over gRPC and joins no cluster: derive from `ExternalTaskHandler` (`Fleans.ExternalTasks.Sdk`, no Orleans dependency), or generate a client in any language from the proto. No engine recompile. Ready-made plugins (REST caller, Camunda 7 external tasks) live in [fleans-plugins](https://github.com/nightBaker/fleans-plugins). |
 | **Lifecycle events over gRPC** | A backend subscribes to user-task and workflow transitions (`UserTaskCreated`, `UserTaskAssigned`, `UserTaskCompleted`, `WorkflowCompleted`, `WorkflowFailed`, …) on one gRPC server stream, filtered by type and process — no polling, no notification steps in the BPMN. Live and at-most-once ([guide](https://nightbaker.github.io/fleans/guides/lifecycle-events/)). |
 | **AI assistant in the editor (opt-in)** | Point `Fleans:Assistant:Endpoint` at any [AG-UI](https://docs.ag-ui.com) agent following the Fleans conventions (`Fleans.Assistant.Contracts`) and the editor gets a chat that generates or edits diagrams. Every proposal is checked by the engine's BPMN converter before it is offered; nothing deploys without a human. A backend with a knowledge index also adds a read-only **Knowledge** tab to browse and search what is indexed. |
-| **Aspire-first dev loop** | One command boots Api + Web + Redis with the Aspire dashboard, live logs, distributed tracing, and the Orleans Dashboard. No docker-compose juggling during development. |
-| **Multi-silo streaming** | Memory streams for dev; Kafka and Azure Queue Storage for production. Workflow event subscribers run on any silo — placement is Orleans-native, not pinned. |
+| **Multi-silo streaming** | Redis by default, Kafka or Azure Queue Storage instead, in-memory for a single silo. |
 | **CQRS persistence** | EF Core split into `FleanCommandDbContext` (writes) and `FleanQueryDbContext` (no-tracking reads). SQLite for dev, PostgreSQL for production — same code path. The workflow journal (`FleanJournalDbContext`) can move to its own database, sharded on Citus. |
 | **Visual editor + admin UI** | Multi-tab `bpmn-js` editor with an element palette, structure outline, live modelling hints, right-click context menus and an XML mode; live deployment with optional multi-reviewer approvals and promotion between environments (dev → test → prod), instance state inspector, manual message/signal correlation. Light and dark themes. Blazor Server — no separate frontend deploy. |
-
-## Deploy a workflow in 10 lines
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL">
-  <process id="simple-workflow" isExecutable="true">
-    <startEvent id="start" />
-    <scriptTask id="task1" scriptFormat="csharp">
-      <script>_context.done = true</script>
-    </scriptTask>
-    <endEvent id="end" />
-    <sequenceFlow id="f1" sourceRef="start" targetRef="task1" />
-    <sequenceFlow id="f2" sourceRef="task1" targetRef="end" />
-  </process>
-</definitions>
-```
-
-POST to `/workflows/upload-bpmn`, then `/workflows/start` with the process ID. The script body has access to `_context` — set variables, read inputs, and the engine merges them into the instance state on completion. See the [Quick start guide](https://nightbaker.github.io/fleans/guides/quick-start/) for the full walkthrough.
 
 ## Architecture
 
@@ -87,28 +117,11 @@ Fleans follows Clean Architecture / DDD with a CQRS split. Each layer is a separ
 - **`Fleans.Worker`** — `[StatelessWorker]` grains for script evaluation and condition expressions. Deployable separately as `Fleans.WorkerHost`.
 - **`Fleans.Infrastructure`** — `BpmnConverter` (XML → domain), `DynamicExpressoConditionExpressionEvaluator`. The translation boundary.
 - **`Fleans.Persistence` + `Fleans.Persistence.{Sqlite,PostgreSql}`** — CQRS-split EF Core grain storage and read projections. SQLite for dev, PostgreSQL for production.
-- **`Fleans.Api`** — REST surface (`WorkflowController`: upload-bpmn / start / register), Orleans silo host. Role-aware: `Core` / `Worker` / `Combined` silo, or `Api` — a REST-only Orleans client with no grains.
+- **`Fleans.Api`** — REST surface (`DefinitionsController`, `ExecutionController`, `InstancesController`, `UserTasksController`, `DeploymentsController`, `CustomTasksController`), Orleans silo host. Role-aware: `Core` / `Worker` / `Combined` silo, or `Api` — a REST-only Orleans client with no grains.
 - **`Fleans.Web`** — Blazor Server admin panel (Fluent UI). Calls grains directly via the Orleans client — no API hop.
-- **`Fleans.Aspire`** — .NET Aspire AppHost. Dev orchestration in 3-process mode; `aspire publish` emits Api + Web + Worker + Mcp deployments for Compose or Kubernetes.
+- **`Fleans.Aspire`** — .NET Aspire AppHost. Dev orchestration; `aspire publish` emits Api + Web + Worker + Mcp deployments for Compose or Kubernetes.
 
 → [Architecture deep-dive](https://nightbaker.github.io/fleans/concepts/architecture/) on the docs site.
-
-## BPMN coverage
-
-The authoritative element coverage matrix lives on the docs site:
-**[nightbaker.github.io/fleans/concepts/bpmn-support](https://nightbaker.github.io/fleans/concepts/bpmn-support/)** — status (✅ / ⚠️ / 🚧 / ❌) per element variant, source-line pins to `BpmnConverter.cs`, and a manual-test fixture exercising each element end-to-end.
-
-## Documentation
-
-- [Quick start](https://nightbaker.github.io/fleans/guides/quick-start/) — first workflow in five minutes
-- [BPMN editor](https://nightbaker.github.io/fleans/guides/editor/) — multi-tab editing, context menus, XML mode, live deploy
-- [Writing custom tasks](https://nightbaker.github.io/fleans/guides/writing-custom-tasks/) — your own custom tasks on a gRPC worker
-- [Custom worker host](https://nightbaker.github.io/fleans/guides/custom-worker-host/) — run workers as a separate deployable
-- [Migrating Camunda 7 external tasks](https://nightbaker.github.io/fleans/guides/camunda-external-tasks/) — keep existing Camunda external-task workers via the Camunda external-task plugin in the separate [fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository
-- [Message correlation](https://nightbaker.github.io/fleans/guides/message-correlation/) — wire BPMN to external events
-- [Error handling](https://nightbaker.github.io/fleans/guides/error-handling/) — boundary events and compensation
-- [Self-host: Docker Compose](https://nightbaker.github.io/fleans/guides/self-host-docker-compose/) · [Helm](https://nightbaker.github.io/fleans/guides/self-host-helm/)
-- [API reference](https://nightbaker.github.io/fleans/reference/api/) · [Configuration](https://nightbaker.github.io/fleans/reference/configuration/) · [Observability](https://nightbaker.github.io/fleans/reference/observability/)
 
 ## Use cases
 

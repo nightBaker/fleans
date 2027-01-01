@@ -1,44 +1,73 @@
 ---
 title: Authentication
-description: Opt-in OIDC authentication for the Fleans REST API and Management UI.
+description: Turn on sign-in for the REST API, the admin UI and the MCP server with any OIDC identity provider, and every authentication setting.
 sidebar:
   order: 2
 ---
 
-The Fleans REST API supports **opt-in JWT bearer authentication** via any OIDC-compliant identity provider (Keycloak, Auth0, Microsoft Entra ID, etc.). Authentication is turned on by setting `Authentication:Authority`. Without it a host starts only in the `Development` environment, or when `Authentication:AllowAnonymous=true` says that running without authentication is intended; otherwise the API, the Admin UI and the MCP server refuse to start.
+Fleans signs users in through any OIDC identity provider (Keycloak, Auth0, Microsoft Entra ID and others). You turn
+it on by setting the authority, the URL of your identity provider. The REST API then requires bearer tokens, and the
+admin UI shows a sign-in page.
+
+## Turn on sign-in
+
+**1. Prepare your identity provider.**
+
+- Register the admin UI as a client: [IdP client registration](#idp-client-registration).
+- Make API tokens carry the audience `fleans-api` and a Fleans role. The roles, and how to add them to a token,
+  are in [Authorization (roles)](/fleans/reference/authorization/). Keycloak users: follow
+  [the walkthrough](#keycloak).
+
+**2. Set the authority and the admin UI's client.**
+
+Compose bundle, in `.env`, then `docker compose up -d`:
+
+```bash
+AUTH_AUTHORITY=https://your-idp.example.com/realms/fleans
+AUTH_CLIENT_ID=fleans-web
+AUTH_CLIENT_SECRET=...
+AUTH_ALLOW_ANONYMOUS=false
+```
+
+Helm chart, in your values file:
+
+```yaml
+auth:
+  authority: https://your-idp.example.com/realms/fleans
+  clientId: fleans-web
+  clientSecretExistingSecret: fleans-oidc   # a Secret with the key client-secret
+```
+
+Your own containers, as environment variables:
+
+```bash
+# fleans-api, fleans-web and fleans-mcp
+Authentication__Authority=https://your-idp.example.com/realms/fleans
+# fleans-web only
+Authentication__ClientId=fleans-web
+Authentication__ClientSecret=...
+```
+
+**3. Serve the admin UI over HTTPS.** On plain `http://` nobody can sign in, except on `localhost`. Behind a
+proxy, also see [Reverse proxies](#reverse-proxies).
+
+**4. Check it.** A call without a token is now refused with `401`:
+
+```bash
+curl -i http://localhost:8081/Definitions
+```
+
+A call with a valid token but without a Fleans role gets `403`. [External workers](/fleans/guides/external-workers/#1-reach-the-api)
+need a token too.
 
 ## Running without authentication
 
-Local development and evaluation often don't need authentication, so it stays a configuration choice. It is an explicit one, though. With authentication off every endpoint is open to anyone who can reach it: deploying processes (which run scripts), starting instances, reading their variables.
+With authentication off every endpoint is open to anyone who can reach it: deploying processes (which run scripts), starting instances, reading their variables.
 
 - In `Development` (`ASPNETCORE_ENVIRONMENT=Development`, as under `dotnet run` and the Aspire AppHost) a host without `Authentication:Authority` starts and runs anonymously.
 - Everywhere else, including the released images, such a host fails at startup with a message that names the missing setting. Set `Authentication__AllowAnonymous=true` to run anonymously on purpose. Each host then logs a warning at startup.
 
 The released bundles make that choice visible: the Compose bundle ships `AUTH_ALLOW_ANONYMOUS=true` in its `.env` and publishes its ports on `127.0.0.1` only; the Helm chart refuses to render until you set `auth.authority` or `auth.allowAnonymous=true`.
-
-## Quick start
-
-Add the `Authentication` section to your `appsettings.json`:
-
-```json
-{
-  "Authentication": {
-    "Authority": "https://your-idp.example.com/realms/fleans",
-    "Audience": "fleans-api",
-    "RequireHttpsMetadata": true
-  }
-}
-```
-
-Once `Authority` is set, all API endpoints (`/Definitions/*`, `/Execution/*`, `/Instances/*`, `/UserTasks/*`, `/Deployments/*`, `/custom-tasks/*`) and the gRPC external-task service that [external workers](/fleans/guides/external-workers/) connect to require a valid `Authorization: Bearer <token>` header. Requests without a token receive `401 Unauthorized`. The token must also carry a Fleans role (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker`; Next release: also `starter` and `viewer`); without one every endpoint answers `403 Forbidden`. See [Authorization (roles)](/fleans/reference/authorization/).
-
-**Environment variable equivalent** (for Docker Compose or container deployments):
-
-```bash
-Authentication__Authority=https://your-idp.example.com/realms/fleans
-Authentication__Audience=fleans-api
-Authentication__RequireHttpsMetadata=true
-```
 
 ## Configuration reference
 
@@ -200,10 +229,6 @@ builder.Services.AddHttpClient<IFleansClient, FleansClient>(client =>
 ## Management UI
 
 The `Fleans.Web` Blazor admin UI supports the same opt-in pattern via OIDC Authorization Code flow with PKCE, persisting the resulting identity in a session cookie. It is off only when you opt out: without `Authentication:Authority` the UI starts only with `Authentication:AllowAnonymous=true` (the Compose bundle sets it) or in the `Development` environment, and then runs unauthenticated.
-
-### Why a different flow than the API?
-
-Browser users don't hold raw JWTs. The canonical pattern for server-side web apps is OIDC Authorization Code flow with PKCE, which exchanges the authorization code for tokens server-side and persists the identity in an encrypted session cookie. The API uses bearer JWTs because its callers are scripts and services that *do* hold tokens; the UI uses cookies because its callers are humans in browsers.
 
 ### Config block (Management UI)
 

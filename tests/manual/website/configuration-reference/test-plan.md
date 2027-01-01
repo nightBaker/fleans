@@ -28,7 +28,7 @@ grep -c 'each .: in a config key becomes' $F             # ≥ 1 (the rule)
 
 **Expect:** both ≥ 1.
 
-### 3. Configuration keys table — 13 rows including the 4 split auth rows
+### 3. Configuration keys are listed
 
 ```bash
 F=website/dist/reference/configuration/index.html
@@ -45,17 +45,11 @@ grep -c 'ConnectionStrings__fleans-query' $F             # ≥ 1
 grep -c 'ConnectionStrings__orleans-redis' $F            # ≥ 1
 ```
 
-**Expect:** all ≥ 1. Visually confirm the 5 sub-tables (Role, Persistence, Streaming, Authentication, ConnectionStrings) total 13 distinct rows.
+**Expect:** all ≥ 1.
 
-### 4. Auth per-host applicability rendered correctly
+### 4. "Set on" names the right process
 
-```bash
-F=website/dist/reference/configuration/index.html
-# "API only" appears for Audience, "Web only" appears for ClientId + ClientSecret, "Both hosts" for Authority
-grep -cE 'API only|Web only|Both hosts' $F               # ≥ 4 (Audience=API only, ClientId=Web only, ClientSecret=Web only, Authority=Both hosts)
-```
-
-**Expect:** ≥ 4. Visually inspect the auth table — confirm that Audience says "API only", ClientId/ClientSecret say "Web only", Authority says "Both hosts".
+Open the page and compare the **Set on** column of the Authentication table: `Audience` is *API, MCP*; `ClientId`, `ClientSecret`, `CookieExpireMinutes`, `KnownProxies__N` and `KnownNetworks__N` are *Web*; `Authority` is *API, Web, MCP*.
 
 ### 5. Drift-guard source pins still resolve
 
@@ -85,9 +79,9 @@ grep -c 'reference/configuration' $F/dist/guides/quick-start/index.html      # �
 
 **Expect:** all 5 ≥ 1.
 
-### 7. Sidebar order — Configuration first in Reference group
+### 7. Sidebar
 
-`cd website && npm run dev`, then visit `https://localhost:4321/fleans/reference/configuration/`. In the left sidebar, **Configuration** must be the first entry under the "Reference" heading (above Deployment, Persistence, Streaming, etc.).
+`cd website && npm run dev`, then visit `http://localhost:4321/fleans/reference/configuration/`. The page is the first entry, **Settings**, of the "Configure" group.
 
 ### 8. `FLEANS_STANDALONE` phantom removed
 

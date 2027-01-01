@@ -242,46 +242,34 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
     }
 
     [TestMethod]
-    public async Task Subscribe_RacingWithUnsubscribe_ConvergesToValidState()
+    public async Task Subscribe_RacingWithUnsubscribe_HoldsTheSecondSubscriberExactlyWhenItWasAccepted()
     {
         for (int i = 0; i < 100; i++)
         {
+            // Arrange
             var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>($"sm-race/key-{i}");
-            var instanceId = Guid.NewGuid();
-            var hostId = Guid.NewGuid();
+            var (firstInstance, firstHost) = (Guid.NewGuid(), Guid.NewGuid());
+            await grain.Subscribe(firstInstance, "activity1", firstHost, "process");
 
-            await grain.Subscribe(instanceId, "activity1", hostId, "process");
+            // Act — another subscriber takes the key while the first one leaves it
+            var second = Task.Run(() => TrySubscribe(grain, "activity2"));
+            await Task.WhenAll(second, Task.Run(async () => await grain.Unsubscribe(firstInstance, firstHost)));
 
-            // Race subscribe (new) and unsubscribe concurrently
-            var subscribeTask = Task.Run(async () =>
-            {
-                try
-                {
-                    await grain.Subscribe(Guid.NewGuid(), "activity2", Guid.NewGuid(), "process");
-                }
-                catch (InvalidOperationException)
-                {
-                }
-            });
-            var unsubscribeTask = Task.Run(async () =>
-            {
-                await grain.Unsubscribe(instanceId, hostId);
-            });
+            // Assert — the key is free for a third subscriber only if the second one was refused
+            Assert.AreEqual(!await second, await TrySubscribe(grain, "activity3"), $"iteration {i}");
+        }
+    }
 
-            await Task.WhenAll(subscribeTask, unsubscribeTask);
-
-            // Final state must be valid: either subscribed (subscribe won after unsubscribe)
-            // or empty. We verify by attempting subscribe — if it succeeds, state was Empty.
-            // If it throws, state was Subscribed. Both are valid.
-            try
-            {
-                await grain.Subscribe(Guid.NewGuid(), "activity3", Guid.NewGuid(), "process");
-                // State was Empty — valid
-            }
-            catch (InvalidOperationException)
-            {
-                // State was Subscribed — valid
-            }
+    private static async Task<bool> TrySubscribe(IMessageCorrelationGrain grain, string activityId)
+    {
+        try
+        {
+            await grain.Subscribe(Guid.NewGuid(), activityId, Guid.NewGuid(), "process");
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 

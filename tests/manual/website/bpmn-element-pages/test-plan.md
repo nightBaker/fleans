@@ -89,8 +89,8 @@ Open browser DevTools → Network tab, reload the Tasks page in both themes.
 
 On any docs page, inspect the left sidebar.
 
-- [ ] "BPMN Elements" group appears after the "Concepts" group
-- [ ] "Tasks" link is visible under "BPMN Elements"
+- [ ] "BPMN elements" group appears inside the "Reference" group
+- [ ] "Tasks" link is visible under "BPMN elements"
 - [ ] Clicking "Tasks" navigates to `concepts/activities/tasks`
 
 ### 8 — BPMN Support matrix cross-link
@@ -129,7 +129,7 @@ cd website && npm run build
 - [ ] All 8 SVGs generated and valid XML
 - [ ] Tasks page renders correctly in both themes
 - [ ] No 404s on image requests
-- [ ] Sidebar "BPMN Elements → Tasks" wired
+- [ ] Sidebar "Reference → BPMN elements → Tasks" wired
 - [ ] BPMN Support Tasks header cross-links correctly
 - [ ] All 4 BpmnConverter.cs drift-guard line pins resolve
 - [ ] `npm run build` green

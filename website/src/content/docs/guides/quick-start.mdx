@@ -1,12 +1,12 @@
 ---
 title: Quick Start
-description: Run Fleans locally from the released Docker Compose bundle in under 5 minutes.
+description: Run Fleans on your machine with Docker, deploy a sample process and start an instance, in about five minutes.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-This walkthrough brings up the full Fleans stack from a published release, deploys a
-sample workflow through the admin UI, and starts an instance via the REST API.
+You will start Fleans with Docker, deploy a sample process in the admin UI, and start an instance over
+the REST API.
 
 <figure class="arch-diagram" style="--arch-ratio: 720 / 546">
   <iframe data-arch-src="/fleans/diagrams/quick-start-flow.html" src="/fleans/diagrams/quick-start-flow.html?embed=1" title="Quick Start steps" loading="lazy"></iframe>
@@ -15,23 +15,13 @@ sample workflow through the admin UI, and starts an instance via the REST API.
 
 ## Prerequisites
 
-- **Docker Engine 24+** with the Compose v2 plugin (`docker compose version`).
-- **`unzip`** and **`curl`** (step 3 uses it), and optionally the **`gh` CLI** signed in to GitHub
-  (`gh auth status`) for the download.
-- **A POSIX shell** for `./init-env.sh` (it uses `bash`, `grep`, `awk`, `od` and `head`): Linux or
-  macOS, or WSL2 / Git Bash on Windows. If the script lost its execute bit (for example when the zip
-  was extracted with Windows Explorer), run it as `bash init-env.sh`.
-- **~2 GB free disk** for images and the Postgres data volume.
-- **A browser that can reach `unpkg.com`**: the admin UI loads the BPMN editor from there, so step 2
-  fails without it. See [Browser access](/fleans/reference/self-hosting/#browser-access).
+- **Docker Engine 24+** with Compose v2. Check with `docker compose version`.
+- **`curl` and `unzip`**, in a Linux or macOS shell. On Windows use WSL2 or Git Bash.
+- **About 2 GB of free disk.**
+- **A browser that can reach `unpkg.com`.** The BPMN editor loads from there; without it step 2 fails
+  ([details](/fleans/reference/self-hosting/#browser-access)).
 
-No .NET SDK, no source checkout — the bundle pulls signed container images from
-`ghcr.io/nightbaker/fleans-*`.
-
-## 1. Download and run the release bundle
-
-The release pipeline attaches `docker-compose-v<VER>.zip` to every GitHub Release.
-Grab the latest:
+## 1. Start Fleans
 
 <Tabs syncKey="release-download-tool">
   <TabItem label="gh CLI">
@@ -54,56 +44,32 @@ Grab the latest:
   </TabItem>
 </Tabs>
 
-The bundle carries no passwords: `init-env.sh` writes random ones into `.env` on your machine, and
-`docker compose up` refuses to start without them. The `v1.0.0-beta` bundle and older ones still
-ship with passwords and have no `init-env.sh`: skip that line there.
+If the shell says `init-env.sh` is not executable, run `bash init-env.sh`. For a newer version, replace
+`v1.0.5-beta` with a tag from [Releases](https://github.com/nightBaker/fleans/releases).
 
-:::tip[Pick the latest tag]
-Substitute the current release tag (see
-[Releases](https://github.com/nightBaker/fleans/releases)) for `v1.0.5-beta`. For
-production installs and full configuration reference, see [Self-host with Docker
-Compose](/fleans/guides/self-host-docker-compose/).
-:::
+Check that every service is `running`:
 
-`docker compose ps` should show every service as `running`. The admin UI lands at
-[http://localhost:8080](http://localhost:8080) and the REST API at
-[http://localhost:8081](http://localhost:8081).
-
-The bundle also starts an Aspire dashboard (service `compose-dashboard`) that collects the
-logs, traces and metrics of every Fleans container. Docker picks its host port; find it with
-`docker compose port compose-dashboard 18888` and open that address. The dashboard asks for a
-login token, printed in its log: `docker compose logs compose-dashboard | grep login`.
-
-## 2. Deploy a workflow
-
-This walkthrough deploys through the admin UI. To deploy from a script or CI pipeline, use
-[`POST /Definitions/deploy`](/fleans/reference/api/#post-definitionsdeploy) instead.
-
-1. Open [http://localhost:8080](http://localhost:8080).
-2. Navigate to the **Editor** page.
-3. Download the sample workflow: [**my-process.bpmn**](/fleans/samples/my-process.bpmn) —
-   a minimal workflow with a single script task that sets a `greeting` variable.
-4. Click **Import BPMN** and pick the file, then click **Deploy** in the toolbar and
-   **Deploy** again in the dialog that opens.
-
-```xml
-<!-- Excerpt from my-process.bpmn -->
-<scriptTask id="greet" name="Set Greeting" scriptFormat="csharp">
-  <script>_context.greeting = "Hello from Fleans!";</script>
-</scriptTask>
+```bash
+docker compose ps
 ```
 
-After the deploy, the dialog reads **Deployed my-process v1**; click **Done**. The Editor
-shows a green success message bar reading `Deployed 'my-process' v1 (N activities, M flows)`,
-the breadcrumb displays the process key, and an accent-colored `v1` badge appears next to it.
-Deploying a **changed** diagram produces `v2`, and so on; deploying the same diagram again reports
-*No changes* and keeps `v1`.
+| Open | Address |
+|---|---|
+| Admin UI | [http://localhost:8080](http://localhost:8080) |
+| REST API | [http://localhost:8081](http://localhost:8081) |
 
-:::note
-Script tasks execute automatically — no external `complete-activity` call is
-needed. The engine runs the C# script inline and advances the workflow to the
-next element.
-:::
+## 2. Deploy a process
+
+1. Download the sample: [**my-process.bpmn**](/fleans/samples/my-process.bpmn). It has one script task
+   that sets a `greeting` variable.
+2. In the [admin UI](http://localhost:8080), open the **Editor** page.
+3. Click **Import BPMN** and pick the file.
+4. Click **Deploy** in the toolbar, then **Deploy** again in the dialog.
+
+The dialog reads **Deployed my-process v1**. Click **Done**.
+
+Deploying a changed diagram creates `v2`. Deploying the same diagram again reports *No changes*. To deploy
+from a script, use [`POST /Definitions/deploy`](/fleans/reference/api/#post-definitionsdeploy).
 
 ## 3. Start an instance
 
@@ -113,30 +79,30 @@ curl -X POST http://localhost:8081/Execution/start \
   -d '{"WorkflowId":"my-process"}'
 ```
 
-:::note[Expected output]
-HTTP `200` with a JSON body like:
+The answer is HTTP `200` with the id of the new instance:
 
 ```json
 {"workflowInstanceId":"<guid>"}
 ```
 
-The `<guid>` is new for every run.
-:::
+See the result in the admin UI:
 
-`WorkflowId` starts the latest version of the process. To start one particular version, send its
-id as `ProcessDefinitionId` instead, for example `{"ProcessDefinitionId":"my-process:1:…"}`; see
-[Starting a specific version](/fleans/reference/api/#starting-a-specific-version).
+1. Open **Workflows** and click **Instances** on the `my-process` row. The instance is `Completed`.
+2. Click **View**, then the **Variables** tab at the right edge. It shows
+   `greeting = "Hello from Fleans!"`.
 
-Because `my-process` contains only a script task, the instance runs to completion
-immediately. Verify the result in the admin UI: on the **Workflows** page, click
-**Instances** on the `my-process` row to open the process-instances list. The instance appears as
-`Completed`, and after you open it with **View**, the **Variables** tab at the right
-edge shows `greeting = "Hello from Fleans!"`.
+## 4. Stop it
+
+```bash
+docker compose stop      # stop; `docker compose up -d` continues where you left off
+docker compose down -v   # remove everything, including the database
+```
 
 ## Where to next
 
-- [Choosing BPMN Elements](/fleans/guides/choosing-elements/) — start of the Building Workflows guides: which task, gateway or event fits.
-- [User Tasks](/fleans/guides/user-tasks/) and [Service Tasks](/fleans/guides/service-tasks/) — add a person or your own code to the workflow.
-- [Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) — `.env` reference, secrets, upgrades, troubleshooting.
-- [Self-host with Helm](/fleans/guides/self-host-helm/) — Kubernetes install.
-- [REST API reference](/fleans/reference/api/) — wire shapes for every endpoint.
+- **Use it:** [draw your own process](/fleans/guides/editor/),
+  [choose task types and gateways](/fleans/guides/choosing-elements/), add a
+  [person](/fleans/guides/user-tasks/) or [your own code](/fleans/guides/external-workers/) as a step.
+- **Configure it:** [change settings](/fleans/reference/configuration/),
+  [turn on sign-in](/fleans/reference/authentication/).
+- **Run it for real:** [choose how to run Fleans](/fleans/reference/self-hosting/).

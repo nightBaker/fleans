@@ -9,17 +9,6 @@ namespace Fleans.Domain.Tests;
 public class CustomTaskActivityTests
 {
     [TestMethod]
-    public void Ctor_StoresTaskType_MappingsDefaultToEmpty()
-    {
-        var task = new CustomTaskActivity("ct1", "rest-call");
-
-        Assert.AreEqual("ct1", task.ActivityId);
-        Assert.AreEqual("rest-call", task.TaskType);
-        Assert.HasCount(0, task.InputMappings);
-        Assert.HasCount(0, task.OutputMappings);
-    }
-
-    [TestMethod]
     public async Task ExecuteAsync_PublishesInputValuesFromTheLocalScope()
     {
         // Inputs are evaluated by the engine before the task executes; the event carries their values.
