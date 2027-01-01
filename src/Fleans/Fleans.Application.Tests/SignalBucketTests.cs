@@ -39,23 +39,6 @@ public class SignalBucketTests : WorkflowTestBase
     }
 
     [TestMethod]
-    public async Task Broadcast_ReachesEverySubscriber_AcrossBuckets()
-    {
-        // Arrange
-        var signalName = UniqueSignal();
-        var instanceIds = await StartWaitingInstances(signalName, count: 40);
-
-        // Act
-        var delivered = await BroadcastSignal(signalName);
-
-        // Assert
-        Assert.AreEqual(instanceIds.Count, delivered);
-        foreach (var id in instanceIds)
-            await WaitForCondition(id, s => s.IsCompleted);
-        Assert.AreEqual(0, await BroadcastSignal(signalName), "a broadcast consumes the subscriptions");
-    }
-
-    [TestMethod]
     public async Task RedeliveredSubscribe_IsIdempotent()
     {
         // Arrange

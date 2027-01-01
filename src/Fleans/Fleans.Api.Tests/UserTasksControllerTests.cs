@@ -237,6 +237,93 @@ public class UserTasksControllerTests
         Assert.IsInstanceOfType<OkObjectResult>(result);
     }
 
+    [TestMethod]
+    [DataRow("bob", "", "", true, DisplayName = "Candidate user")]
+    [DataRow("", "managers", "", true, DisplayName = "Member of a candidate group")]
+    [DataRow("", "Managers", "", false, DisplayName = "Group names are case-sensitive")]
+    [DataRow("", "supervisors", "", false, DisplayName = "Member of another group")]
+    [DataRow("", "supervisors", "bob", true, DisplayName = "Claim holder")]
+    [DataRow("", "", "", true, DisplayName = "Unconstrained task")]
+    public async Task GetTask_Jwt_User_SeesOnlyTasksTheyCouldClaimOrHold(
+        string candidateUser, string candidateGroup, string claimedBy, bool visible)
+    {
+        // Arrange — bob is in the managers group and is not an operator
+        static string[] List(string value) => value.Length == 0 ? [] : [value];
+        _queries.GetUserTask(TaskId).Returns(new UserTaskResponse(
+            WorkflowInstanceId, TaskId, "ApproveTask", null, List(candidateGroup), List(candidateUser),
+            claimedBy.Length == 0 ? null : claimedBy, "Created", DateTimeOffset.UtcNow, null));
+        var controller = JwtController("bob", groups: ["managers"]);
+
+        // Act
+        var result = await controller.GetTask(TaskId);
+
+        // Assert
+        if (visible)
+            Assert.IsInstanceOfType<OkObjectResult>(result);
+        else
+            Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+    }
+
+    [TestMethod]
+    public async Task ClaimAndComplete_RejectedByTheEngine_Return409WithItsMessage()
+    {
+        // Arrange
+        _commands.ClaimUserTask(default, default, default!, default!)
+            .ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("not authorized to claim")));
+        _commands.CompleteUserTask(default, default, default!, default!)
+            .ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("claimed by another user")));
+        var controller = JwtController(tokenUser: "alice");
+
+        // Act
+        var claim = await controller.ClaimTask(TaskId, null);
+        var complete = await controller.CompleteTask(TaskId, null);
+
+        // Assert
+        Assert.AreEqual("not authorized to claim", ConflictError(claim));
+        Assert.AreEqual("claimed by another user", ConflictError(complete));
+
+        static string ConflictError(IActionResult result) =>
+            Assert.IsInstanceOfType<ErrorResponse>(Assert.IsInstanceOfType<ConflictObjectResult>(result).Value).Error;
+    }
+
+    [TestMethod]
+    [DataRow(true, DisplayName = "Finished task: 200, nothing to do")]
+    [DataRow(false, DisplayName = "Unknown task: 404")]
+    public async Task FailAndCancel_TaskNotActive_ChangeNothing(bool taskExisted)
+    {
+        // Arrange — a finished task has left the active registry but its record remains
+        _queries.GetUserTask(TaskId).Returns((UserTaskResponse?)null);
+        _queries.UserTaskExists(TaskId).Returns(taskExisted);
+        var controller = JwtController("bob", isOperator: true);
+
+        // Act
+        var fail = await controller.FailTask(TaskId, new FailTaskRequest("E1", "boom"));
+        var cancel = await controller.CancelTask(TaskId, null);
+
+        // Assert
+        foreach (var result in new[] { fail, cancel })
+        {
+            if (taskExisted)
+                Assert.IsInstanceOfType<OkResult>(result);
+            else
+                Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+        }
+        await _commands.DidNotReceiveWithAnyArgs().FailUserTask(default, default, default!, default!);
+        await _commands.DidNotReceiveWithAnyArgs().CancelUserTask(default, default, default);
+    }
+
+    [TestMethod]
+    public async Task Fail_Jwt_ClaimHolder_FailsTheTaskWithTheirError()
+    {
+        TaskClaimedBy("alice");
+        var controller = JwtController(tokenUser: "alice");
+
+        var result = await controller.FailTask(TaskId, new FailTaskRequest(ErrorMessage: "boom", ErrorCode: "E1"));
+
+        Assert.IsInstanceOfType<OkResult>(result);
+        await _commands.Received(1).FailUserTask(WorkflowInstanceId, TaskId, "E1", "boom");
+    }
+
     private void TaskClaimedBy(string user) =>
         _queries.GetUserTask(TaskId).Returns(new UserTaskResponse(
             WorkflowInstanceId, TaskId, "ApproveTask", null, [], [], user, "Claimed",

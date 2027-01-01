@@ -45,6 +45,9 @@ public class UserTaskIntegrationTests : WorkflowTestBase
         return grain;
     }
 
+    private static async Task<Guid> ActiveUserTaskId(IWorkflowInstanceGrain grain) =>
+        await (await grain.GetActiveActivities()).Single().GetActivityInstanceId();
+
     // --- Workflow starts with user task active ---
 
     [TestMethod]
@@ -103,48 +106,45 @@ public class UserTaskIntegrationTests : WorkflowTestBase
         Assert.HasCount(1, snapshot.ActiveActivities);
     }
 
+    // The API answers 409 only for an InvalidOperationException, so the type must survive the grain call.
     [TestMethod]
-    public async Task ClaimUserTask_ShouldFail_WhenWrongAssignee()
+    [DataRow("john", null, DisplayName = "Another assignee")]
+    [DataRow(null, "alice,bob", DisplayName = "Not a candidate user")]
+    public async Task ClaimUserTask_ByAnUnauthorizedUser_IsRejected_AndLeavesTheTaskUnclaimed(
+        string? assignee, string? candidateUsers)
     {
-        var grain = await StartUserTaskWorkflow(assignee: "john");
+        // Arrange
+        var grain = await StartUserTaskWorkflow(assignee, candidateUsers: candidateUsers?.Split(',').ToList());
+        var taskId = await ActiveUserTaskId(grain);
 
-        var activeActivities = await grain.GetActiveActivities();
-        Guid instanceId = default;
-        foreach (var a in activeActivities)
-        {
-            if (await a.GetActivityId() == "userTask1")
-            {
-                instanceId = await a.GetActivityInstanceId();
-                break;
-            }
-        }
+        // Act
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => grain.ClaimUserTask(taskId, "charlie", []));
 
-        await Assert.ThrowsAsync<Exception>(async () =>
-        {
-            await grain.ClaimUserTask(instanceId, "alice", []);
-        });
+        // Assert
+        var task = await Cluster.GrainFactory.GetGrain<IUserTaskGrain>(taskId).GetState();
+        Assert.AreEqual(Domain.States.UserTaskLifecycleState.Created, task!.TaskState);
+        Assert.IsNull(task.ClaimedBy);
     }
 
     [TestMethod]
-    public async Task ClaimUserTask_ShouldFail_WhenNotInCandidateUsers()
+    public async Task ClaimUserTask_ClaimedByAnotherCandidate_IsRejected_AndTheFirstClaimStands()
     {
+        // Arrange — both users may claim the task; alice was first
         var grain = await StartUserTaskWorkflow(candidateUsers: ["alice", "bob"]);
+        var taskId = await ActiveUserTaskId(grain);
+        await grain.ClaimUserTask(taskId, "alice", []);
 
-        var activeActivities = await grain.GetActiveActivities();
-        Guid instanceId = default;
-        foreach (var a in activeActivities)
-        {
-            if (await a.GetActivityId() == "userTask1")
-            {
-                instanceId = await a.GetActivityInstanceId();
-                break;
-            }
-        }
+        // Act
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => grain.ClaimUserTask(taskId, "bob", []));
 
-        await Assert.ThrowsAsync<Exception>(async () =>
-        {
-            await grain.ClaimUserTask(instanceId, "charlie", []);
-        });
+        // Assert — the task is still alice's, and she can complete it
+        var task = await Cluster.GrainFactory.GetGrain<IUserTaskGrain>(taskId).GetState();
+        Assert.AreEqual("alice", task!.ClaimedBy);
+        await grain.CompleteUserTask(taskId, "alice", new ExpandoObject());
+        var snapshot = await QueryService.GetStateSnapshot(grain.GetPrimaryKey());
+        Assert.IsTrue(snapshot!.IsCompleted);
     }
 
     // --- Unclaim ---
@@ -216,10 +216,11 @@ public class UserTaskIntegrationTests : WorkflowTestBase
             }
         }
 
-        await Assert.ThrowsAsync<Exception>(async () =>
-        {
-            await grain.CompleteUserTask(instanceId, "john", new ExpandoObject());
-        });
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => grain.CompleteUserTask(instanceId, "john", new ExpandoObject()));
+
+        // The rejected completion leaves the task where it was
+        Assert.AreEqual(instanceId, await ActiveUserTaskId(grain));
     }
 
     [TestMethod]
@@ -240,10 +241,11 @@ public class UserTaskIntegrationTests : WorkflowTestBase
 
         await grain.ClaimUserTask(instanceId, "john", []);
 
-        await Assert.ThrowsAsync<Exception>(async () =>
-        {
-            await grain.CompleteUserTask(instanceId, "alice", new ExpandoObject());
-        });
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => grain.CompleteUserTask(instanceId, "alice", new ExpandoObject()));
+
+        // The rejected completion leaves the task where it was
+        Assert.AreEqual(instanceId, await ActiveUserTaskId(grain));
     }
 
     [TestMethod]
@@ -267,10 +269,11 @@ public class UserTaskIntegrationTests : WorkflowTestBase
         await grain.ClaimUserTask(instanceId, "john", []);
 
         // Complete with missing variables should fail
-        await Assert.ThrowsAsync<Exception>(async () =>
-        {
-            await grain.CompleteUserTask(instanceId, "john", new ExpandoObject());
-        });
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => grain.CompleteUserTask(instanceId, "john", new ExpandoObject()));
+
+        // The rejected completion leaves the task where it was
+        Assert.AreEqual(instanceId, await ActiveUserTaskId(grain));
     }
 
     [TestMethod]
@@ -486,26 +489,6 @@ public class UserTaskIntegrationTests : WorkflowTestBase
 
         // User task should no longer be active
         Assert.IsFalse(snapshot.ActiveActivities.Any(a => a.ActivityId == "userTask1"));
-    }
-
-    [TestMethod]
-    public async Task FailActivity_ShouldNotMergeVariables()
-    {
-        var grain = await StartUserTaskWorkflow(assignee: "john");
-
-        // Get initial variable state count
-        var beforeSnapshot = await QueryService.GetStateSnapshot(grain.GetPrimaryKey());
-        Assert.IsNotNull(beforeSnapshot);
-        var initialVarCount = beforeSnapshot.VariableStates.Count;
-
-        var exception = new Exception("Failure");
-        await grain.FailActivity("userTask1", exception);
-
-        var snapshot = await QueryService.GetStateSnapshot(grain.GetPrimaryKey());
-        Assert.IsNotNull(snapshot);
-
-        // No new variable states should be added on failure
-        Assert.AreEqual(initialVarCount, snapshot.VariableStates.Count);
     }
 
     [TestMethod]

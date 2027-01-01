@@ -144,6 +144,44 @@ public class DeploymentsControllerTests
     }
 
     [TestMethod]
+    public async Task Deploy_InvalidDocumentOrDefinition_Returns400WithTheReason()
+    {
+        // Arrange — "<bad/>" fails to parse; "<bpmn/>" parses but the engine refuses the definition
+        var converter = Substitute.For<IBpmnConverter>();
+        converter.ConvertFromXmlAsync("<bad/>").ThrowsAsync(new System.Xml.XmlException("no process"));
+        converter.ConvertFromXmlAsync("<bpmn/>")
+            .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
+        _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("no start event"));
+        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
+
+        // Act
+        var unparsable = await controller.DeployWorkflow(new DeployBpmnRequest("<bad/>"));
+        var refused = await controller.DeployWorkflow(new DeployBpmnRequest("<bpmn/>"));
+
+        // Assert
+        Assert.AreEqual("Invalid BPMN: no process", Error(unparsable));
+        Assert.AreEqual("Invalid BPMN: no start event", Error(refused));
+
+        static string Error(IActionResult result) =>
+            Assert.IsInstanceOfType<ErrorResponse>(Assert.IsInstanceOfType<BadRequestObjectResult>(result).Value).Error;
+    }
+
+    [TestMethod]
+    public async Task Deploy_InfrastructureFailure_IsNotReportedAsInvalidBpmn()
+    {
+        // Arrange — an InvalidOperationException subclass: only the exact type is a validation error
+        var converter = Substitute.For<IBpmnConverter>();
+        converter.ConvertFromXmlAsync("<bpmn/>")
+            .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
+        _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new ObjectDisposedException("db-host-1"));
+        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
+
+        // Act & Assert — left to GlobalExceptionHandler, which hides its text
+        await Assert.ThrowsExactlyAsync<ObjectDisposedException>(
+            () => controller.DeployWorkflow(new DeployBpmnRequest("<bpmn/>")));
+    }
+
+    [TestMethod]
     public async Task ListLatestVersions_PassesDistinctKeys_LatestOnly()
     {
         _queries.GetVersionFingerprints(default!, default).ReturnsForAnyArgs(

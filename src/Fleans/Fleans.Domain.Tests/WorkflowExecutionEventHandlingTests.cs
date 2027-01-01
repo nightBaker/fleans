@@ -262,4 +262,77 @@ public class WorkflowExecutionEventHandlingTests
         Assert.AreEqual(0, effects.Count);
         Assert.AreEqual(0, execution.GetUncommittedEvents().Count);
     }
+
+    // --- Multiple intermediate catch (timer + message + signal) ---
+
+    private static (WorkflowExecution execution, WorkflowInstanceState state, ActivityInstanceEntry entry)
+        CreateWithExecutingMultipleCatch()
+    {
+        var start = new StartEvent("start1");
+        var multiCatch = new MultipleIntermediateCatchEvent("multi1",
+        [
+            new TimerEventDef(new TimerDefinition(TimerType.Duration, "PT30S")),
+            new MessageEventDef("msgDef1"),
+            new SignalEventDef("sigDef1")
+        ]);
+        var end = new EndEvent("end1");
+        var (execution, state, _) = CreateStartedExecution(
+            [start, multiCatch, end],
+            [new("seq1", start, multiCatch), new("seq2", multiCatch, end)],
+            messages: [new MessageDefinition("msgDef1", "OrderMessage", "= orderId")],
+            signals: [new SignalDefinition("sigDef1", "OrderSignal")]);
+        var variablesId = state.VariableStates.First().Id;
+        var variables = new ExpandoObject();
+        ((IDictionary<string, object?>)variables)["orderId"] = "order-123";
+        state.MergeState(variablesId, variables);
+        var startEntry = state.Entries.First();
+        execution.MarkExecuting(startEntry.ActivityInstanceId);
+        execution.MarkCompleted(startEntry.ActivityInstanceId, new ExpandoObject());
+        execution.ResolveTransitions(
+            [new CompletedActivityTransitions(startEntry.ActivityInstanceId, "start1", [new ActivityTransition(multiCatch)])]);
+        var entry = state.GetActiveActivities().Single();
+        execution.MarkExecuting(entry.ActivityInstanceId);
+        execution.ProcessCommands(
+        [
+            new RegisterTimerCommand("multi1", TimeSpan.FromSeconds(30), IsBoundary: false),
+            new RegisterMessageCommand(variablesId, "msgDef1", "multi1", IsBoundary: false),
+            new RegisterSignalCommand("OrderSignal", "multi1", IsBoundary: false)
+        ], entry.ActivityInstanceId);
+        execution.ClearUncommittedEvents();
+        return (execution, state, entry);
+    }
+
+    [TestMethod]
+    public void HandleTimerFired_MultipleCatch_CompletesIt_AndReleasesTheMessageAndSignal()
+    {
+        // Arrange
+        var (execution, _, entry) = CreateWithExecutingMultipleCatch();
+
+        // Act
+        var effects = execution.HandleTimerFired("multi1", entry.ActivityInstanceId);
+
+        // Assert
+        Assert.IsTrue(entry.IsCompleted);
+        Assert.AreEqual("OrderMessage", effects.OfType<UnsubscribeMessageEffect>().Single().MessageName);
+        Assert.AreEqual("OrderSignal", effects.OfType<UnsubscribeSignalEffect>().Single().SignalName);
+        // The timer's grain is the caller and removes its own reminder: calling it back deadlocks (#759)
+        Assert.IsEmpty(effects.OfType<UnregisterTimerEffect>());
+    }
+
+    [TestMethod]
+    public void CancelInstance_WaitingAtAMultipleCatch_ReleasesItsTimerMessageAndSignal()
+    {
+        // Arrange
+        var (execution, _, entry) = CreateWithExecutingMultipleCatch();
+        execution.MarkExecutionStarted();
+
+        // Act
+        var effects = execution.CancelInstance("cancelled by test");
+
+        // Assert — a trigger left behind would fire at, or hold the key of, a finished instance
+        Assert.IsTrue(entry.IsCancelled);
+        Assert.AreEqual("multi1", effects.OfType<UnregisterTimerEffect>().Single().TimerActivityId);
+        Assert.AreEqual("OrderMessage", effects.OfType<UnsubscribeMessageEffect>().Single().MessageName);
+        Assert.AreEqual("OrderSignal", effects.OfType<UnsubscribeSignalEffect>().Single().SignalName);
+    }
 }

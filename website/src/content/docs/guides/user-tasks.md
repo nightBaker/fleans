@@ -34,7 +34,7 @@ The lifecycle states are `Created → Claimed ⇆ Created → Claimed → Comple
 | From | Event | To | Caller check |
 |---|---|---|---|
 | Created | `POST /UserTasks/{id}/claim` (auth ok) | Claimed | yes — see [Who can claim?](#who-can-claim) |
-| Claimed | `POST /UserTasks/{id}/claim` (different *or* same user, auth ok) | Claimed (overwritten) | yes — see [Who can claim?](#who-can-claim) — **no first-claim-wins; see [Limitations](#limitations--roadmap)** |
+| Claimed | `POST /UserTasks/{id}/claim` (different *or* same user) | Claimed (unchanged) | rejected with 409 (`"Task must be in Created state to claim"`) — the first claim stands until `unclaim` |
 | Claimed | `POST /UserTasks/{id}/unclaim` | Created | with authentication on: the user holding the claim, or an operator; see [Who can unclaim?](#who-can-unclaim) |
 | Claimed | `POST /UserTasks/{id}/complete` (with `expectedOutputs`) | Completed | yes — caller must equal `claimedBy` |
 | Completed | (terminal) | — | — |
@@ -44,8 +44,8 @@ The lifecycle states are `Created → Claimed ⇆ Created → Claimed → Comple
 
 > The stored task keeps the state it ended in, so history tells a cancelled task from a completed one. After a task reaches `Completed`, `Failed` or `Cancelled`, `claim`, `unclaim`, `complete` and `GET /UserTasks/{id}` return **404** — the task is no longer in the active-task registry. `fail` and `cancel` on a finished task return **200** and change nothing.
 
-:::note[🔁 Re-claim is allowed]
-A task can cycle `Created → Claimed → Created → Claimed → … → Completed`. The `complete` event removes the task from the `GET /UserTasks` registry; before that, a fresh `claim` is always possible. Combined with the lack of a state precondition on `claim` (see [Limitations](#limitations--roadmap)), this means even a task that is currently `Claimed` can be re-claimed by another authorized caller, silently overwriting the previous claim.
+:::note[🔁 Re-claim needs an unclaim first]
+A task can cycle `Created → Claimed → Created → Claimed → … → Completed`, but every new claim starts from `Created`: while a task is `Claimed`, another `claim` is rejected with 409, also from the user who already holds it. The holder (or an operator) releases it with `unclaim` first.
 :::
 
 If the engine cannot register a user task because of a transient cluster or storage failure, it makes up to three registration attempts; any other error, including a call timeout, fails the activity immediately. After the final failure, the engine removes any partially registered task and the activity fails through the normal error-handling path rather than remaining active without an API-visible task. A matching error boundary can handle the failure; an unhandled failure terminates the workflow as failed once no other branch remains active. Retried registration preserves an already registered task's creation time, claim and completion state.
@@ -276,7 +276,6 @@ The full error-handling pattern is covered in the [Error Handling guide](/fleans
 
 - **Several attributes are not supported.** See the *Recognised attributes* table above (currently `camunda:formKey`, `dueDate`, and the Camunda-export `zeebe:assignmentDefinition`). The parser does not read them; they can stay in your BPMN, but nothing at runtime uses them.
 - **A `user` lists only its own tasks.** With authentication on, `GET /UserTasks` shows a caller with only the `user` role the tasks assigned or offered to it (or to one of its groups with `candidateGroup`). Tasks with no assignee and no candidates appear only in an operator's list.
-- **Claim is not exclusive.** Any caller authorized per [Who can claim?](#who-can-claim) can `claim` a task that is already in the `Claimed` state; the previous `claimedBy` is silently overwritten without a 409 or a domain event distinguishing it from a fresh claim. If your workflow needs first-claim-wins semantics, enforce it in the front-end / API gateway by gating `claim` calls on `task.state == "Created"` from the read model.
 - **No first-class reassignment endpoint.** Use `unclaim` (by the claim holder or an operator) followed by `claim` from the new owner.
 - **No built-in form rendering.** `formKey` is not read. Your UI provides the form; the engine only enforces `expectedOutputs`.
 

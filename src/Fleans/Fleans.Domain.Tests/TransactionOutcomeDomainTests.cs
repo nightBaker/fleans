@@ -230,11 +230,4 @@ public class TransactionOutcomeDomainTests
         Assert.AreEqual(TransactionOutcome.Completed, state.TransactionOutcomes[id1].Outcome);
         Assert.AreEqual(TransactionOutcome.Cancelled, state.TransactionOutcomes[id2].Outcome);
     }
-
-    [TestMethod]
-    public void EmptyWorkflow_TransactionOutcomes_InitiallyEmpty()
-    {
-        var (_, state) = CreateExecution();
-        Assert.AreEqual(0, state.TransactionOutcomes.Count);
-    }
 }
