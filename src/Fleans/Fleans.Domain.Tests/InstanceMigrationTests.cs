@@ -587,6 +587,110 @@ public class InstanceMigrationTests
         Assert.AreEqual("late == true", watcher.ConditionExpression);
     }
 
+    [TestMethod]
+    public void Migrate_RenamedSignalCatch_ResubscribesUnderTheNewId()
+    {
+        var run = Start(Linear(V1, new SignalIntermediateCatchEvent("wait", "sig")));
+        var entry = Wait(run, "wait");
+
+        var effects = run.Execution.Migrate(Plan(mappings: new ActivityMapping("wait", "pause")),
+            Linear(V2, new SignalIntermediateCatchEvent("pause", "sig")), "m1");
+
+        CollectionAssert.AreEqual(new IInfrastructureEffect[]
+        {
+            new UnsubscribeSignalEffect("Alarm", run.State.Id, "wait", entry.ActivityInstanceId),
+            new SubscribeSignalEffect("Alarm", run.State.Id, "pause", entry.ActivityInstanceId),
+        }, effects.ToList());
+    }
+
+    [TestMethod]
+    [DataRow(false, "amount > 10", DisplayName = "Keeps its condition by default")]
+    [DataRow(true, "amount > 99", DisplayName = "UpdateEventTriggers takes the target's condition")]
+    public void Migrate_RenamedConditionalCatch_ItsWatcherFollows(bool updateEventTriggers, string expectedCondition)
+    {
+        var run = Start(Linear(V1, new ConditionalIntermediateCatchEvent("wait", "amount > 10")));
+        var entry = Wait(run, "wait");
+        run.Execution.ProcessCommands(
+            [new RegisterConditionalWatcherCommand(entry.VariablesId, "amount > 10", "wait")], entry.ActivityInstanceId);
+
+        run.Execution.Migrate(Plan(updateEventTriggers, new ActivityMapping("wait", "pause")),
+            Linear(V2, new ConditionalIntermediateCatchEvent("pause", "amount > 99")), "m1");
+
+        var watcher = run.State.ConditionalWatchers.Single();
+        Assert.AreEqual(entry.ActivityInstanceId, watcher.ActivityInstanceId);
+        Assert.AreEqual("pause", watcher.ActivityId);
+        Assert.AreEqual(expectedCondition, watcher.ConditionExpression);
+    }
+
+    [TestMethod]
+    public void Migrate_RenamedCycleTimer_KeepsItsPhase()
+    {
+        // Arrange — an hourly reminder on a task that has waited for 20 minutes
+        BoundaryTimerEvent Hourly(string id) => new(id, "review", new TimerDefinition(TimerType.Cycle, "R/PT1H"), IsInterrupting: false);
+        var run = Start(Linear(V1, Task("review"), Hourly("remind")));
+        Wait(run, "review", since: DateTimeOffset.UtcNow.AddMinutes(-20));
+
+        // Act
+        var effects = run.Execution.Migrate(Plan(mappings: new ActivityMapping("remind", "nudge")),
+            Linear(V2, Task("review"), Hourly("nudge")), "m1");
+
+        // Assert
+        var register = effects.OfType<RegisterTimerEffect>().Single();
+        Assert.AreEqual("nudge", register.TimerActivityId);
+        Assert.IsTrue(register.DueTime is { TotalMinutes: > 39 and <= 40 }, $"40 minutes are left, got {register.DueTime}");
+    }
+
+    [TestMethod]
+    public void Migrate_RenamedCompensableActivity_IsCompensatedUnderTheNewId()
+    {
+        // Arrange — "book" has finished; the compensation walk looks its handler up by definition id
+        var run = Start(Linear(V1, Task("review"), Task("book")));
+        Wait(run, "review");
+        run.State.AddCompensationSnapshot(new CompletedActivitySnapshot(Guid.NewGuid(), "book", new ExpandoObject(), 0, null));
+
+        // Act
+        run.Execution.Migrate(Plan(mappings: new ActivityMapping("book", "reserve")),
+            Linear(V2, Task("review"), Task("reserve")), "m1");
+
+        // Assert
+        Assert.AreEqual("reserve", run.State.CompensationLog.Single().ActivityDefinitionId);
+    }
+
+    // ── Preview ──────────────────────────────────────────────────────────────
+
+    [TestMethod]
+    public void Preview_ListsEveryElementWithWhatKeepsItFromMappingByItsId()
+    {
+        // Arrange
+        var source = Process(V1,
+        [
+            Task("same"), Task("gone"), Task("retyped"), Task("repeated"), Task("moved"),
+            new SubProcess("sub") { Activities = [Task("nested")] },
+        ]);
+        var target = Process(V2,
+        [
+            Task("same"), new TaskActivity("retyped"),
+            new MultiInstanceActivity("repeated", Task("repeated"), IsSequential: false, LoopCardinality: 2),
+            new SubProcess("sub") { Activities = [Task("nested"), Task("moved")] },
+        ]);
+
+        // Act
+        var preview = MigrationPreviewBuilder.Build(source, target);
+
+        // Assert
+        CollectionAssert.AreEqual(new (string, string?)[]
+        {
+            ("same", null),
+            ("gone", MigrationRejectionCodes.UnmappedActivity),
+            ("retyped", MigrationRejectionCodes.TypeChanged),
+            ("repeated", MigrationRejectionCodes.MultiInstanceChanged),
+            ("moved", MigrationRejectionCodes.ScopeChanged),
+            ("sub", null),
+            ("nested", null),
+        }, preview.Select(e => (e.SourceActivityId, e.Problem)).ToList());
+        Assert.IsNull(preview.Single(e => e.SourceActivityId == "gone").TargetActivityId);
+    }
+
     // ── User tasks ───────────────────────────────────────────────────────────
 
     private static ActivityInstanceEntry WaitingUserTask(Running run, string id, UserTask definition)
