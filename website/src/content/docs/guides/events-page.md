@@ -17,7 +17,7 @@ Both questions are answered without leaving the browser.
 ## How to use it
 
 1. Open the management UI — `http://localhost:8080` with the [Quick Start](/fleans/guides/quick-start/) Compose bundle.
-2. Click the **Events** entry in the left navigation, right after **Custom Tasks** (and before **Knowledge** when an AI assistant is configured). It needs the `operator` role (next release: or `viewer`) when sign-in is on.
+2. Click the **Events** entry in the left navigation, right after **Custom Tasks** (and before **Knowledge** when an AI assistant is configured). It needs the `operator` role (Next release: or `viewer`) when sign-in is on.
 3. The page renders five sections, each backed by a different persistence table:
 
 <figure class="arch-diagram" style="--arch-ratio: 700 / 748; max-width: 740px; margin-inline: auto">
@@ -29,13 +29,13 @@ Both questions are answered without leaving the browser.
 |---|---|---|
 | **Message Start Events** | `MessageStartEventRegistrations` | one per `(MessageName, ProcessDefinitionKey)` pair registered by a deploy |
 | **Signal Start Events** | `SignalStartEventRegistrations` | one per `(SignalName, ProcessDefinitionKey)` pair |
-| **Conditional Start Events** | `ConditionalStartEventListenerState` filtered to `IsRegistered=true` | one per active conditional listener — its `ProcessDefinitionKey`, `ActivityId`, and `ConditionExpression` |
+| **Conditional Start Events** | `ConditionalStartEventListeners` filtered to `IsRegistered=true` | one per active conditional listener — its `ProcessDefinitionKey`, `ActivityId`, and `ConditionExpression` |
 | **Active Message Subscriptions** | `MessageSubscriptions` | every workflow instance currently parked on a message catch event |
 | **Active Signal Subscriptions** | `SignalSubscriptions` | every workflow instance currently parked on a signal catch event |
 
 Each section is paged — 20 rows per page, with its own paginator under the grid — so the page stays responsive when thousands of instances are parked on a message or signal. Rows are ordered by name. Type into **Search by name or process key** and press Enter to narrow every section to rows whose message / signal name or process definition key contains that text (case-sensitive; a message subscription also matches on its correlation key); a new search returns every section to its first page.
 
-Click **Refresh** to re-query all five sections, keeping each one on its current page. The page does not auto-poll — you decide when to take a fresh snapshot. Workflow / activity instance IDs are truncated to 8 characters + ellipsis; hover the truncated value to see the full GUID via tooltip.
+Click **Refresh** to re-query all five sections, keeping each one on its current page. The page does not auto-poll — you decide when to take a fresh snapshot. Workflow / activity instance IDs are shortened to their first 8 characters (Next release: their last 8) and an ellipsis; hover the truncated value to see the full GUID via tooltip.
 
 ## Best-practice example
 
@@ -75,16 +75,16 @@ The "row vanishes after the catch fires" cycle is the easiest way to confirm cor
 
 The two subscription sections have an **Actions** column, so you can unblock a waiting instance from the browser instead of with `curl`:
 
-- **Send** on an **Active Message Subscriptions** row opens a dialog with the message name and the row's correlation key. Enter the message variables as a **JSON object** (for example `{"amount": 42}`), or leave the box empty; anything that is not a JSON object is rejected before sending. The message is delivered the same way as `POST /Execution/message` with that name and correlation key.
-- **Broadcast** on an **Active Signal Subscriptions** row sends the signal by name, the same as `POST /Execution/signal`. A signal is not addressed to one row: it reaches **every** instance waiting on that signal and starts every process with a matching signal start event.
+- **Send message** on an **Active Message Subscriptions** row opens a dialog with the message name and the row's correlation key. Enter the message variables as a **JSON object** (for example `{"amount": 42}`), or leave the box empty; anything that is not a JSON object is rejected before sending. The message is delivered the same way as `POST /Execution/message` with that name and correlation key.
+- **Broadcast signal** on an **Active Signal Subscriptions** row sends the signal by name, the same as `POST /Execution/signal`. A signal is not addressed to one row: it reaches **every** instance waiting on that signal and starts every process with a matching signal start event.
 
 A message bar then reports the outcome — delivered (for a message, with the id of the instance that received it, or of the instances a message start event started), delivered to *N* subscriptions, or no matching subscription — and the page refreshes. If the call fails without a confirmation, check the instance before sending again: the delivery may still have happened. Both actions need the `operator` (or `admin`) role. Next release: a `viewer` opens the page without these buttons, unless the user also has `starter`.
 
 ## What it does not do
 
-The Events page does not let you cancel a subscription or edit a registration — those actions belong on the workflow-instance detail view (and the lifecycle endpoints under `/Execution/*`). It also does not auto-poll; large pages are typically polled by an external monitoring stack rather than the browser, so a manual Refresh fits the operator's workflow without burning bandwidth.
+The Events page does not let you cancel a subscription or edit a registration, and no other page or endpoint does: a subscription ends when its message or signal arrives, or when its activity or instance ends; a registration changes with the next deploy, disable or enable. It also does not auto-poll; large pages are typically polled by an external monitoring stack rather than the browser, so a manual Refresh fits the operator's workflow without burning bandwidth.
 
 
 ## Authentication
 
-When OIDC is not configured, the page is anonymous; when it is configured, every route of the management UI — including `/events` — requires a signed-in user, and `/events` additionally requires the **operator** role (or **admin**; next release: or **viewer**). See [Authentication](/fleans/reference/authentication/) and [Authorization](/fleans/reference/authorization/).
+When OIDC is not configured, the page is anonymous; when it is configured, every route of the management UI — including `/events` — requires a signed-in user, and `/events` additionally requires the **operator** role (or **admin**; Next release: or **viewer**). See [Authentication](/fleans/reference/authentication/) and [Authorization](/fleans/reference/authorization/).

@@ -62,11 +62,12 @@ Fleans runs as a cluster of its own — four container images published from thi
 deployed via Docker Compose or the Helm chart, plus the optional `fleans-plugins` image from the
 [fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository. Your application sits
 outside that cluster and calls the REST API served by the `fleans-api` *image*: reachable as the
-`fleans-core` service in the Compose bundle and as the `<release>-core` Service in the Helm chart.
+`fleans-core` service in the Compose bundle and as the `<fullname>-core` Service in the Helm chart
+([how the chart names things](/fleans/guides/self-host-helm/#what-the-chart-deploys)).
 
 <figure class="arch-diagram" style="--arch-ratio: 1400 / 598">
   <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans deployment architecture" loading="lazy"></iframe>
-  <figcaption>Your application sits outside the cluster and calls the REST API served by the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;release&gt;-core</code> in Helm). <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
+  <figcaption>Your application sits outside the cluster and calls the REST API served by the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;fullname&gt;-core</code> in Helm). <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
 </figure>
 
 - **`fleans-api`** — REST API + Orleans silo; this is the surface your app talks to. The

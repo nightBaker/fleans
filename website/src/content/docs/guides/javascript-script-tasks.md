@@ -81,8 +81,10 @@ in the editor's service-task plugin picker.
 ## 3. Deploy
 
 Deploy as usual. If no JavaScript worker is connected, the deploy still succeeds and shows a
-**warning** naming the script task and `fleans.script.javascript`. Instances wait on that task until a
-worker connects.
+**warning** naming the script task and `fleans.script.javascript`. Start the
+worker before instances reach the task: one that connects within the stream's delivery window (6 minutes
+by default) picks waiting tasks up, a later one does not, and those instances
+[stay on the task](/fleans/guides/external-workers/#delivery-contract) until you settle it over REST.
 
 ## Trade-offs
 

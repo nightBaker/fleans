@@ -11,8 +11,8 @@ Fleans follows Clean Architecture / DDD layering:
 
 <figure class="arch-diagram" style="--arch-ratio: 1400 / 598">
   <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans deployment architecture" loading="lazy"></iframe>
-  <figcaption>A Fleans deployment: your backend calls the REST API of the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;release&gt;-core</code> in Helm);
- Core and worker silos form one Orleans cluster whose state, clustering, reminders and streams plug into any Orleans-supported storage or queue — SQLite, PostgreSQL, Redis, Kafka and Azure Queue ship in the box. <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
+  <figcaption>A Fleans deployment: your backend calls the REST API of the <code>fleans-api</code> image (the <code>fleans-core</code> service in the Compose bundle, <code>&lt;fullname&gt;-core</code> in Helm);
+ Core and worker silos form one Orleans cluster. State lives in SQLite or PostgreSQL (optionally Citus for the journal), clustering and reminders in Redis or PostgreSQL, streams on Redis, Kafka or Azure Queue; another provider is a code change to the hosts. <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
 </figure>
 
 | Layer | Project | Responsibility |
@@ -98,13 +98,13 @@ Switching providers is configuration-only — set `Persistence:Provider` and the
 
 ## Core and Worker silos
 
-The engine host (`Fleans.Api`, image `fleans-api`) runs in one of four roles, selected via the `Fleans:Role` configuration key. The `fleans-worker` image (`Fleans.WorkerHost`) is a smaller host for the `Worker` role only; the Helm chart runs its Worker silos from `fleans-api` with `Fleans__Role=Worker` instead.
+The engine host (`Fleans.Api`, image `fleans-api`) runs in one of four roles, selected via the `Fleans:Role` configuration key. The `fleans-worker` image (`Fleans.WorkerHost`) is a smaller host that defaults to the `Worker` role; the Helm chart runs its Worker silos from `fleans-api` with `Fleans__Role=Worker` instead.
 
 | Role | What the silo hosts |
 |------|--------------------|
 | `Combined` *(default)* | Everything — WorkflowInstance, ProcessDefinition, timers, correlations, user tasks, **and** the StatelessWorker script executor. Right choice for single-node deployments. |
 | `Core` | Workflow coordination grains and event-sourcing storage. Evaluates conditions itself, inside each workflow instance; sends C# script tasks to a Worker silo (scripts in other languages go to an [external worker](/fleans/concepts/activities/tasks/#other-script-languages)). |
-| `Worker` | The StatelessWorker evaluators (`ScriptExecutorGrain`, and `ConditionExpressionEvaluatorGrain` for conditional start events) and the read-model projector, which builds instance lists and finished-instance views from the event log. Isolates CPU-bound script execution and projection writes from workflow state. Each Worker silo runs many scripts in parallel, and dispatches are spread across all Worker silos, so adding Worker silos adds script capacity. |
+| `Worker` | The StatelessWorker evaluators (`ScriptExecutorGrain`, and `ConditionExpressionEvaluatorGrain` for conditional start events) and the read-model projector, which builds instance lists and finished-instance views from the event log. Isolates CPU-bound script execution and projection writes from workflow state. Each Worker silo runs many scripts in parallel, and dispatches are spread across all Worker silos, so adding Worker silos adds script capacity — on a running cluster, after the Core silos restart ([why](/fleans/reference/configuration/#script-tasks-and-conditions)). |
 
 The table lists where each role's grains are *placed*; it is not exclusive. The external-task
 dispatcher and worker-pool grains (the gRPC hand-off to custom-task workers), the workflow events

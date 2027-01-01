@@ -204,7 +204,8 @@ You should see `fleans_workflow_started_total` (OTel SDK ≥ 1.7) or `fleans_wor
 you set). You should see spans for HTTP requests, and for grain calls when
 `Orleans__EnableDistributedTracing=true` is set.
 
-**Logs** — in Loki (or Grafana Explore), query `{service_name="fleans-core"}`. Loki stores the OTLP
+**Logs** — in Loki (or Grafana Explore), query `{service_name="fleans-core"}`. With the Helm snippet
+above, the service names are `core`, `worker`, `api`, `web` and `mcp` instead. Loki stores the OTLP
 log attributes, including the workflow scope fields, as structured metadata, so filter on them
 directly, without a parser: `{service_name="fleans-core"} | WorkflowInstanceId="5f9b…e7a3"`. If
 nothing below Warning shows up, check `Logging__LogLevel__Default` (see above).
@@ -273,10 +274,10 @@ sampling rule may be dropping the `Fleans` activity source specifically.
 
 **Logs missing `WorkflowInstanceId` in Loki**
 
-The OTLP log exporter must be configured to capture structured key-value properties, not just
-the formatted message string. In the OTel Collector, the default `otlplogs` or `loki` exporter
-propagates structured attributes. Confirm your Loki pipeline uses `| json` in queries to
-unpack the attributes from the OTLP body.
+Send the logs to Loki's own OTLP endpoint with the collector's `otlphttp` exporter, as in step 2: the
+scope fields then arrive as structured metadata, and you filter on them directly
+(`{service_name="fleans-core"} | WorkflowInstanceId="…"`), without `| json`. A Loki that refuses
+structured metadata has `limits_config.allow_structured_metadata` off or an index schema older than v13.
 
 **All signals absent after configuration**
 

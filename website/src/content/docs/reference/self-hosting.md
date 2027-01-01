@@ -8,8 +8,9 @@ sidebar:
 Fleans runs from released container images. Pick the guide for where you run it:
 
 - [Self-host with the Helm chart](/fleans/guides/self-host-helm/) — Kubernetes. The chart is
-  published as a GitHub Release asset (`fleans-<version>.tgz`); install it with
-  `helm install fleans ./fleans-<version>.tgz`. The guide lists what the chart deploys, its
+  published as a GitHub Release asset (`fleans-<version>.tgz`). It refuses to render until you choose
+  between an identity provider and running without authentication:
+  [Quick install](/fleans/guides/self-host-helm/#2-quick-install) has the command. The guide lists what the chart deploys, its
   values, the production checklist and the security defaults.
 - [Self-host with Docker Compose](/fleans/guides/self-host-docker-compose/) — the release's
   Compose bundle on one host.
@@ -29,15 +30,35 @@ What each way of running Fleans needs, and the versions its own files ship with.
 | Runtime | Docker with Compose v2 | Kubernetes 1.27+, Helm 3.12+ | Any OCI runtime |
 | PostgreSQL | `postgres:18.3`, in the bundle | `postgres:16` (`postgres.enabled`) or your own | Your own, or SQLite on a volume for one silo |
 | Redis | `redis:8.6`, in the bundle | `redis:7-alpine` (`redis.enabled`) or your own | Optional: only when a clustering, reminders or streaming provider is Redis — see [Configuration](/fleans/reference/configuration/) |
+| Kafka | — | Your own, optional (`streaming.provider=Kafka`) | Optional: the stream provider of the [scalable layout](/fleans/guides/topology-scalable/), instead of Redis |
 | Citus | — | — | Optional, for the [scalable layout](/fleans/guides/topology-scalable/) (`citusdata/citus:12.1` in its example) |
+| Browser | HTTPS access to [public CDNs](#browser-access) | same | same |
 
 A custom-task worker built on [`Fleans.ExternalTasks.Sdk`](#worker-packages-on-nuget) targets
 **.NET 11** (`net11.0`); a worker in another language needs only gRPC over HTTP/2 — see
 [External workers](/fleans/guides/external-workers/). The engine images carry their own runtime.
 
 Which of these versions are tested, which component versions work together and which releases get
-fixes: [Versioning and support](/fleans/reference/versioning-and-support/).
+fixes: [Versioning and support](/fleans/reference/versioning-and-support/). The licence is
+[there too](/fleans/reference/versioning-and-support/#licence).
 
+### Browser access
+
+The admin UI loads part of itself from public CDNs, in the **browser**, not in the cluster. Every
+browser that opens the admin UI needs HTTPS access to:
+
+| Host | What it serves | Without it |
+|---|---|---|
+| `unpkg.com` | The BPMN editor and diagram viewer (`bpmn-js`) | **The editor and the instance diagrams don't work**: the editor stays on *Loading diagram* and shows *An unhandled error has occurred* |
+| `cdn.jsdelivr.net` | Automatic layout of a diagram without coordinates | Auto-layout fails |
+| `fonts.googleapis.com`, `fonts.gstatic.com` | Fonts | The browser's own fonts are used |
+
+There is no setting that moves these files, so on an air-gapped network Fleans runs with the REST API,
+the [`fleans` CLI](/fleans/guides/gitops/) and the MCP server, but without a working editor. Serving
+them from the image is tracked in [#1217](https://github.com/nightBaker/fleans/issues/1217). If a
+reverse proxy adds a `Content-Security-Policy`, allow the hosts there: `unpkg.com` in `script-src`,
+`style-src` and `font-src`, `cdn.jsdelivr.net` in `script-src`, `fonts.googleapis.com` in `style-src`
+and `fonts.gstatic.com` in `font-src`.
 
 ## Worker packages on NuGet
 

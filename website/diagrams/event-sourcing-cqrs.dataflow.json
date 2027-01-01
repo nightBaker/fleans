@@ -51,7 +51,7 @@
       "id": "eventlog",
       "type": "database",
       "label": "Event log",
-      "sublabel": "FleanCommandDbContext",
+      "sublabel": "FleanJournalDbContext",
       "stage": 2,
       "row": 0,
       "tag": "append-only"

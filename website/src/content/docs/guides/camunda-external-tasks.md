@@ -56,6 +56,7 @@ Other Camunda task metadata comes from **reserved input targets**, evaluated whe
 queued (except extension properties, evaluated at fetch time) and never sent as variables:
 
 ```xml
+<!-- Requires xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" on <bpmn:definitions> -->
 <zeebe:ioMapping>
   <zeebe:input source="=order.priority" target="taskPriority" />       <!-- camunda:taskPriority -->
   <zeebe:input source="acme" target="tenantId" />
@@ -68,6 +69,9 @@ the instance has no business id, such as a call activity's child instance:
 `<zeebe:input source="=order.id" target="businessKey" />`.
 
 ## 2. Run the plugin
+
+With authentication on, give the plugin's token the `operator` role: it finishes tasks over REST, which
+the `worker` role does not allow ([Authorization](/fleans/reference/authorization/)).
 
 The plugin repository ships one ready-to-run worker image with every plugin in it,
 `ghcr.io/nightbaker/fleans-plugins`. It needs the API's URL and a database for its table — the

@@ -44,9 +44,8 @@ rejected at deploy. Ask how many of the outgoing paths should run.
 | Exactly one path, chosen by data (approve or reject) | [Exclusive gateway](/fleans/guides/gateways-and-conditions/#exclusive-gateway--pick-one-path) | The first condition that is true, in BPMN order; the default flow if none is. | Passes each token straight through. |
 | Every path, at the same time (ship and invoice) | [Parallel gateway](/fleans/guides/gateways-and-conditions/#parallel-gateway--all-paths-then-wait-for-all) | All outgoing flows, no conditions. | Waits for a token on every incoming flow. |
 | Every path whose condition holds (notify by email and/or SMS) | [Inclusive gateway](/fleans/guides/gateways-and-conditions/#inclusive-gateway--every-path-whose-condition-holds) | Each flow whose condition is true; the default flow if none is. | Waits for every token still on its way. |
-| One path, chosen by whichever event comes first (reply or timeout) | Event-based gateway — see [BPMN Support](/fleans/concepts/bpmn-support/#gateways) | Each outgoing flow leads to a catch event; the first to fire wins and the others are cancelled. | — |
-| A join that continues before all branches arrive (2 of 3 approvals) | [Complex gateway](/fleans/guides/gateways-and-conditions/#complex-gateway--continue-after-n-of-m) |
- Conditional outgoing flows. | Continues when its `activationCondition` holds. |
+| One path, chosen by whichever event comes first (reply or timeout) | [Event-based gateway](/fleans/guides/gateways-and-conditions/#event-based-gateway--whichever-event-comes-first) | Each outgoing flow leads to a catch event; the first to fire wins and the others are cancelled. | — |
+| A join that continues before all branches arrive (2 of 3 approvals) | [Complex gateway](/fleans/guides/gateways-and-conditions/#complex-gateway--continue-after-n-of-m) | Conditional outgoing flows. | Continues when its `activationCondition` holds. |
 
 Rules of thumb:
 

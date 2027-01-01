@@ -17,7 +17,11 @@ patterns and running the images without the bundle, see
 - **2 GB RAM** as a working baseline (Orleans + Redis + Postgres + Web + MCP).
 - Linux, macOS, or Windows (WSL2). The bundle is shell-friendly; on Windows
   use Git Bash or WSL2 for the unzip + `docker compose` invocations.
-- A running Docker daemon with internet pull access to `ghcr.io/nightbaker/*`.
+- A running Docker daemon that can pull from `ghcr.io/nightbaker/*`, Docker Hub (`redis`, `postgres`)
+  and `mcr.microsoft.com` (the telemetry dashboard). The last three images are literals in
+  `docker-compose.yaml`, not `.env` variables: to use a mirror, override `image` for them.
+- **A browser with internet access** for the admin UI's editor and diagrams — see
+  [Browser access](/fleans/reference/self-hosting/#browser-access).
 
 ## 1. Download the release bundle
 
@@ -95,17 +99,26 @@ that are the same for everyone who downloaded that release. Replace both before 
 | `fleans-management` | 8080 | 8080 | Blazor Server admin UI |
 | `fleans-core` | 8080 | 8081 | Orleans silo in the `Core` role + REST API (`/Definitions`, `/Execution`, `/Instances`, …) |
 | `fleans-core` | 8082 | 8082 | Cleartext HTTP/2 (h2c) for native gRPC [custom-task workers](/fleans/guides/external-workers/#other-languages). Since v1.0.3-beta. |
-| `fleans-mcp` | 8080 | (internal) | MCP server for AI-agent integration |
+| `fleans-mcp` | 8080 | (internal) | [MCP server](/fleans/reference/mcp-server/) for AI-agent integration |
 | `fleans-worker` | (none) | (internal) | Worker silo: script tasks and the read-model projector |
 | `orleans-redis` | 6379 | (internal) | Orleans clustering, reminders and stream queues |
 | `postgres` | 5432 | (internal) | Workflow event store + read model |
 | `compose-dashboard` | 18888 | (random) | Aspire dashboard: the logs, traces and metrics of every Fleans container |
 
-The host ports are published on `127.0.0.1` only: the bundle starts without
+The admin UI and API ports are published on `127.0.0.1` only: the bundle starts without
 authentication, so the admin UI and the API are reachable from this machine and nowhere else.
 To serve other machines, turn on [authentication](/fleans/reference/authentication/) (the
 `AUTH_*` variables below) and set `FLEANS_BIND_ADDRESS=0.0.0.0` in `.env`, or keep the loopback
-binding and put a reverse proxy in front.
+binding and put a reverse proxy in front. With sign-in on, serve the admin UI over **HTTPS** either
+way: its session cookie is `Secure`-only, so on plain `http://` to anything but `localhost` nobody can
+sign in (see [Reverse proxies](/fleans/reference/authentication/#reverse-proxies)).
+
+:::caution[The telemetry dashboard is the exception]
+`compose-dashboard` is published on **every** interface, at a random host port, whatever
+`FLEANS_BIND_ADDRESS` says. Only its login token protects the logs, traces and metrics it holds. On a
+shared or cloud host, bind it to loopback, or remove it, as
+[below](#the-bundled-telemetry-dashboard).
+:::
 
 Open [http://localhost:8080](http://localhost:8080) for the admin UI.
 Programmatic clients call the REST API at <http://localhost:8081>, for example
@@ -133,8 +146,20 @@ docker compose logs compose-dashboard | grep -i login
 
 To send telemetry to your own collector instead, override `OTEL_EXPORTER_OTLP_ENDPOINT`
 (and `OTEL_EXPORTER_OTLP_PROTOCOL` if it does not speak gRPC) on every `fleans-*` service — see
-[Overriding what `.env` cannot reach](#overriding-what-env-cannot-reach) — and stop the
-dashboard with `docker compose stop compose-dashboard`.
+[Overriding what `.env` cannot reach](#overriding-what-env-cannot-reach).
+
+`docker compose stop compose-dashboard` stops the dashboard only until the next `docker compose up -d`.
+Bind it to loopback, or remove it for good, in `docker-compose.override.yaml`:
+
+```yaml
+services:
+  compose-dashboard:
+    # `!override` replaces the bundle's port instead of adding one (Docker Compose 2.24.4+).
+    ports: !override
+      - "127.0.0.1:18888:18888"
+    # Or, instead of `ports`, never start it (first run `docker compose rm -sf compose-dashboard`):
+    # profiles: ["off"]
+```
 
 ## 3. `.env` reference
 
@@ -152,7 +177,7 @@ container only where the YAML references it. These are the variables in the file
 | `FLEANS_CORE_PORT` | `8080` | Container port of `fleans-core` (`HTTP_PORTS`). The host port `8081` is fixed in the YAML. |
 | `FLEANS_MANAGEMENT_PORT` | `8080` | Container port of `fleans-management`. The host port `8080` is fixed in the YAML. |
 | `FLEANS_MCP_PORT` | `8080` | Container port of `fleans-mcp` (not published on the host). |
-| `FLEANS_BIND_ADDRESS` | `127.0.0.1` | Host interface the two published ports bind to. `0.0.0.0` publishes them on every interface: do that only with authentication on. |
+| `FLEANS_BIND_ADDRESS` | `127.0.0.1` | Host interface the three published ports (8080, 8081, 8082) bind to; the telemetry dashboard's port is not one of them. `0.0.0.0` publishes them on every interface: do that only with authentication on. |
 | `ORLEANS_REDIS_PASSWORD` | *(empty: `init-env.sh` generates it)* | Password of `orleans-redis`, and in every service's Redis connection string. Required: Compose does not start without it. Redis is not published on the host. |
 | `POSTGRES_PASSWORD` | *(empty: `init-env.sh` generates it)* | Password of the `postgres` superuser, and in every service's connection string. Required: Compose does not start without it. Postgres stores it when it creates its volume, so a later change in `.env` alone locks the services out: change it in the database too (`ALTER USER postgres PASSWORD ...`). Postgres is not published on the host. |
 | `CLUSTER_CLUSTER_ID` / `CLUSTER_SERVICE_ID` | `fleans` / `fleans` | `Orleans__ClusterId` / `Orleans__ServiceId` on every service. Change them if two Fleans clusters share one Redis. |

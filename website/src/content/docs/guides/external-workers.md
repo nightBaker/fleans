@@ -43,7 +43,8 @@ timeouts are in the [configuration reference](/fleans/reference/configuration/#e
 The .NET SDK can get that token itself: set `ClientCredentials` (below) and it runs the OAuth 2.0
 client-credentials grant against your identity provider, then renews the token before it expires.
 For Keycloak, make the worker a confidential client with *Service accounts roles* on, give its
-service account the `worker` role, and set:
+service account the `worker` role and a mapper that puts the task types it may run into the
+[`fleans_task_types` claim](/fleans/reference/authorization/#external-task-workers), and set:
 
 ```bash
 Fleans__ExternalTaskWorker__ClientCredentials__TokenEndpoint=https://keycloak.example.com/realms/fleans/protocol/openid-connect/token
@@ -61,11 +62,12 @@ A service task with a `type` (or `zeebe:taskDefinition`) goes to the workers of 
 the [variables it declared](#choose-which-variables-a-worker-receives), none by default:
 
 ```xml
+<!-- Requires xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" on <bpmn:definitions> -->
 <bpmn:serviceTask id="charge" name="Charge card">
   <bpmn:extensionElements>
     <zeebe:taskDefinition type="charge-card" />
     <zeebe:ioMapping>
-      <zeebe:input source="=order.total" target="amount" />
+      <zeebe:input source="=order.totalCents" target="amountCents" />
       <zeebe:input source="=order.customerId" target="customerId" />
       <zeebe:output source="=paymentRef" target="paymentRef" />
     </zeebe:ioMapping>
@@ -82,6 +84,7 @@ Reference the [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans
 package in a plain generic host:
 
 ```csharp
+// ChargeHandler.cs
 using System.Dynamic;
 using Fleans.ExternalTasks.Sdk;
 
@@ -93,14 +96,21 @@ public sealed class ChargeHandler(IPaymentGateway payments) : ExternalTaskHandle
         ExternalTaskContext context,
         CancellationToken cancellationToken)
     {
-        var amount = Convert.ToDecimal(resolvedInputs["amount"]);
+        var amountCents = Convert.ToInt64(resolvedInputs["amountCents"]);
         // ActivityInstanceId stays the same when a task is delivered again: the idempotency key.
-        var charge = await payments.ChargeAsync(amount, idempotencyKey: context.ActivityInstanceId, cancellationToken);
+        var charge = await payments.ChargeAsync(amountCents, idempotencyKey: context.ActivityInstanceId, cancellationToken);
         if (charge.Declined)
             throw new ExternalTaskFailedException("PAYMENT_DECLINED", charge.Reason); // BPMN error code
         return new Dictionary<string, object?> { ["paymentRef"] = charge.Reference };
     }
 }
+```
+
+```csharp
+// Program.cs
+using Fleans.ExternalTasks.Sdk;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton<IPaymentGateway, PaymentGateway>();
@@ -133,7 +143,7 @@ builder.Services.AddExternalTaskHandler<ChargeHandler>(
     version: "1.4.0",
     parameterSchema: new ExternalTaskParameterSchema(
     [
-        new ExternalTaskParameter("amount", "Amount", ExternalTaskParameterType.Integer, Required: true),
+        new ExternalTaskParameter("amountCents", "Amount in cents", ExternalTaskParameterType.Integer, Required: true),
         new ExternalTaskParameter("customerId", "Customer", ExternalTaskParameterType.String, Required: true),
     ]));
 ```
@@ -224,40 +234,35 @@ picked at random.
 
 ## Other languages
 
-:::caution[Plain gRPC needs HTTP/2]
-Port 8080 of the API image (the Compose bundle publishes it as `8081`) serves cleartext
-HTTP/1.1. gRPC-Web works there, which is why the .NET SDK defaults to `UseGrpcWeb=true`, but a
-native gRPC client (grpcio, grpc-js, grpc-go, grpc-java) against `http://localhost:8081` fails,
-because cleartext native gRPC needs an HTTP/2 endpoint. Pick one:
+### Plain gRPC needs HTTP/2
 
-- **gRPC-Web** from the client, where your gRPC library offers it;
-- **TLS** on the API (Kestrel with a certificate negotiates HTTP/2), or a TLS-terminating proxy
-  that forwards to the HTTP/2 endpoint below;
-- **a second, HTTP/2-only Kestrel endpoint** on the API host. Kestrel endpoints from configuration
-  replace `HTTP_PORTS`, so name both:
-
-  ```yaml
-  # docker-compose.override.yaml next to the bundle
-  services:
-    fleans-core:
-      environment:
-        Kestrel__Endpoints__http__Url: "http://+:8080"
-        Kestrel__Endpoints__grpc__Url: "http://+:8082"
-        Kestrel__Endpoints__grpc__Protocols: "Http2"
-      ports:
-        - "8082:8082"
-  ```
-
-  Native clients then connect to `localhost:8082` without TLS (h2c).
-:::
-
-:::note[Since v1.0.3-beta]
-The API image serves cleartext HTTP/2 (h2c) on port **8082** by itself (`Fleans__Grpc__H2cPort`,
-see [Configuration](/fleans/reference/configuration/#external-tasks)), so the override above is no
-longer needed. The Compose bundle publishes it as `localhost:8082`; the Helm chart as the `grpc`
-port of the `fleans-core` (and `fleans-api`) Service. Point the client at it without TLS, e.g.
+A native gRPC client (grpcio, grpc-js, grpc-go, grpc-java) connects without TLS (h2c) to port
+**8082** of the API: `localhost:8082` in the Compose bundle, the `grpc` port of the `fleans-core`
+(and `fleans-api`) Service in the Helm chart (`Fleans__Grpc__H2cPort`, see
+[Configuration](/fleans/reference/configuration/#external-tasks)). For example
 `grpc.insecure_channel("localhost:8082")` or
 `grpc.NewClient("localhost:8082", grpc.WithTransportCredentials(insecure.NewCredentials()))`.
+
+Port 8080 (published as `8081` by the bundle) serves cleartext HTTP/1.1, so a native client fails
+there. gRPC-Web works on it, which is why the .NET SDK defaults to `UseGrpcWeb=true`. With TLS on the
+API, or a TLS-terminating proxy that forwards to port 8082, one HTTPS endpoint serves both.
+
+:::note[v1.0.2-beta and earlier]
+Those images have no port 8082. Add an HTTP/2-only Kestrel endpoint yourself; Kestrel endpoints from
+configuration replace `HTTP_PORTS`, so name both:
+
+```yaml
+# docker-compose.override.yaml next to the bundle
+services:
+  fleans-core:
+    environment:
+      Kestrel__Endpoints__http__Url: "http://+:8080"
+      Kestrel__Endpoints__grpc__Url: "http://+:8082"
+      Kestrel__Endpoints__grpc__Protocols: "Http2"
+    ports:
+      - "8082:8082"
+```
+
 **Delete the override when you upgrade**: its `8082:8082` mapping and the bundle's own collide, and
 `docker compose up` fails with "port is already allocated".
 :::
@@ -269,7 +274,7 @@ package under `protos/`). The loop is:
 
 1. Call `Subscribe` once per process, with a `worker_name` and the task types you implement. Keep
    the stream open: it carries a `TaskAssignment` per task, a `TaskCancellation` when the engine
-   stops waiting for one, and a `Heartbeat` every few seconds.
+   stops waiting for one, and a `Heartbeat` every 15 seconds.
 2. For each assignment, do the work, then call `CompleteTask` (with a JSON `result_json`) or
    `FailTask` (with a BPMN error `code`), quoting the assignment's `task_token`. Or call `DeferTask`
    when the outcome [comes later](#tasks-that-finish-later).

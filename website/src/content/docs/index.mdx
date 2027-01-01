@@ -22,14 +22,15 @@ import SpecRow from '../../components/SpecRow.astro';
 
 <Section title="Architecture" id="architecture">
   <Fragment slot="intro">
+    A workflow engine runs a multi-step business process — an approval, an order, an escalation — from a diagram, and remembers where each case stands, for minutes or months.
     Your backend talks REST to one Orleans cluster. Core and worker silos share it, and custom-task workers connect over gRPC;
-    state, clustering, reminders and streams plug into whichever storage and queues you already run —
-    Fleans ships SQLite, PostgreSQL, Redis, Kafka and Azure Queue, and any other Orleans provider fits the same seams.
+    each concern has its own choice of storage: state in SQLite or PostgreSQL (optionally Citus for the journal), clustering and reminders in Redis or PostgreSQL,
+    streams on Redis, Kafka or Azure Queue. Another provider is a code change to the hosts, not a setting.
     Start on <a href="/fleans/guides/topology-single-postgres/">one PostgreSQL</a> and grow into the <a href="/fleans/guides/topology-scalable/">layout built for scale</a>.
     New to silos, grains and journals? The <a href="/fleans/concepts/glossary/">glossary</a> explains the terms used on this site.
   </Fragment>
   <figure class="arch-diagram fl-frame" style="--arch-ratio: 1400 / 598">
-    <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans architecture: your backend calls fleans-api; Core and worker silos form one Orleans cluster backed by pluggable storage and queues: SQLite, PostgreSQL, Redis, Kafka, Azure Queue, or any other Orleans provider such as SQL Server, Cosmos DB, DynamoDB, Event Hubs and Amazon SQS" loading="eager"></iframe>
+    <iframe data-arch-src="/fleans/diagrams/fleans-cluster.html" src="/fleans/diagrams/fleans-cluster.html?embed=1" title="Fleans architecture: your backend calls fleans-api; Core and worker silos form one Orleans cluster and the admin UI is a client of it; state is in PostgreSQL or SQLite, clustering in Redis or PostgreSQL, streams on Redis, Kafka or Azure Queue" loading="eager"></iframe>
     <figcaption>Interactive diagram. <a href="/fleans/diagrams/fleans-cluster.html" target="_blank" rel="noopener">Open full screen ↗</a></figcaption>
   </figure>
 </Section>
@@ -44,13 +45,13 @@ import SpecRow from '../../components/SpecRow.astro';
     <li><strong>BPMN editor</strong><span>Draw or import a diagram, simulate it, deploy a new version.</span></li>
     <li><strong>Deploy approvals</strong><span>Review deploy requests and promote versions between environments.</span></li>
     <li><strong>Processes</strong><span>Versions and instances; start, disable or enable a process.</span></li>
-    <li><strong>Tasks &amp; events</strong><span>Custom tasks on gRPC workers; waiting messages, signals and timers.</span></li>
+    <li><strong>Tasks &amp; events</strong><span>Custom tasks on gRPC workers; start events and waiting messages and signals.</span></li>
   </ul>
   <figure class="admin-shot fl-frame">
     <img src="/fleans/admin/pizza-instance-light.webp" class="admin-shot-light" width="3200" height="2000" loading="lazy" alt="Fleans admin UI: a completed Pizza Customer instance. The customer pool's path from 'Hungry for pizza' through 'Select a pizza', 'Order a pizza', the event-based gateway, 'pizza received', 'Pay the pizza' and 'Eat the pizza' to 'Hunger satisfied' is highlighted; the journal panel lists each activity started and completed, with the 60-minute timer cancelled" />
     <img src="/fleans/admin/pizza-instance-dark.webp" class="admin-shot-dark" width="3200" height="2000" loading="lazy" alt="Fleans admin UI: a completed Pizza Customer instance. The customer pool's path from 'Hungry for pizza' through 'Select a pizza', 'Order a pizza', the event-based gateway, 'pizza received', 'Pay the pizza' and 'Eat the pizza' to 'Hunger satisfied' is highlighted; the journal panel lists each activity started and completed, with the 60-minute timer cancelled" />
     <figcaption>A completed order of the bpmn.io pizza collaboration in the Fleans admin UI. To run it yourself, start <code>pizza-customer</code> with the variable <code>orderId</code> (for example <code>{'{"orderId": "order-1"}'}</code>
-): the order waits for the message <code>pizza-delivered</code>, correlated on that value, or for its 60-minute timer. <a href="/fleans/samples/pizza-collaboration.bpmn" download>Download the BPMN ↓</a>
+), then complete the tasks <em>Select a pizza</em> and <em>Order a pizza</em> with <a href="/fleans/reference/api/#post-executioncomplete-activity"><code>POST /Execution/complete-activity</code></a>: the order waits for the message <code>pizza-delivered</code>, correlated on that value, or for its 60-minute timer. <a href="/fleans/samples/pizza-collaboration.bpmn" download>Download the BPMN ↓</a>
  · <a href="https://github.com/bpmn-io/bpmn-js-examples/blob/main/bundling/resources/pizza-collaboration.bpmn" target="_blank" rel="noopener">original on bpmn.io ↗</a></figcaption>
   </figure>
 </Section>

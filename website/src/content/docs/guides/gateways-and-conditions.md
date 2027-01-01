@@ -64,8 +64,10 @@ is a **join**: it waits until a token has arrived on every incoming flow.
 <sequenceFlow id="toShip"   sourceRef="join" targetRef="ship" />
 ```
 
-- A gateway with several incoming **and** several outgoing flows is rejected at deploy — split it
-  into a join followed by a fork.
+- More outgoing than incoming flows make the gateway a **fork**, more incoming than outgoing a **join**.
+  Only equal counts of two or more are rejected at deploy. A gateway meant to do both therefore deploys
+  with, say, two incoming and three outgoing flows and forks once **per arriving token**, so the steps
+  after it run twice. Split it into a join followed by a fork.
 - Each branch works on its own copy of the variables; the copies are merged at the join, last write
   wins. See [Variables and Scope](/fleans/guides/variables-and-scope/#parallel-fork-join--merge-at-join-not-as-you-go).
 
@@ -93,7 +95,8 @@ gateway fails. The matching inclusive join waits for the branches that were actu
 ```
 
 As with the exclusive gateway, an outgoing flow with no condition that is not the default is never
-taken, and a gateway with several incoming and several outgoing flows is rejected.
+taken, and the [fork-or-join rule](#parallel-gateway--all-paths-then-wait-for-all) is the same: use separate
+gateways to join and to fork.
 
 ## Complex gateway — continue after N of M
 
@@ -132,6 +135,44 @@ The third branch is not cancelled when the gateway fires: it runs to the join, a
 discarded there. If the third task must stop, put the approvals in a sub-process and end it with
 a terminate end event, or use a [multi-instance](/fleans/guides/multi-instance-activities/#completion-condition)
 task with a `completionCondition`, which cancels the remaining iterations.
+
+## Event-based gateway — whichever event comes first
+
+An `<eventBasedGateway>` waits for several events at once and continues on the path of the first one
+that happens. Its outgoing flows carry no conditions and each leads to an intermediate **catch event**:
+a message, a timer, a signal or a condition. "Wait for the reply, but no longer than a day":
+
+```xml
+<!-- On <definitions>, with xmlns:fleans="https://fleans.io/schema/bpmn/1.0" -->
+<message id="replyMsg" name="customerReplied">
+  <extensionElements>
+    <fleans:subscription correlationKey="= orderId" />
+  </extensionElements>
+</message>
+
+<!-- In <process> -->
+<eventBasedGateway id="replyOrTimeout" />
+<intermediateCatchEvent id="reply">
+  <messageEventDefinition messageRef="replyMsg" />
+</intermediateCatchEvent>
+<intermediateCatchEvent id="timeout">
+  <timerEventDefinition><timeDuration>P1D</timeDuration></timerEventDefinition>
+</intermediateCatchEvent>
+
+<sequenceFlow id="toWait"    sourceRef="askCustomer"    targetRef="replyOrTimeout" />
+<sequenceFlow id="onReply"   sourceRef="replyOrTimeout" targetRef="reply" />
+<sequenceFlow id="onTimeout" sourceRef="replyOrTimeout" targetRef="timeout" />
+<sequenceFlow id="handle"    sourceRef="reply"          targetRef="handleReply" />
+<sequenceFlow id="escalate"  sourceRef="timeout"        targetRef="remind" />
+```
+
+- When the message arrives first, the timer is cancelled and only `handleReply` runs. When the timer
+  fires first, the message subscription is removed: a reply sent later finds nothing waiting and
+  answers `404`.
+- `orderId` must be set before the token reaches the gateway — see
+  [Message Correlation](/fleans/guides/message-correlation/).
+- To limit how long a **task** may take, you don't need this gateway: attach a timer
+  [boundary event](#timers) to the task.
 
 ## Writing conditions
 
@@ -257,10 +298,11 @@ Declare the signal once, as a child of `<definitions>`, and reference it by id w
   curl -X POST http://localhost:8081/Execution/signal \
     -H "Content-Type: application/json" \
     -d '{"SignalName":"globalAlert"}'
-  # → {"deliveredCount":1,"workflowInstanceIds":[...]}
+  # → {"deliveredCount":1,"workflowInstanceIds":null}
   ```
 
-  `SignalName` is the signal's `name`, not its `id`. The response is `404` when nothing is waiting
+  `SignalName` is the signal's `name`, not its `id`. `deliveredCount` counts the waiting instances;
+  `workflowInstanceIds` lists instances *started* by a signal start event, `null` when there are none. The response is `404` when nothing is waiting
   on the signal and no process starts on it. See the [REST reference](/fleans/reference/api/).
 
 ## See also

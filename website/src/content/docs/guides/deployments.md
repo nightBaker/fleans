@@ -57,9 +57,12 @@ extraEnv:
 | `Fleans__Deployments__ReviewerGroups__0`, `__1`, … | *(none)* | Groups whose members may approve or reject. Empty: anyone but the requester. |
 
 Groups come from the claim named by `Authentication__GroupsClaim` (default `groups`) — the same
-claim user tasks use for `candidateGroups`. To restrict reviewers by **role** instead, set
-`Authentication__GroupsClaim=roles` and list role names. Set the claim on the API and the Admin UI
-alike. Without authentication, reviewers type their groups next to their name on the Deployments
+claim user tasks use for `candidateGroups`. Set the claim on the API and the Admin UI
+alike. To restrict reviewers by **role** instead, have your identity provider send the roles a second
+time under a claim name of its own (in Keycloak, a second *User Realm Role* mapper with the claim name
+`fleans_groups`), set `Authentication__GroupsClaim=fleans_groups` and list role names. Don't point it
+at `roles` itself: the API's token handler renames that claim, so the API would see no groups and
+answer `409` to every reviewer. Without authentication, reviewers type their groups next to their name on the Deployments
 page (self-declared), and API callers send `UserGroups` in the body.
 
 Like the approval count, the groups are fixed when a request is submitted. The Deployments page
@@ -101,7 +104,8 @@ test's lists `prod`:
 Use `__1__`, `__2__`, … for more targets. The Admin UI checks the list at startup (unique names,
 absolute URLs) and refuses to start on a mistake. If the target has authentication on, its
 client-credentials identity needs the `deployer` [role](/fleans/reference/authorization/) there, because
-submitting a request can deploy, plus `operator` (next release: or `viewer`) for the environments board's reads.
+submitting a request can deploy, a `preferred_username` claim in its token (or the claim the target's
+`Authentication__UserIdClaim` names), plus `operator` (Next release: or `viewer`) for the environments board's reads.
 
 With targets configured, each version on the **Workflows** page gets **Promote**. Pick the target,
 add a note and promote: the Admin UI reads that version's BPMN from this cluster and submits it to

@@ -278,7 +278,7 @@ user's access token (issued to the Admin UI's client, `Authentication:ClientId`)
 `Authorization: Bearer`. Validate it against the same issuer. If your backend checks the token's audience,
 add it to the Admin UI client's access tokens (in Keycloak, an audience mapper on that client), along with
 any claims it authorizes on, such as `groups`. Fleans does not refresh it: once it expires
-the backend should answer `401`, and the user reloads the page to sign in again. Without authentication
+the backend should answer `401`, and the user signs out and in again (a reload sends the same token until the session cookie expires). Without authentication
 no `Authorization` header is sent; protect the backend at the network level instead.
 
 ## Privacy

@@ -92,12 +92,14 @@ export default defineConfig({
             { label: 'Error Handling', slug: 'guides/error-handling' },
             { label: 'Multi-Instance Activities', slug: 'guides/multi-instance-activities' },
             { label: 'Message Correlation', slug: 'guides/message-correlation' },
+            { label: 'Test a Process Before You Deploy It', slug: 'guides/testing-processes' },
           ],
         },
         {
           label: 'Admin UI',
           items: [
             { label: 'BPMN Editor', slug: 'guides/editor' },
+            { label: 'Workflows and Instances', slug: 'guides/instances' },
             { label: 'Events Page', slug: 'guides/events-page' },
             { label: 'Knowledge Tab', slug: 'guides/knowledge' },
             { label: 'Interface Language', slug: 'guides/language' },
@@ -142,6 +144,7 @@ export default defineConfig({
             { label: 'Configuration', slug: 'reference/configuration' },
             { label: 'Authentication', slug: 'reference/authentication' },
             { label: 'Authorization (roles)', slug: 'reference/authorization' },
+            { label: 'MCP server', slug: 'reference/mcp-server' },
             { label: 'Persistence', slug: 'reference/persistence' },
             { label: 'Streaming providers', slug: 'reference/streaming' },
             { label: 'Observability', slug: 'reference/observability' },

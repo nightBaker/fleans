@@ -72,8 +72,11 @@ HTTP endpoint, as plain gRPC and as gRPC-Web, next to the [external-task worker 
 The default endpoint is cleartext HTTP/1.1, so a native (non-gRPC-Web) client needs TLS or an
 HTTP/2 endpoint (since v1.0.3-beta, the image's h2c port 8082) — see
 [Plain gRPC needs HTTP/2](/fleans/guides/external-workers/#other-languages).
-A subscriber needs the `operator` role (next release: or `viewer`) when the API has `Authentication:Authority` set, because
-the events show every instance's user tasks. The timings are in the
+A subscriber needs the `operator` role (Next release: or `viewer`) when the API has `Authentication:Authority` set, because
+the events show every instance's user tasks. `viewer` covers the stream and the instance-state read, but
+not the `/UserTasks` reads this page uses, and a `user` token lists only its own tasks: a backend that
+resyncs every user's tasks still needs `operator`
+([Read-only access](/fleans/reference/authorization/#read-only-access)). The timings are in the
 [configuration reference](/fleans/reference/configuration/#lifecycle-events).
 
 ## 2. Subscribe from .NET
@@ -82,6 +85,7 @@ Reference the [`Fleans.ExternalTasks.Sdk`](https://www.nuget.org/packages/Fleans
 package in a generic host or an ASP.NET Core app:
 
 ```csharp
+// TaskNotifier.cs
 using Fleans.ExternalTasks.Sdk;
 
 public sealed class TaskNotifier(IUserNotifier notifier, ITaskInbox inbox) : WorkflowLifecycleEventHandler
@@ -105,6 +109,13 @@ public sealed class TaskNotifier(IUserNotifier notifier, ITaskInbox inbox) : Wor
         }
     }
 }
+```
+
+```csharp
+// Program.cs
+using Fleans.ExternalTasks.Sdk;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddSingleton<IUserNotifier, UserNotifier>();
@@ -121,8 +132,12 @@ builder.Build().Run();
 ```
 
 ```bash
-Fleans__LifecycleEventSubscriber__EngineUrl=http://fleans-api:8080 dotnet run
+Fleans__LifecycleEventSubscriber__EngineUrl=http://localhost:8081 dotnet run
 ```
+
+That is the Compose bundle's REST port. Inside the bundle's network the API is
+`http://fleans-core:8080`; on Helm it is
+[`http://<fullname>-core:8080`](/fleans/guides/self-host-helm/#what-the-chart-deploys).
 
 The subscriber binds `Fleans:LifecycleEventSubscriber` (`EngineUrl`, `SubscriberName`,
 `EventTypes`, `WorkflowId`, `UseGrpcWeb`, `AccessToken` or

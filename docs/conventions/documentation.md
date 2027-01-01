@@ -19,6 +19,7 @@ The public docs site lives in `website/` — an Astro + Starlight project deploy
 - Theme: `website/src/styles/custom.css` — palettes scoped to `:root[data-theme='light']` and `:root[data-theme='dark']`
 - Local dev: `cd website && npm install && npm run dev`
 - Build check: `npm run build` (must pass before merging)
+- Markdown lint: `npm run lint:docs` — broken tables and cut-off commands, which the build accepts silently; runs on every PR in `website-pin-guard.yml`
 
 ### Behaviour that is not released yet
 
