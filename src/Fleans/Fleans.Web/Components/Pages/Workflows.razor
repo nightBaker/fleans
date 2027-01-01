@@ -316,7 +316,7 @@
                     Filters: filters
                 );
 
-                var result = await QueryService.GetProcessDefinitionGroups(page);
+                var result = await QueryService.GetProcessDefinitionGroups(page, ProcessScope.All);
 
                 var rows = result.Items
                     .SelectMany(group =>

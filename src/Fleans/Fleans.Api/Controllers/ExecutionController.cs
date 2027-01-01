@@ -1,5 +1,6 @@
 using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Authorization;
+using Fleans.Api.Authorization;
 using Fleans.Application;
 using Fleans.ServiceDefaults.DTOs;
 using Microsoft.AspNetCore.Mvc;
@@ -16,10 +17,12 @@ namespace Fleans.Api.Controllers
     public class ExecutionController : ControllerBase
     {
         private readonly IWorkflowCommandService _commandService;
+        private readonly ProcessAccess _access;
 
-        public ExecutionController(IWorkflowCommandService commandService)
+        public ExecutionController(IWorkflowCommandService commandService, ProcessAccess access)
         {
             _commandService = commandService;
+            _access = access;
         }
 
         [Authorize(Policy = FleansPolicies.RequireStart)]
@@ -155,14 +158,15 @@ namespace Fleans.Api.Controllers
         // Read from the instance, not the read model: a worker holding a deferred task (#1013) asks
         // whether it is still waiting, and a lagging answer would make it drop a live task. 404 = no
         // longer active. A POST-free read, but rate-limited with the calls it sits between.
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [EnableRateLimiting("task-operation")]
         [HttpGet("{workflowInstanceId:guid}/activities/{activityInstanceId:guid}/variables", Name = "GetActiveActivityVariables")]
         public async Task<IActionResult> GetActiveActivityVariables(Guid workflowInstanceId, Guid activityInstanceId)
         {
-            var variables = await _commandService.GetActiveActivityVariables(workflowInstanceId, activityInstanceId);
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            var variables = await _commandService.GetActiveActivityVariables(workflowInstanceId, activityInstanceId, scope);
             return variables is null
-                ? NotFound(new ErrorResponse("The activity instance is not active"))
+                ? this.NotFoundIn(_access, scope, nameof(GetActiveActivityVariables), workflowInstanceId, "The activity instance is not active")
                 : Content(JsonConvert.SerializeObject(variables), "application/json");
         }
     }

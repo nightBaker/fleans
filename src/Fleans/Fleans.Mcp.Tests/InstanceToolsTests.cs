@@ -68,14 +68,14 @@ public class InstanceToolsTests
     {
         // Arrange
         var queryService = Substitute.For<IWorkflowQueryService>();
-        queryService.GetInstancesByKey(default!, default!, default)
+        queryService.GetInstancesByKey(default!, default!, default!, default)
             .ReturnsForAnyArgs(new PagedResult<WorkflowInstanceInfo>([], 0, 1, 50));
 
         // Act — `,` and `|` would split a Sieve filters term
         await InstanceTools.ListInstances(Access(FleansPolicies.RequireViewer), queryService, "order-process", businessId: "ACME, Inc|42");
 
         // Assert
-        await queryService.Received(1).GetInstancesByKey("order-process", Arg.Any<PageRequest>(), "ACME, Inc|42");
+        await queryService.Received(1).GetInstancesByKey("order-process", Arg.Any<PageRequest>(), ProcessScope.All, "ACME, Inc|42");
     }
 
     [TestMethod]
@@ -83,7 +83,7 @@ public class InstanceToolsTests
     {
         // Arrange
         var queryService = Substitute.For<IWorkflowQueryService>();
-        queryService.GetStateSnapshot(default).ReturnsForAnyArgs((InstanceStateSnapshot?)null);
+        queryService.GetStateSnapshot(default, default!).ReturnsForAnyArgs((InstanceStateSnapshot?)null);
         var id = Guid.NewGuid().ToString();
 
         // Act

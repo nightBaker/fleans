@@ -249,16 +249,16 @@
             isLoading = true;
             actingUserId = await ActingUser.GetUserIdAsync();
             actingGroups = await ActingUser.GetGroupsAsync();
-            requests = (await QueryService.GetDeploymentRequests(showAll ? null : DeploymentRequestStatus.Pending)).ToList();
+            requests = (await QueryService.GetDeploymentRequests(ProcessScope.All, showAll ? null : DeploymentRequestStatus.Pending)).ToList();
             if (!showAll)
             {
                 // "Open" also lists approved requests whose deploy failed and waits for a retry.
-                requests.AddRange(await QueryService.GetDeploymentRequests(DeploymentRequestStatus.Approved));
+                requests.AddRange(await QueryService.GetDeploymentRequests(ProcessScope.All, DeploymentRequestStatus.Approved));
                 requests = requests.OrderByDescending(r => r.RequestedAt).ToList();
             }
 
             var previous = selected?.Id;
-            selected = RequestId is { } id ? await QueryService.GetDeploymentRequest(id) : null;
+            selected = RequestId is { } id ? await QueryService.GetDeploymentRequest(id, ProcessScope.All) : null;
             if (RequestId is not null && selected is null)
                 errorMessage = $"Deployment request {RequestId} not found.";
             renderDiagram = selected is not null && selected.Id != previous;

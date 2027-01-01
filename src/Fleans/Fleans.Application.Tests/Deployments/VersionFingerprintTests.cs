@@ -31,7 +31,7 @@ public class VersionFingerprintTests : WorkflowTestBase
         await Deploy("fp-other", "<c/>");
 
         // Act
-        var all = await QueryService.GetVersionFingerprints(["fp-process", "fp-unknown"], latestOnly: false);
+        var all = await QueryService.GetVersionFingerprints(["fp-process", "fp-unknown"], latestOnly: false, ProcessScope.All);
 
         // Assert
         CollectionAssert.AreEqual(new[] { 3, 2, 1 }, all.Select(f => f.Version).ToArray());
@@ -49,7 +49,7 @@ public class VersionFingerprintTests : WorkflowTestBase
         await Deploy("fp-latest-b", "<b1/>");
 
         // Act
-        var latest = await QueryService.GetVersionFingerprints(["fp-latest-a", "fp-latest-b"], latestOnly: true);
+        var latest = await QueryService.GetVersionFingerprints(["fp-latest-a", "fp-latest-b"], latestOnly: true, ProcessScope.All);
 
         // Assert
         CollectionAssert.AreEqual(new[] { ("fp-latest-a", 2), ("fp-latest-b", 1) },

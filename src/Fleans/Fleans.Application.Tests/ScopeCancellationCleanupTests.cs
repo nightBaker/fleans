@@ -191,7 +191,7 @@ public class ScopeCancellationCleanupTests : WorkflowTestBase
         await instance.StartWorkflow(workflow);
         var running = await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("approve"));
         var userTaskId = running.ActiveActivities.Single(a => a.ActivityId == "approve").ActivityInstanceId;
-        Assert.AreEqual(1, (await QueryService.GetActiveUserTasksForWorkflow(instanceId)).Count);
+        Assert.AreEqual(1, (await QueryService.GetActiveUserTasksForWorkflow(instanceId, ProcessScope.All)).Count);
         var host = running.ActiveActivities.Single(a => a.ActivityId == "review");
 
         // Act
@@ -250,9 +250,9 @@ public class ScopeCancellationCleanupTests : WorkflowTestBase
         Assert.IsNotNull(state);
         Assert.AreEqual(Domain.States.UserTaskLifecycleState.Cancelled, state.TaskState,
             "an interrupted user task is cancelled, not completed");
-        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId)).Count,
+        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId, ProcessScope.All)).Count,
             "a cancelled user task is not in the instance's task list");
-        var pending = await QueryService.GetPendingUserTasks("john", null, new PageRequest(1, 100));
+        var pending = await QueryService.GetPendingUserTasks("john", null, new PageRequest(1, 100), ProcessScope.All);
         Assert.IsFalse(pending.Items.Any(t => t.ActivityInstanceId == userTaskId), "a cancelled user task is not pending");
     }
 

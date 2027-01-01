@@ -372,31 +372,32 @@ namespace Fleans.Application.Tests
 
         private class StubWorkflowQueryService : IWorkflowQueryService
         {
-            public Task<IReadOnlyList<DeploymentRequestSummary>> GetDeploymentRequests(Fleans.Domain.States.DeploymentRequestStatus? status = null, int limit = 100) => throw new NotImplementedException();
-            public Task<Fleans.Domain.States.DeploymentRequestState?> GetDeploymentRequest(Guid requestId) => throw new NotImplementedException();
+            public Task<bool> IsInstanceInScope(Guid workflowInstanceId, ProcessScope scope) => throw new NotImplementedException();
+            public Task<IReadOnlyList<DeploymentRequestSummary>> GetDeploymentRequests(ProcessScope scope, Fleans.Domain.States.DeploymentRequestStatus? status = null, int limit = 100) => throw new NotImplementedException();
+            public Task<Fleans.Domain.States.DeploymentRequestState?> GetDeploymentRequest(Guid requestId, ProcessScope scope) => throw new NotImplementedException();
             public Task<Fleans.Domain.States.DeploymentRequestState?> FindOpenDeploymentRequest(string bpmnXml, bool deployDisabled) => throw new NotImplementedException();
-            public Task<IReadOnlyList<ProcessVersionFingerprint>> GetVersionFingerprints(IReadOnlyCollection<string> processDefinitionKeys, bool latestOnly) => throw new NotImplementedException();
-            public Task<InstanceStateSnapshot?> GetStateSnapshot(Guid workflowInstanceId) => Task.FromResult<InstanceStateSnapshot?>(null);
-            public Task<int> GetMaxVersionByKeyAsync(string processDefinitionKey) => Task.FromResult(0);
-            public Task<PagedResult<ProcessDefinitionSummary>> GetAllProcessDefinitions(PageRequest page) => Task.FromResult(new PagedResult<ProcessDefinitionSummary>([], 0, page.Page, page.PageSize));
-            public Task<PagedResult<ProcessDefinitionGroup>> GetProcessDefinitionGroups(PageRequest page) => Task.FromResult(new PagedResult<ProcessDefinitionGroup>([], 0, page.Page, page.PageSize));
-            public Task<PagedResult<WorkflowInstanceInfo>> GetInstancesByKey(string processDefinitionKey, PageRequest page, string? businessId = null) => Task.FromResult(new PagedResult<WorkflowInstanceInfo>([], 0, page.Page, page.PageSize));
-            public Task<PagedResult<WorkflowInstanceInfo>> GetInstancesByKeyAndVersion(string key, int version, PageRequest page, string? businessId = null) => Task.FromResult(new PagedResult<WorkflowInstanceInfo>([], 0, page.Page, page.PageSize));
-            public Task<string?> GetBpmnXml(Guid instanceId) => Task.FromResult<string?>(null);
-            public Task<string?> GetBpmnXmlByKey(string processDefinitionKey) => Task.FromResult<string?>(null);
-            public Task<string?> GetBpmnXmlByKeyAndVersion(string key, int version) => Task.FromResult<string?>(null);
-            public Task<string?> GetProcessDefinitionId(string key, int version) => throw new NotImplementedException();
-            public Task<IReadOnlyList<Guid>> GetRunningInstanceIds(string processDefinitionId, Guid? afterId, int limit) => throw new NotImplementedException();
-            public Task<int> CountRunningInstances(string processDefinitionId) => throw new NotImplementedException();
-            public Task<PagedResult<DTOs.UserTaskResponse>> GetPendingUserTasks(string? assignee, string? candidateGroup, PageRequest page) => Task.FromResult(new PagedResult<DTOs.UserTaskResponse>([], 0, page.Page, page.PageSize));
-            public Task<DTOs.UserTaskResponse?> GetUserTask(Guid activityInstanceId) => Task.FromResult<DTOs.UserTaskResponse?>(null);
-            public Task<bool> UserTaskExists(Guid activityInstanceId) => Task.FromResult(false);
-            public Task<IReadOnlyList<Domain.States.UserTaskState>> GetActiveUserTasksForWorkflow(Guid workflowInstanceId) => Task.FromResult<IReadOnlyList<Domain.States.UserTaskState>>([]);
-            public Task<PagedResult<MessageStartEventRow>> GetMessageStartEvents(PageRequest page, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<MessageStartEventRow>([], 0, page.Page, page.PageSize));
-            public Task<PagedResult<SignalStartEventRow>> GetSignalStartEvents(PageRequest page, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<SignalStartEventRow>([], 0, page.Page, page.PageSize));
-            public Task<PagedResult<ConditionalStartEventRow>> GetConditionalStartEvents(PageRequest page, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<ConditionalStartEventRow>([], 0, page.Page, page.PageSize));
-            public Task<PagedResult<MessageSubscriptionRow>> GetActiveMessageSubscriptions(PageRequest page, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<MessageSubscriptionRow>([], 0, page.Page, page.PageSize));
-            public Task<PagedResult<SignalSubscriptionRow>> GetActiveSignalSubscriptions(PageRequest page, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<SignalSubscriptionRow>([], 0, page.Page, page.PageSize));
+            public Task<IReadOnlyList<ProcessVersionFingerprint>> GetVersionFingerprints(IReadOnlyCollection<string> processDefinitionKeys, bool latestOnly, ProcessScope scope) => throw new NotImplementedException();
+            public Task<InstanceStateSnapshot?> GetStateSnapshot(Guid workflowInstanceId, ProcessScope scope) => Task.FromResult<InstanceStateSnapshot?>(null);
+            public Task<int> GetMaxVersionByKeyAsync(string processDefinitionKey, ProcessScope scope) => Task.FromResult(0);
+            public Task<PagedResult<ProcessDefinitionSummary>> GetAllProcessDefinitions(PageRequest page, ProcessScope scope) => Task.FromResult(new PagedResult<ProcessDefinitionSummary>([], 0, page.Page, page.PageSize));
+            public Task<PagedResult<ProcessDefinitionGroup>> GetProcessDefinitionGroups(PageRequest page, ProcessScope scope) => Task.FromResult(new PagedResult<ProcessDefinitionGroup>([], 0, page.Page, page.PageSize));
+            public Task<PagedResult<WorkflowInstanceInfo>> GetInstancesByKey(string processDefinitionKey, PageRequest page, ProcessScope scope, string? businessId = null) => Task.FromResult(new PagedResult<WorkflowInstanceInfo>([], 0, page.Page, page.PageSize));
+            public Task<PagedResult<WorkflowInstanceInfo>> GetInstancesByKeyAndVersion(string key, int version, PageRequest page, ProcessScope scope, string? businessId = null) => Task.FromResult(new PagedResult<WorkflowInstanceInfo>([], 0, page.Page, page.PageSize));
+            public Task<string?> GetBpmnXml(Guid instanceId, ProcessScope scope) => Task.FromResult<string?>(null);
+            public Task<string?> GetBpmnXmlByKey(string processDefinitionKey, ProcessScope scope) => Task.FromResult<string?>(null);
+            public Task<string?> GetBpmnXmlByKeyAndVersion(string key, int version, ProcessScope scope) => Task.FromResult<string?>(null);
+            public Task<string?> GetProcessDefinitionId(string key, int version, ProcessScope scope) => throw new NotImplementedException();
+            public Task<IReadOnlyList<Guid>> GetRunningInstanceIds(string processDefinitionId, Guid? afterId, int limit, ProcessScope scope) => throw new NotImplementedException();
+            public Task<int> CountRunningInstances(string processDefinitionId, ProcessScope scope) => throw new NotImplementedException();
+            public Task<PagedResult<DTOs.UserTaskResponse>> GetPendingUserTasks(string? assignee, string? candidateGroup, PageRequest page, ProcessScope scope) => Task.FromResult(new PagedResult<DTOs.UserTaskResponse>([], 0, page.Page, page.PageSize));
+            public Task<DTOs.UserTaskResponse?> GetUserTask(Guid activityInstanceId, ProcessScope scope) => Task.FromResult<DTOs.UserTaskResponse?>(null);
+            public Task<bool> UserTaskExists(Guid activityInstanceId, ProcessScope scope) => Task.FromResult(false);
+            public Task<IReadOnlyList<Domain.States.UserTaskState>> GetActiveUserTasksForWorkflow(Guid workflowInstanceId, ProcessScope scope) => Task.FromResult<IReadOnlyList<Domain.States.UserTaskState>>([]);
+            public Task<PagedResult<MessageStartEventRow>> GetMessageStartEvents(PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<MessageStartEventRow>([], 0, page.Page, page.PageSize));
+            public Task<PagedResult<SignalStartEventRow>> GetSignalStartEvents(PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<SignalStartEventRow>([], 0, page.Page, page.PageSize));
+            public Task<PagedResult<ConditionalStartEventRow>> GetConditionalStartEvents(PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<ConditionalStartEventRow>([], 0, page.Page, page.PageSize));
+            public Task<PagedResult<MessageSubscriptionRow>> GetActiveMessageSubscriptions(PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<MessageSubscriptionRow>([], 0, page.Page, page.PageSize));
+            public Task<PagedResult<SignalSubscriptionRow>> GetActiveSignalSubscriptions(PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default) => Task.FromResult(new PagedResult<SignalSubscriptionRow>([], 0, page.Page, page.PageSize));
         }
 
         private class StubProcessDefinitionRepository : IProcessDefinitionRepository

@@ -16,5 +16,6 @@ namespace Fleans.Application;
 /// </remarks>
 public interface ICompensationLogService
 {
-    Task<IReadOnlyList<CompensationLogEntrySnapshot>> GetCompensationLog(Guid workflowInstanceId);
+    /// <summary>The log of one instance; empty when its process is outside <paramref name="scope"/> (#1269).</summary>
+    Task<IReadOnlyList<CompensationLogEntrySnapshot>> GetCompensationLog(Guid workflowInstanceId, ProcessScope scope);
 }

@@ -1,3 +1,4 @@
+using Fleans.Api.Authorization;
 using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Fleans.Application;
@@ -10,7 +11,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Fleans.Api.Controllers
 {
-    [Authorize(Policy = FleansPolicies.RequireViewer)]
+    // Per-action policies: a class-level one would also apply to the actions that need another role.
     [ApiController]
     [Route("[controller]")]
     public class InstancesController : ControllerBase
@@ -18,24 +19,29 @@ namespace Fleans.Api.Controllers
         private readonly IWorkflowQueryService _workflowQueryService;
         private readonly IWorkflowInstancePurgeService _purgeService;
         private readonly IInstanceMigrationService _migrationService;
+        private readonly ProcessAccess _access;
 
         public InstancesController(
             IWorkflowQueryService workflowQueryService,
             IWorkflowInstancePurgeService purgeService,
-            IInstanceMigrationService migrationService)
+            IInstanceMigrationService migrationService,
+            ProcessAccess access)
         {
             _workflowQueryService = workflowQueryService;
             _purgeService = purgeService;
             _migrationService = migrationService;
+            _access = access;
         }
 
         [EnableRateLimiting("polling")]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("{instanceId:guid}/state", Name = "GetInstanceState")]
         public async Task<IActionResult> GetInstanceState(Guid instanceId)
         {
-            var snapshot = await _workflowQueryService.GetStateSnapshot(instanceId);
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            var snapshot = await _workflowQueryService.GetStateSnapshot(instanceId, scope);
             if (snapshot is null)
-                return NotFound(new ErrorResponse($"Instance {instanceId} not found"));
+                return this.NotFoundIn(_access, scope, nameof(GetInstanceState), instanceId, $"Instance {instanceId} not found");
             return Ok(snapshot);
         }
 

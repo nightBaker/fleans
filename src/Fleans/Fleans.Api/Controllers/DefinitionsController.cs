@@ -1,5 +1,6 @@
 using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Authorization;
+using Fleans.Api.Authorization;
 using Fleans.Application;
 using Fleans.Application.QueryModels;
 using Fleans.Application.Bpmn;
@@ -20,17 +21,20 @@ namespace Fleans.Api.Controllers
         private readonly IWorkflowQueryService _workflowQueryService;
         private readonly IBpmnConverter _bpmnConverter;
         private readonly IInstanceMigrationService _migrationService;
+        private readonly ProcessAccess _access;
 
         public DefinitionsController(
             IWorkflowCommandService commandService,
             IWorkflowQueryService workflowQueryService,
             IBpmnConverter bpmnConverter,
-            IInstanceMigrationService migrationService)
+            IInstanceMigrationService migrationService,
+            ProcessAccess access)
         {
             _commandService = commandService;
             _workflowQueryService = workflowQueryService;
             _bpmnConverter = bpmnConverter;
             _migrationService = migrationService;
+            _access = access;
         }
 
         /// <summary>
@@ -40,12 +44,16 @@ namespace Fleans.Api.Controllers
         /// (<c>POST /Instances/migrate</c>) answers per instance.
         /// </summary>
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("{key}/versions/{from:int}/migration-preview", Name = "GetMigrationPreview")]
         public async Task<IActionResult> GetMigrationPreview(string key, int from, [FromQuery] int? to = null)
         {
-            var target = to ?? await _workflowQueryService.GetMaxVersionByKeyAsync(key);
-            var preview = await _migrationService.PreviewAsync(key, from, target);
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            if (this.RefuseOutside(_access, scope, nameof(GetMigrationPreview), key) is { } refusal)
+                return refusal;
+
+            var target = to ?? await _workflowQueryService.GetMaxVersionByKeyAsync(key, scope);
+            var preview = await _migrationService.PreviewAsync(key, from, target, scope);
             if (preview is null)
                 return NotFound(new ErrorResponse($"Process '{key}' has no version {from} or {target}"));
 
@@ -94,7 +102,7 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet(Name = "ListDefinitions")]
         public async Task<IActionResult> ListDefinitions(
             [FromQuery] int page = 1,
@@ -103,7 +111,8 @@ namespace Fleans.Api.Controllers
             [FromQuery] string? filters = null)
         {
             var request = new PageRequest(page, pageSize, sorts, filters);
-            var result = await _workflowQueryService.GetAllProcessDefinitions(request);
+            var result = await _workflowQueryService.GetAllProcessDefinitions(
+                request, _access.ScopeOf(User, FleansPolicies.RequireViewer));
             return Ok(result);
         }
 
@@ -112,20 +121,27 @@ namespace Fleans.Api.Controllers
         /// so another environment's Admin UI can tell whether it runs the same diagram (#900).
         /// </summary>
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("latest", Name = "ListLatestVersions")]
         public async Task<IActionResult> ListLatestVersions([FromQuery] string[] keys)
         {
             if (keys.Length > MaxLatestKeys)
                 return BadRequest(new ErrorResponse($"At most {MaxLatestKeys} keys per request."));
-            var latest = await _workflowQueryService.GetVersionFingerprints(keys.Distinct().ToList(), latestOnly: true);
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            foreach (var key in keys)
+            {
+                if (this.RefuseOutside(_access, scope, nameof(ListLatestVersions), key) is { } refusal)
+                    return refusal;
+            }
+
+            var latest = await _workflowQueryService.GetVersionFingerprints(keys.Distinct().ToList(), latestOnly: true, scope);
             return Ok(latest);
         }
 
         private const int MaxLatestKeys = 100;
 
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("{key}/instances", Name = "ListInstancesByKey")]
         public async Task<IActionResult> ListInstancesByKey(
             string key,
@@ -135,13 +151,17 @@ namespace Fleans.Api.Controllers
             [FromQuery] string? filters = null,
             [FromQuery] string? businessId = null)
         {
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            if (this.RefuseOutside(_access, scope, nameof(ListInstancesByKey), key) is { } refusal)
+                return refusal;
+
             var request = new PageRequest(page, pageSize, sorts, filters);
-            var result = await _workflowQueryService.GetInstancesByKey(key, request, businessId);
+            var result = await _workflowQueryService.GetInstancesByKey(key, request, scope, businessId);
             return Ok(result);
         }
 
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("{key}/{version:int}/instances", Name = "ListInstancesByKeyAndVersion")]
         public async Task<IActionResult> ListInstancesByKeyAndVersion(
             string key, int version,
@@ -151,8 +171,12 @@ namespace Fleans.Api.Controllers
             [FromQuery] string? filters = null,
             [FromQuery] string? businessId = null)
         {
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            if (this.RefuseOutside(_access, scope, nameof(ListInstancesByKeyAndVersion), key) is { } refusal)
+                return refusal;
+
             var request = new PageRequest(page, pageSize, sorts, filters);
-            var result = await _workflowQueryService.GetInstancesByKeyAndVersion(key, version, request, businessId);
+            var result = await _workflowQueryService.GetInstancesByKeyAndVersion(key, version, request, scope, businessId);
             return Ok(result);
         }
 

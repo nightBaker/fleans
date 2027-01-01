@@ -21,7 +21,7 @@ public class ExecutionControllerTests
     public void Setup()
     {
         _commands = Substitute.For<IWorkflowCommandService>();
-        _controller = new ExecutionController(_commands);
+        _controller = new ExecutionController(_commands, TestProcessAccess.AuthOff);
     }
 
     [TestMethod]

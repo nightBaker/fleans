@@ -156,13 +156,37 @@ public class LifecycleEventSubscriptionTests : WorkflowTestBase
         Assert.HasCount(1, Recorder.All);
     }
 
-    private async Task SubscribeAsync(Action<WorkflowLifecycleSubscriberOptions>? configure = null)
+    [TestMethod]
+    public async Task The_subscriber_receives_only_events_of_the_processes_it_may_view()
+    {
+        // Arrange — no process is named, so the grants alone decide
+        await SubscribeAsync(scope: new ProcessScope(false, [], ["lifecycle-mine-"]));
+        var other = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+        var mine = Cluster.GrainFactory.GetGrain<IWorkflowInstanceGrain>(Guid.NewGuid());
+
+        // Act — the other process completes first, so its events would arrive before mine
+        await other.StartWorkflow(StartEndWorkflow("lifecycle-other"));
+        await mine.StartWorkflow(StartEndWorkflow("lifecycle-mine-1"));
+
+        // Assert
+        await Recorder.WaitFor(mine.GetPrimaryKey(), SdkType.WorkflowCompleted);
+        Assert.IsEmpty(Recorder.For(other.GetPrimaryKey()));
+    }
+
+    private sealed class FixedAccess(ProcessScope scope) : ILifecycleEventAccess
+    {
+        public ProcessScope ScopeFor(Grpc.Core.ServerCallContext context, string? workflowId) => scope;
+    }
+
+    private async Task SubscribeAsync(
+        Action<WorkflowLifecycleSubscriberOptions>? configure = null, ProcessScope? scope = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddGrpc();
         builder.Services.AddSingleton<IGrainFactory>(Cluster.Client);
         builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<ILifecycleEventAccess>(new FixedAccess(scope ?? ProcessScope.All));
         builder.Services.Configure<LifecycleEventOptions>(o =>
         {
             o.RefreshInterval = TestLifecycleRefreshInterval;

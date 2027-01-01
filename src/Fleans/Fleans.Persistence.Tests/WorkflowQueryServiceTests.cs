@@ -55,7 +55,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedWorkflowInstance(db, instanceId, isStarted: true);
 
         // Act
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         // Assert
         Assert.AreSame(fromGrain, result);
@@ -73,7 +73,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var (service, _) = BuildService(fixture, provider, GrainFactoryAnswering(instanceId, fromGrain));
 
         // Act
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         // Assert
         Assert.AreSame(fromGrain, result);
@@ -90,7 +90,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var (service, _) = BuildService(fixture, provider, GrainFactoryAnswering(instanceId, GrainSnapshot(started: false)));
 
         // Act
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         // Assert
         Assert.IsNull(result);
@@ -111,8 +111,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             isStarted: true, isCompleted: true, projectedVersion: 42);
 
         // Act
-        var snapshot = await service.GetStateSnapshot(instanceId);
-        var listed = await service.GetInstancesByKey("versioned", new PageRequest());
+        var snapshot = await service.GetStateSnapshot(instanceId, ProcessScope.All);
+        var listed = await service.GetInstancesByKey("versioned", new PageRequest(), ProcessScope.All);
 
         // Assert
         Assert.IsNotNull(snapshot);
@@ -186,8 +186,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "fp-b:1", "fp-b", 1, bpmnXml: "<same/>");
 
         // Act
-        var latest = await service.GetVersionFingerprints(["fp-a", "fp-b", "fp-missing"], latestOnly: true);
-        var all = await service.GetVersionFingerprints(["fp-a"], latestOnly: false);
+        var latest = await service.GetVersionFingerprints(["fp-a", "fp-b", "fp-missing"], latestOnly: true, ProcessScope.All);
+        var all = await service.GetVersionFingerprints(["fp-a"], latestOnly: false, ProcessScope.All);
 
         // Assert
         CollectionAssert.AreEqual(new[] { ("fp-a", 2), ("fp-b", 1) },
@@ -246,9 +246,9 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             "UPDATE \"ProcessDefinitions\" SET \"Workflow\" = 'not json', \"BpmnXml\" = '<other/>'");
 
         // Act
-        var all = await service.GetAllProcessDefinitions(new PageRequest(PageSize: 10));
-        var groups = await service.GetProcessDefinitionGroups(new PageRequest(PageSize: 10));
-        var fingerprints = await service.GetVersionFingerprints(["lean"], latestOnly: true);
+        var all = await service.GetAllProcessDefinitions(new PageRequest(PageSize: 10), ProcessScope.All);
+        var groups = await service.GetProcessDefinitionGroups(new PageRequest(PageSize: 10), ProcessScope.All);
+        var fingerprints = await service.GetVersionFingerprints(["lean"], latestOnly: true, ProcessScope.All);
 
         // Assert
         var summary = all.Items.Single();
@@ -328,7 +328,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         db.WorkflowActivityInstanceEntries.Add(completedEntry);
         await db.SaveChangesAsync();
 
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         Assert.IsNotNull(result);
         Assert.AreEqual(1, result.ActiveActivityIds.Count);
@@ -368,7 +368,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         db.Entry(vars).Property(e => e.Variables).CurrentValue = (ExpandoObject)expando;
         await db.SaveChangesAsync();
 
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         Assert.IsNotNull(result);
         Assert.AreEqual(1, result.VariableStates.Count);
@@ -400,7 +400,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         db.Entry(cs).Property(e => e.IsEvaluated).CurrentValue = true;
         await db.SaveChangesAsync();
 
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         Assert.IsNotNull(result);
         Assert.AreEqual(1, result.ConditionSequences.Count);
@@ -425,7 +425,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, processDefId, "myproc", 1);
         await SeedWorkflowInstance(db, instanceId, processDefinitionId: processDefId, isStarted: true, isCompleted: true);
 
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         Assert.IsNotNull(result);
         Assert.AreEqual("myproc:1:ts", result.ProcessDefinitionId);
@@ -450,7 +450,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             isStarted: true, isCompleted: true,
             createdAt: createdAt, executionStartedAt: executionStartedAt, completedAt: completedAt);
 
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         Assert.IsNotNull(result);
         Assert.IsTrue(result.IsStarted);
@@ -481,7 +481,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         db.WorkflowActivityInstanceEntries.Add(entry);
         await db.SaveChangesAsync();
 
-        var result = await service.GetStateSnapshot(instanceId);
+        var result = await service.GetStateSnapshot(instanceId, ProcessScope.All);
 
         Assert.IsNotNull(result);
         Assert.AreEqual(1, result.CompletedActivities.Count);
@@ -511,7 +511,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "alpha:2:ts", "alpha", 2);
 
         var paged = await service.GetAllProcessDefinitions(
-            new PageRequest(PageSize: int.MaxValue, Sorts: "processDefinitionKey,version"));
+            new PageRequest(PageSize: int.MaxValue, Sorts: "processDefinitionKey,version"), ProcessScope.All);
 
         Assert.AreEqual(4, paged.TotalCount);
         Assert.AreEqual(4, paged.Items.Count);
@@ -533,7 +533,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
         var (service, commandFactory) = BuildService(fixture, provider);
 
-        var paged = await service.GetAllProcessDefinitions(new PageRequest(PageSize: int.MaxValue));
+        var paged = await service.GetAllProcessDefinitions(new PageRequest(PageSize: int.MaxValue), ProcessScope.All);
 
         Assert.AreEqual(0, paged.TotalCount);
         Assert.AreEqual(0, paged.Items.Count);
@@ -557,9 +557,9 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "x:3:ts", "x", 3);
         await SeedProcessDefinition(db, "y:1:ts", "y", 1);
 
-        Assert.AreEqual(3, await service.GetMaxVersionByKeyAsync("x"), "highest of several deployments");
-        Assert.AreEqual(1, await service.GetMaxVersionByKeyAsync("y"), "single deployment");
-        Assert.AreEqual(0, await service.GetMaxVersionByKeyAsync("z"), "unknown key");
+        Assert.AreEqual(3, await service.GetMaxVersionByKeyAsync("x", ProcessScope.All), "highest of several deployments");
+        Assert.AreEqual(1, await service.GetMaxVersionByKeyAsync("y", ProcessScope.All), "single deployment");
+        Assert.AreEqual(0, await service.GetMaxVersionByKeyAsync("z", ProcessScope.All), "unknown key");
     }
 
     // ─────────────────────────────────────────────────
@@ -587,7 +587,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedWorkflowInstance(db, id2, processDefinitionId: "mykey:2:ts", isStarted: true, isCompleted: true);
         await SeedWorkflowInstance(db, id3, processDefinitionId: "other:1:ts", isStarted: true);
 
-        var results = await service.GetInstancesByKey("mykey", new PageRequest(PageSize: 100));
+        var results = await service.GetInstancesByKey("mykey", new PageRequest(PageSize: 100), ProcessScope.All);
 
         Assert.AreEqual(2, results.Items.Count);
         var instanceIds = results.Items.Select(r => r.InstanceId).ToList();
@@ -609,7 +609,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "existing:1:ts", "existing", 1);
         await SeedWorkflowInstance(db, Guid.NewGuid(), processDefinitionId: "existing:1:ts", isStarted: true);
 
-        var results = await service.GetInstancesByKey("nonexistent", new PageRequest());
+        var results = await service.GetInstancesByKey("nonexistent", new PageRequest(), ProcessScope.All);
 
         Assert.AreEqual(0, results.Items.Count);
         Assert.AreEqual(0, results.TotalCount);
@@ -637,7 +637,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedWorkflowInstance(db, v1Instance, processDefinitionId: "key:1:ts", isStarted: true);
         await SeedWorkflowInstance(db, v2Instance, processDefinitionId: "key:2:ts", isStarted: true);
 
-        var results = await service.GetInstancesByKeyAndVersion("key", 1, new PageRequest());
+        var results = await service.GetInstancesByKeyAndVersion("key", 1, new PageRequest(), ProcessScope.All);
 
         Assert.AreEqual(1, results.Items.Count);
         Assert.AreEqual(v1Instance, results.Items[0].InstanceId);
@@ -657,7 +657,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "key:1:ts", "key", 1);
         await SeedWorkflowInstance(db, Guid.NewGuid(), processDefinitionId: "key:1:ts", isStarted: true);
 
-        var results = await service.GetInstancesByKeyAndVersion("key", 99, new PageRequest());
+        var results = await service.GetInstancesByKeyAndVersion("key", 99, new PageRequest(), ProcessScope.All);
 
         Assert.AreEqual(0, results.Items.Count);
         Assert.AreEqual(0, results.TotalCount);
@@ -681,9 +681,9 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         for (int i = 0; i < 5; i++)
             await SeedWorkflowInstance(db, Guid.NewGuid(), processDefinitionId: "paged:1:ts", isStarted: true);
 
-        var page1 = await service.GetInstancesByKey("paged", new PageRequest(Page: 1, PageSize: 2));
-        var page2 = await service.GetInstancesByKey("paged", new PageRequest(Page: 2, PageSize: 2));
-        var page3 = await service.GetInstancesByKey("paged", new PageRequest(Page: 3, PageSize: 2));
+        var page1 = await service.GetInstancesByKey("paged", new PageRequest(Page: 1, PageSize: 2), ProcessScope.All);
+        var page2 = await service.GetInstancesByKey("paged", new PageRequest(Page: 2, PageSize: 2), ProcessScope.All);
+        var page3 = await service.GetInstancesByKey("paged", new PageRequest(Page: 3, PageSize: 2), ProcessScope.All);
 
         Assert.AreEqual(2, page1.Items.Count);
         Assert.AreEqual(5, page1.TotalCount);
@@ -717,10 +717,10 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedWorkflowInstances(db, "busy:1:ts", cap + 5);
 
         // Act
-        var first = await service.GetInstancesByKey("busy", new PageRequest(Page: 1, PageSize: 100));
-        var lastFull = await service.GetInstancesByKey("busy", new PageRequest(Page: cap / 100, PageSize: 100));
-        var beyondCap = await service.GetInstancesByKey("busy", new PageRequest(Page: cap / 100 + 1, PageSize: 100));
-        var byVersion = await service.GetInstancesByKeyAndVersion("busy", 1, new PageRequest(Page: 1, PageSize: 100));
+        var first = await service.GetInstancesByKey("busy", new PageRequest(Page: 1, PageSize: 100), ProcessScope.All);
+        var lastFull = await service.GetInstancesByKey("busy", new PageRequest(Page: cap / 100, PageSize: 100), ProcessScope.All);
+        var beyondCap = await service.GetInstancesByKey("busy", new PageRequest(Page: cap / 100 + 1, PageSize: 100), ProcessScope.All);
+        var byVersion = await service.GetInstancesByKeyAndVersion("busy", 1, new PageRequest(Page: 1, PageSize: 100), ProcessScope.All);
 
         // Assert
         Assert.HasCount(100, first.Items);
@@ -754,7 +754,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             createdAt: new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
 
         var result = await service.GetInstancesByKey("sorted",
-            new PageRequest(Sorts: "-CreatedAt"));
+            new PageRequest(Sorts: "-CreatedAt"), ProcessScope.All);
 
         Assert.AreEqual(2, result.Items.Count);
         Assert.AreEqual(newest, result.Items[0].InstanceId);
@@ -780,7 +780,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             isStarted: true, isCompleted: false);
 
         var result = await service.GetInstancesByKey("filtered",
-            new PageRequest(Filters: "IsCompleted==true"));
+            new PageRequest(Filters: "IsCompleted==true"), ProcessScope.All);
 
         Assert.AreEqual(1, result.Items.Count);
         Assert.AreEqual(1, result.TotalCount);
@@ -801,7 +801,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedWorkflowInstance(db, Guid.NewGuid(), processDefinitionId: "norm:1:ts", isStarted: true);
 
         var result = await service.GetInstancesByKey("norm",
-            new PageRequest(Page: -1, PageSize: 0));
+            new PageRequest(Page: -1, PageSize: 0), ProcessScope.All);
 
         Assert.AreEqual(1, result.Page);
         Assert.AreEqual(1, result.PageSize);
@@ -829,7 +829,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedWorkflowInstance(db, Guid.NewGuid(), processDefinitionId: "pvkey:2:ts", isStarted: true);
 
         var result = await service.GetInstancesByKeyAndVersion("pvkey", 1,
-            new PageRequest(Page: 1, PageSize: 2));
+            new PageRequest(Page: 1, PageSize: 2), ProcessScope.All);
 
         Assert.AreEqual(2, result.Items.Count);
         Assert.AreEqual(3, result.TotalCount);
@@ -855,7 +855,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var instanceId = Guid.NewGuid();
         await SeedWorkflowInstance(db, instanceId, processDefinitionId: "proc:1:ts", isStarted: true);
 
-        var result = await service.GetBpmnXml(instanceId);
+        var result = await service.GetBpmnXml(instanceId, ProcessScope.All);
 
         Assert.AreEqual(bpmn, result);
     }
@@ -868,7 +868,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await using var fixture = await TestFixtureFactory.CreateAsync(provider);
         var (service, commandFactory) = BuildService(fixture, provider);
 
-        var result = await service.GetBpmnXml(Guid.NewGuid());
+        var result = await service.GetBpmnXml(Guid.NewGuid(), ProcessScope.All);
 
         Assert.IsNull(result);
     }
@@ -891,7 +891,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "proc:2:ts", "proc", 2, bpmnXml: "<bpmn>v2</bpmn>");
         await SeedProcessDefinition(db, "proc:3:ts", "proc", 3, bpmnXml: "<bpmn>v3</bpmn>");
 
-        var result = await service.GetBpmnXmlByKey("proc");
+        var result = await service.GetBpmnXmlByKey("proc", ProcessScope.All);
 
         Assert.AreEqual("<bpmn>v3</bpmn>", result);
     }
@@ -913,7 +913,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "proc:1:ts", "proc", 1, bpmnXml: "<bpmn>v1</bpmn>");
         await SeedProcessDefinition(db, "proc:2:ts", "proc", 2, bpmnXml: "<bpmn>v2</bpmn>");
 
-        var result = await service.GetBpmnXmlByKeyAndVersion("proc", 1);
+        var result = await service.GetBpmnXmlByKeyAndVersion("proc", 1, ProcessScope.All);
 
         Assert.AreEqual("<bpmn>v1</bpmn>", result);
     }
@@ -935,8 +935,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         for (int i = 1; i <= 5; i++)
             await SeedProcessDefinition(db, $"pagdef:key{i}:1:ts", $"key{i}", 1);
 
-        var result = await service.GetAllProcessDefinitions(new PageRequest(Page: 1, PageSize: 2));
-        var page2 = await service.GetAllProcessDefinitions(new PageRequest(Page: 2, PageSize: 2));
+        var result = await service.GetAllProcessDefinitions(new PageRequest(Page: 1, PageSize: 2), ProcessScope.All);
+        var page2 = await service.GetAllProcessDefinitions(new PageRequest(Page: 2, PageSize: 2), ProcessScope.All);
 
         Assert.AreEqual(2, result.Items.Count);
         Assert.AreEqual(5, result.TotalCount);
@@ -966,7 +966,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await db.SaveChangesAsync();
 
         var result = await service.GetAllProcessDefinitions(
-            new PageRequest(Filters: "IsActive==true"));
+            new PageRequest(Filters: "IsActive==true"), ProcessScope.All);
 
         Assert.AreEqual(1, result.Items.Count);
         Assert.AreEqual("activeproc", result.Items[0].ProcessDefinitionKey);
@@ -993,9 +993,9 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         }
 
         var result = await service.GetProcessDefinitionGroups(
-            new PageRequest(Page: 1, PageSize: 2));
+            new PageRequest(Page: 1, PageSize: 2), ProcessScope.All);
         var lastPage = await service.GetProcessDefinitionGroups(
-            new PageRequest(Page: 3, PageSize: 2));
+            new PageRequest(Page: 3, PageSize: 2), ProcessScope.All);
 
         Assert.AreEqual(2, result.Items.Count);
         Assert.AreEqual(5, result.TotalCount);
@@ -1021,7 +1021,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "grpsrch:user:1:ts", "user-signup", 1);
 
         var result = await service.GetProcessDefinitionGroups(
-            new PageRequest(Filters: "ProcessDefinitionKey@=order"));
+            new PageRequest(Filters: "ProcessDefinitionKey@=order"), ProcessScope.All);
 
         Assert.AreEqual(1, result.Items.Count);
         Assert.AreEqual("order-process", result.Items[0].ProcessDefinitionKey);
@@ -1044,7 +1044,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await db.SaveChangesAsync();
 
         var result = await service.GetProcessDefinitionGroups(
-            new PageRequest(Filters: "IsActive==true"));
+            new PageRequest(Filters: "IsActive==true"), ProcessScope.All);
 
         Assert.AreEqual(1, result.Items.Count);
         Assert.AreEqual("grpactiveproc", result.Items[0].ProcessDefinitionKey);
@@ -1066,7 +1066,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             deployedAt: new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
 
         var result = await service.GetProcessDefinitionGroups(
-            new PageRequest(Sorts: "-DeployedAt"));
+            new PageRequest(Sorts: "-DeployedAt"), ProcessScope.All);
 
         Assert.AreEqual(2, result.Items.Count);
         Assert.AreEqual("grpsortnew", result.Items[0].ProcessDefinitionKey);
@@ -1082,7 +1082,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var (service, commandFactory) = BuildService(fixture, provider);
 
         var result = await service.GetProcessDefinitionGroups(
-            new PageRequest(Filters: "ProcessDefinitionKey@=nonexistent"));
+            new PageRequest(Filters: "ProcessDefinitionKey@=nonexistent"), ProcessScope.All);
 
         Assert.AreEqual(0, result.Items.Count);
         Assert.AreEqual(0, result.TotalCount);
@@ -1102,7 +1102,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedProcessDefinition(db, "grpver:mykey:2:ts", "grpvermykey", 2);
         await SeedProcessDefinition(db, "grpver:mykey:3:ts", "grpvermykey", 3);
 
-        var result = await service.GetProcessDefinitionGroups(new PageRequest());
+        var result = await service.GetProcessDefinitionGroups(new PageRequest(), ProcessScope.All);
 
         Assert.AreEqual(1, result.Items.Count);
         var group = result.Items[0];
@@ -1134,7 +1134,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             await SeedUserTask(db, Guid.NewGuid(), instanceId, $"task{i}");
 
         var result = await service.GetPendingUserTasks(null, null,
-            new PageRequest(Page: 1, PageSize: 2));
+            new PageRequest(Page: 1, PageSize: 2), ProcessScope.All);
 
         Assert.AreEqual(2, result.Items.Count);
         Assert.AreEqual(5, result.TotalCount);
@@ -1160,7 +1160,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedUserTask(db, Guid.NewGuid(), instanceId, "task3",
             candidateUsers: new List<string> { "alice", "charlie" });
 
-        var result = await service.GetPendingUserTasks("alice", null, new PageRequest());
+        var result = await service.GetPendingUserTasks("alice", null, new PageRequest(), ProcessScope.All);
 
         // Should return task1 (direct assignment) and task3 (candidate user)
         Assert.AreEqual(2, result.Items.Count);
@@ -1186,7 +1186,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             taskState: UserTaskLifecycleState.Claimed, claimedBy: "bob");
 
         // Act
-        var result = await service.GetPendingUserTasks("alice", null, new PageRequest());
+        var result = await service.GetPendingUserTasks("alice", null, new PageRequest(), ProcessScope.All);
 
         // Assert
         Assert.AreEqual(1, result.TotalCount);
@@ -1211,7 +1211,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedUserTask(db, Guid.NewGuid(), instanceId, "task2",
             candidateGroups: new List<string> { "engineers" });
 
-        var result = await service.GetPendingUserTasks(null, "managers", new PageRequest());
+        var result = await service.GetPendingUserTasks(null, "managers", new PageRequest(), ProcessScope.All);
 
         Assert.AreEqual(1, result.Items.Count);
         Assert.AreEqual(1, result.TotalCount);
@@ -1238,7 +1238,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         // Default Sieve filter is not set, but the existing behavior filters by
         // TaskState != Completed via Sieve filter
         var result = await service.GetPendingUserTasks(null, null,
-            new PageRequest(Filters: "TaskState!=Completed"));
+            new PageRequest(Filters: "TaskState!=Completed"), ProcessScope.All);
 
         Assert.AreEqual(1, result.Items.Count);
         Assert.AreEqual(1, result.TotalCount);
@@ -1270,7 +1270,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         foreach (var (assignee, group) in new (string?, string?)[]
                  { (null, null), ("alice", null), (null, "managers"), ("alice", "managers") })
         {
-            var result = await service.GetPendingUserTasks(assignee, group, new PageRequest());
+            var result = await service.GetPendingUserTasks(assignee, group, new PageRequest(), ProcessScope.All);
 
             Assert.AreEqual(1, result.TotalCount, $"assignee={assignee}, group={group}");
             Assert.AreEqual(pendingId, result.Items.Single().ActivityInstanceId);
@@ -1420,7 +1420,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
 
         // Search for "al%ce" — should match only task1, NOT task2 (which would match
         // if % were treated as wildcard) and NOT task3.
-        var result = await service.GetPendingUserTasks("al%ce", null, new PageRequest());
+        var result = await service.GetPendingUserTasks("al%ce", null, new PageRequest(), ProcessScope.All);
         Assert.AreEqual(1, result.Items.Count, "Only the exact-match task should be returned");
     }
 
@@ -1447,7 +1447,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedUserTask(db, Guid.NewGuid(), instanceId, "task2",
             candidateUsers: new List<string> { "alice" });
 
-        var result = await service.GetPendingUserTasks("al\"ice", null, new PageRequest());
+        var result = await service.GetPendingUserTasks("al\"ice", null, new PageRequest(), ProcessScope.All);
         Assert.AreEqual(1, result.Items.Count, "Only the quoted-name task should match");
     }
 
@@ -1473,7 +1473,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedUserTask(db, Guid.NewGuid(), instanceId, "task2",
             candidateUsers: new List<string> { "alice2" });
 
-        var result = await service.GetPendingUserTasks("alice", null, new PageRequest());
+        var result = await service.GetPendingUserTasks("alice", null, new PageRequest(), ProcessScope.All);
         Assert.AreEqual(1, result.Items.Count, "Substring 'alice' should not match 'alice2'");
     }
 
@@ -1504,7 +1504,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             assignee: "bob",
             candidateGroups: new List<string> { "managers" });
 
-        var result = await service.GetPendingUserTasks("alice", "managers", new PageRequest());
+        var result = await service.GetPendingUserTasks("alice", "managers", new PageRequest(), ProcessScope.All);
         Assert.AreEqual(1, result.Items.Count, "Only task matching both filters should be returned");
         Assert.AreEqual("task1", result.Items[0].ActivityId);
     }
@@ -1583,9 +1583,9 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         await SeedWorkflowInstance(db, Guid.NewGuid(), v2);
 
         // Act
-        var first = await service.GetRunningInstanceIds(v1, null, 2);
-        var second = await service.GetRunningInstanceIds(v1, first[^1], 2);
-        var count = await service.CountRunningInstances(v1);
+        var first = await service.GetRunningInstanceIds(v1, null, 2, ProcessScope.All);
+        var second = await service.GetRunningInstanceIds(v1, first[^1], 2, ProcessScope.All);
+        var count = await service.CountRunningInstances(v1, ProcessScope.All);
 
         // Assert
         Assert.HasCount(2, first);
@@ -1747,11 +1747,11 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var (service, _) = BuildService(fixture, provider);
         var page = new PageRequest();
 
-        Assert.AreEqual(0, (await service.GetMessageStartEvents(page)).TotalCount);
-        Assert.AreEqual(0, (await service.GetSignalStartEvents(page)).TotalCount);
-        Assert.AreEqual(0, (await service.GetConditionalStartEvents(page)).TotalCount);
-        Assert.AreEqual(0, (await service.GetActiveMessageSubscriptions(page)).TotalCount);
-        Assert.AreEqual(0, (await service.GetActiveSignalSubscriptions(page)).TotalCount);
+        Assert.AreEqual(0, (await service.GetMessageStartEvents(page, ProcessScope.All)).TotalCount);
+        Assert.AreEqual(0, (await service.GetSignalStartEvents(page, ProcessScope.All)).TotalCount);
+        Assert.AreEqual(0, (await service.GetConditionalStartEvents(page, ProcessScope.All)).TotalCount);
+        Assert.AreEqual(0, (await service.GetActiveMessageSubscriptions(page, ProcessScope.All)).TotalCount);
+        Assert.AreEqual(0, (await service.GetActiveSignalSubscriptions(page, ProcessScope.All)).TotalCount);
     }
 
     [DataTestMethod]
@@ -1789,20 +1789,20 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         }
         var page = new PageRequest();
 
-        var messageStarts = await service.GetMessageStartEvents(page);
+        var messageStarts = await service.GetMessageStartEvents(page, ProcessScope.All);
         Assert.AreEqual(1, messageStarts.TotalCount);
         Assert.AreEqual("order-placed", messageStarts.Items[0].MessageName);
         Assert.AreEqual("order-process", messageStarts.Items[0].ProcessDefinitionKey);
 
-        var signalStarts = await service.GetSignalStartEvents(page);
+        var signalStarts = await service.GetSignalStartEvents(page, ProcessScope.All);
         Assert.AreEqual(1, signalStarts.TotalCount);
         Assert.AreEqual("system-alert", signalStarts.Items[0].SignalName);
 
-        var conditionalStarts = await service.GetConditionalStartEvents(page);
+        var conditionalStarts = await service.GetConditionalStartEvents(page, ProcessScope.All);
         Assert.AreEqual(1, conditionalStarts.TotalCount);
         Assert.AreEqual("= amount > 1000", conditionalStarts.Items[0].ConditionExpression);
 
-        var messageSubs = await service.GetActiveMessageSubscriptions(page);
+        var messageSubs = await service.GetActiveMessageSubscriptions(page, ProcessScope.All);
         Assert.AreEqual(1, messageSubs.TotalCount);
         var msgSub = messageSubs.Items[0];
         Assert.AreEqual("payment-received", msgSub.MessageName);
@@ -1813,7 +1813,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         Assert.AreEqual("wait-payment", msgSub.ActivityId);
         Assert.AreEqual(hostActivityId, msgSub.ActivityInstanceId);
 
-        var signalSubs = await service.GetActiveSignalSubscriptions(page);
+        var signalSubs = await service.GetActiveSignalSubscriptions(page, ProcessScope.All);
         Assert.AreEqual(1, signalSubs.TotalCount);
         var sigSub = signalSubs.Items[0];
         Assert.AreEqual("cancel", sigSub.SignalName);
@@ -1850,7 +1850,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             await db.SaveChangesAsync();
         }
 
-        var result = await service.GetConditionalStartEvents(new PageRequest());
+        var result = await service.GetConditionalStartEvents(new PageRequest(), ProcessScope.All);
 
         Assert.AreEqual(1, result.TotalCount);
         Assert.AreEqual(1, result.Items.Count);
@@ -1874,7 +1874,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             { MessageName = "ephemeral/k1" });
             await db.SaveChangesAsync();
         }
-        var afterInsert = await service.GetActiveMessageSubscriptions(new PageRequest());
+        var afterInsert = await service.GetActiveMessageSubscriptions(new PageRequest(), ProcessScope.All);
         Assert.AreEqual(1, afterInsert.TotalCount);
 
         // Delete → gone (proves delete-on-completion semantic surfaces with no row-level filter)
@@ -1884,7 +1884,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             db.MessageSubscriptions.Remove(row);
             await db.SaveChangesAsync();
         }
-        var afterDelete = await service.GetActiveMessageSubscriptions(new PageRequest());
+        var afterDelete = await service.GetActiveMessageSubscriptions(new PageRequest(), ProcessScope.All);
         Assert.AreEqual(0, afterDelete.TotalCount);
     }
 
@@ -1905,7 +1905,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             { SignalName = "ephemeral-signal" });
             await db.SaveChangesAsync();
         }
-        var afterInsert = await service.GetActiveSignalSubscriptions(new PageRequest());
+        var afterInsert = await service.GetActiveSignalSubscriptions(new PageRequest(), ProcessScope.All);
         Assert.AreEqual(1, afterInsert.TotalCount);
 
         await using (var db = await commandFactory.CreateDbContextAsync())
@@ -1914,7 +1914,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             db.SignalSubscriptions.Remove(row);
             await db.SaveChangesAsync();
         }
-        var afterDelete = await service.GetActiveSignalSubscriptions(new PageRequest());
+        var afterDelete = await service.GetActiveSignalSubscriptions(new PageRequest(), ProcessScope.All);
         Assert.AreEqual(0, afterDelete.TotalCount);
     }
 
@@ -1939,8 +1939,8 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
             await db.SaveChangesAsync();
         }
 
-        var first = await service.GetActiveMessageSubscriptions(new PageRequest(Page: 1, PageSize: 10));
-        var last = await service.GetActiveMessageSubscriptions(new PageRequest(Page: 3, PageSize: 10));
+        var first = await service.GetActiveMessageSubscriptions(new PageRequest(Page: 1, PageSize: 10), ProcessScope.All);
+        var last = await service.GetActiveMessageSubscriptions(new PageRequest(Page: 3, PageSize: 10), ProcessScope.All);
 
         Assert.AreEqual(25, first.TotalCount);
         CollectionAssert.AreEqual(
@@ -1973,7 +1973,7 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         var pages = new List<SignalSubscriptionRow>();
         for (var p = 1; p <= 3; p++)
         {
-            var result = await service.GetActiveSignalSubscriptions(new PageRequest(Page: p, PageSize: 10));
+            var result = await service.GetActiveSignalSubscriptions(new PageRequest(Page: p, PageSize: 10), ProcessScope.All);
             Assert.AreEqual(25, result.TotalCount);
             pages.AddRange(result.Items);
         }
@@ -2025,28 +2025,28 @@ public class WorkflowQueryServiceTests : PersistenceTestBase
         }
         var page = new PageRequest();
 
-        var messageStarts = await service.GetMessageStartEvents(page, search: "order");
+        var messageStarts = await service.GetMessageStartEvents(page, ProcessScope.All, search: "order");
         Assert.AreEqual(1, messageStarts.TotalCount);
         Assert.AreEqual("order-placed", messageStarts.Items[0].MessageName);
 
         // Matches the process key when the name does not.
-        var signalStarts = await service.GetSignalStartEvents(page, search: "order");
+        var signalStarts = await service.GetSignalStartEvents(page, ProcessScope.All, search: "order");
         Assert.AreEqual(1, signalStarts.TotalCount);
         Assert.AreEqual("order-alerts", signalStarts.Items[0].ProcessDefinitionKey);
 
-        var conditionalStarts = await service.GetConditionalStartEvents(page, search: "order");
+        var conditionalStarts = await service.GetConditionalStartEvents(page, ProcessScope.All, search: "order");
         Assert.AreEqual(1, conditionalStarts.TotalCount);
         Assert.AreEqual("order-watch", conditionalStarts.Items[0].ProcessDefinitionKey);
 
-        var messageSubs = await service.GetActiveMessageSubscriptions(page, search: "order");
+        var messageSubs = await service.GetActiveMessageSubscriptions(page, ProcessScope.All, search: "order");
         Assert.AreEqual(1, messageSubs.TotalCount);
         Assert.AreEqual("order-paid", messageSubs.Items[0].MessageName);
 
-        var signalSubs = await service.GetActiveSignalSubscriptions(page, search: "order");
+        var signalSubs = await service.GetActiveSignalSubscriptions(page, ProcessScope.All, search: "order");
         Assert.AreEqual(1, signalSubs.TotalCount);
         Assert.AreEqual("order-cancelled", signalSubs.Items[0].SignalName);
 
         // Blank search lists everything.
-        Assert.AreEqual(2, (await service.GetActiveSignalSubscriptions(page, search: " ")).TotalCount);
+        Assert.AreEqual(2, (await service.GetActiveSignalSubscriptions(page, ProcessScope.All, search: " ")).TotalCount);
     }
 }

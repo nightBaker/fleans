@@ -164,10 +164,10 @@
             isLoading = true;
             loadError = null;
             var filters = string.IsNullOrWhiteSpace(search) ? null : $"ProcessDefinitionKey@={search.Trim()}";
-            var groups = await QueryService.GetProcessDefinitionGroups(new PageRequest(1, PageSize, "ProcessDefinitionKey", filters));
+            var groups = await QueryService.GetProcessDefinitionGroups(new PageRequest(1, PageSize, "ProcessDefinitionKey", filters), ProcessScope.All);
             hasMore = groups.TotalCount > groups.Items.Count;
             var keys = groups.Items.Select(g => g.ProcessDefinitionKey).ToList();
-            var local = (await QueryService.GetVersionFingerprints(keys, latestOnly: false))
+            var local = (await QueryService.GetVersionFingerprints(keys, latestOnly: false, ProcessScope.All))
                 .ToLookup(f => f.ProcessDefinitionKey);
 
             // Each target in parallel; one that can't be reached marks its column, not the page.

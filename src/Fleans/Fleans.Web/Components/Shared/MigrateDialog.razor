@@ -151,7 +151,7 @@
     {
         try
         {
-            var latest = await QueryService.GetMaxVersionByKeyAsync(ProcessDefinitionKey);
+            var latest = await QueryService.GetMaxVersionByKeyAsync(ProcessDefinitionKey, ProcessScope.All);
             targetVersions = Enumerable.Range(1, Math.Max(latest, 0)).Where(v => v != SourceVersion).Reverse().ToList();
             if (targetVersions.Count > 0)
                 await OnTargetChanged(targetVersions[0]);
@@ -175,7 +175,7 @@
         try
         {
             isBusy = true;
-            preview = await Migrations.PreviewAsync(ProcessDefinitionKey, SourceVersion, version);
+            preview = await Migrations.PreviewAsync(ProcessDefinitionKey, SourceVersion, version, ProcessScope.All);
             mapping.Clear();
             foreach (var element in preview?.Elements ?? [])
                 mapping[element.SourceActivityId] = element.TargetActivityId;

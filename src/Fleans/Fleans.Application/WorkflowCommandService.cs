@@ -105,9 +105,12 @@ public partial class WorkflowCommandService : IWorkflowCommandService
                          new CustomTaskFailedActivityException(errorCode, errorMessage), variables);
     }
 
-    public async Task<ExpandoObject?> GetActiveActivityVariables(Guid workflowInstanceId, Guid activityInstanceId) =>
-        await _grainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId)
-            .GetActiveActivityVariables(activityInstanceId);
+    public async Task<ExpandoObject?> GetActiveActivityVariables(
+        Guid workflowInstanceId, Guid activityInstanceId, ProcessScope scope) =>
+        await _queries.IsInstanceInScope(workflowInstanceId, scope)
+            ? await _grainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId)
+                .GetActiveActivityVariables(activityInstanceId)
+            : null;
 
     public async Task<ProcessDefinitionSummary> DeployWorkflow(WorkflowDefinition workflow, string bpmnXml)
     {

@@ -1346,7 +1346,7 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
             "A deferred task stays claimed until it is reported (#818).");
         await WaitForDispatcherFreed(ct1.ActivityInstanceId);
         var commands = GetSiloService<IWorkflowCommandService>();
-        Assert.IsNotNull(await commands.GetActiveActivityVariables(instance.GetPrimaryKey(), ct1.ActivityInstanceId));
+        Assert.IsNotNull(await commands.GetActiveActivityVariables(instance.GetPrimaryKey(), ct1.ActivityInstanceId, ProcessScope.All));
 
         // Act — the out-of-band report (POST /Execution/complete-activity).
         await commands.CompleteActivity(
@@ -1356,7 +1356,7 @@ public class GrpcExternalTaskWorkerTests : WorkflowTestBase
         var snapshot = await WaitForCondition(instance.GetPrimaryKey(), s => s.IsCompleted);
         Assert.IsFalse(snapshot.IsFailed);
         Assert.AreEqual("ch_1", Variable(snapshot, "paymentRef"));
-        Assert.IsNull(await commands.GetActiveActivityVariables(instance.GetPrimaryKey(), ct1.ActivityInstanceId));
+        Assert.IsNull(await commands.GetActiveActivityVariables(instance.GetPrimaryKey(), ct1.ActivityInstanceId, ProcessScope.All));
     }
 
     [TestMethod]

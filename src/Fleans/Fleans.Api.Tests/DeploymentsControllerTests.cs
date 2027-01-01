@@ -132,7 +132,7 @@ public class DeploymentsControllerTests
         converter.ConvertFromXmlAsync("<bpmn/>")
             .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
         _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new DeploymentApprovalRequiredException(2));
-        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
+        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         var result = await controller.DeployWorkflow(new DeployBpmnRequest("<bpmn/>"));
 
@@ -152,7 +152,7 @@ public class DeploymentsControllerTests
         converter.ConvertFromXmlAsync("<bpmn/>")
             .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
         _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("no start event"));
-        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
+        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         // Act
         var unparsable = await controller.DeployWorkflow(new DeployBpmnRequest("<bad/>"));
@@ -174,7 +174,7 @@ public class DeploymentsControllerTests
         converter.ConvertFromXmlAsync("<bpmn/>")
             .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
         _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new ObjectDisposedException("db-host-1"));
-        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
+        var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         // Act & Assert — left to GlobalExceptionHandler, which hides its text
         await Assert.ThrowsExactlyAsync<ObjectDisposedException>(
@@ -184,21 +184,21 @@ public class DeploymentsControllerTests
     [TestMethod]
     public async Task ListLatestVersions_PassesDistinctKeys_LatestOnly()
     {
-        _queries.GetVersionFingerprints(default!, default).ReturnsForAnyArgs(
+        _queries.GetVersionFingerprints(default!, default, default!).ReturnsForAnyArgs(
             [new ProcessVersionFingerprint("order-process", 3, true, DateTimeOffset.UtcNow, "abc")]);
-        var controller = new DefinitionsController(_commands, _queries, Substitute.For<IBpmnConverter>(), Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
+        var controller = new DefinitionsController(_commands, _queries, Substitute.For<IBpmnConverter>(), Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         var result = await controller.ListLatestVersions(["order-process", "order-process"]);
 
         Assert.IsInstanceOfType<OkObjectResult>(result);
         await _queries.Received(1).GetVersionFingerprints(
-            Arg.Is<IReadOnlyCollection<string>>(k => k.SequenceEqual(new[] { "order-process" })), true);
+            Arg.Is<IReadOnlyCollection<string>>(k => k.SequenceEqual(new[] { "order-process" })), true, ProcessScope.All);
     }
 
     [TestMethod]
     public async Task ListLatestVersions_TooManyKeys_Returns400()
     {
-        var controller = new DefinitionsController(_commands, _queries, Substitute.For<IBpmnConverter>(), Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>());
+        var controller = new DefinitionsController(_commands, _queries, Substitute.For<IBpmnConverter>(), Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         var result = await controller.ListLatestVersions(Enumerable.Range(0, 101).Select(i => $"p{i}").ToArray());
 
@@ -222,7 +222,7 @@ public class DeploymentsControllerTests
 
     private DeploymentsController Controller(IUserIdResolver userIdResolver, HttpContext httpContext,
         IUserGroupResolver groupResolver) =>
-        new(NullLogger<DeploymentsController>.Instance, _commands, _queries, userIdResolver, groupResolver)
+        new(NullLogger<DeploymentsController>.Instance, _commands, _queries, userIdResolver, groupResolver, TestProcessAccess.AuthOff)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };

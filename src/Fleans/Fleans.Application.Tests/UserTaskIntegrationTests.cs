@@ -73,7 +73,7 @@ public class UserTaskIntegrationTests : WorkflowTestBase
         Assert.IsNotNull(snapshot);
         var userTaskId = snapshot.ActiveActivities.Single().ActivityInstanceId;
 
-        var task = await QueryService.GetUserTask(userTaskId);
+        var task = await QueryService.GetUserTask(userTaskId, ProcessScope.All);
 
         Assert.IsNotNull(task, "the user task must be in the read model");
         Assert.AreEqual("john", task.Assignee);

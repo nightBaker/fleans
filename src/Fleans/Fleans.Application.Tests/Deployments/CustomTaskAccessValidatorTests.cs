@@ -83,7 +83,7 @@ public class CustomTaskAccessValidatorTests : WorkflowTestBase
         // Assert
         StringAssert.Contains(ex.Message, key);
         StringAssert.Contains(ex.Message, taskType);
-        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key), "a rejected deployment stores no version");
+        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All), "a rejected deployment stores no version");
     }
 
     [TestMethod]
@@ -234,7 +234,7 @@ public class CustomTaskAccessValidatorTests : WorkflowTestBase
         // Assert
         StringAssert.Contains(ex.Message, "'urll'");
         StringAssert.Contains(ex.Message, "'url'");
-        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key));
+        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All));
     }
 
     [TestMethod]

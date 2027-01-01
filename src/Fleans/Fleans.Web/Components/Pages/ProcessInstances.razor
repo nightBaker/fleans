@@ -157,9 +157,9 @@
 
                 var result = Version.HasValue
                     ? await QueryService.GetInstancesByKeyAndVersion(
-                        ProcessDefinitionKey, Version.Value, page)
+                        ProcessDefinitionKey, Version.Value, page, ProcessScope.All)
                     : await QueryService.GetInstancesByKey(
-                        ProcessDefinitionKey, page);
+                        ProcessDefinitionKey, page, ProcessScope.All);
 
                 isLoading = false;
                 totalIsCapped = result.IsTotalCountCapped;

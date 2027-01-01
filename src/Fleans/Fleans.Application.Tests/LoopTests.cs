@@ -307,7 +307,7 @@ public class LoopTests : WorkflowTestBase
         var cancelled = snapshot.CompletedActivities.Single(a => a.ActivityId == "ut" && a.IsCancelled);
         Assert.AreEqual(secondPass, cancelled.ActivityInstanceId);
         Assert.IsFalse(snapshot.ActiveActivityIds.Contains("ut"));
-        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId)).Count,
+        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId, ProcessScope.All)).Count,
             "the interrupted user task must leave the task list");
     }
 

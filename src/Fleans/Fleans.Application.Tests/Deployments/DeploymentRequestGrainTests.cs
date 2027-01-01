@@ -36,7 +36,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         // Assert
         Assert.AreEqual(DeploymentRequestStatus.Deployed, request.Status);
         Assert.AreEqual(1, request.DeployedVersion);
-        Assert.AreEqual(1, await QueryService.GetMaxVersionByKeyAsync(key));
+        Assert.AreEqual(1, await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All));
         Assert.IsTrue(await Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>(key).IsActive());
     }
 
@@ -50,7 +50,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
 
         // Act
         var afterFirst = await grain.Approve("bob", [], "looks right");
-        var versionsAfterFirst = await QueryService.GetMaxVersionByKeyAsync(key);
+        var versionsAfterFirst = await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All);
         var afterSecond = await grain.Approve("carol", [], null);
 
         // Assert
@@ -58,7 +58,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         Assert.AreEqual(0, versionsAfterFirst, "Nothing may deploy before the last approval");
         Assert.AreEqual(DeploymentRequestStatus.Deployed, afterSecond.Status);
         CollectionAssert.AreEqual(new[] { "bob", "carol" }, afterSecond.Approvals.Select(a => a.UserId).ToArray());
-        Assert.AreEqual(1, await QueryService.GetMaxVersionByKeyAsync(key));
+        Assert.AreEqual(1, await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All));
     }
 
     [TestMethod]
@@ -77,7 +77,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         Assert.IsNotNull(state);
         Assert.AreEqual(DeploymentRequestStatus.Pending, state.Status);
         Assert.AreEqual(0, state.Approvals.Count);
-        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key));
+        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All));
     }
 
     [TestMethod]
@@ -95,7 +95,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         Assert.AreEqual(DeploymentRequestStatus.Rejected, rejected.Status);
         Assert.AreEqual("no error boundary on the payment task", rejected.CloseReason);
         await Assert.ThrowsAsync<InvalidOperationException>(() => grain.Approve("carol", [], null));
-        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key));
+        Assert.AreEqual(0, await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All));
     }
 
     [TestMethod]
@@ -161,7 +161,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         Assert.AreEqual(1, failed.Approvals.Count);
         Assert.AreEqual(DeploymentRequestStatus.Deployed, retried.Status);
         Assert.IsNull(retried.DeployError);
-        Assert.AreEqual(1, await QueryService.GetMaxVersionByKeyAsync(key));
+        Assert.AreEqual(1, await QueryService.GetMaxVersionByKeyAsync(key, ProcessScope.All));
     }
 
     [TestMethod]
@@ -177,8 +177,8 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         // Act
         await Cluster.GrainFactory.GetGrain<IManagementGrain>(0).ForceActivationCollection(TimeSpan.Zero);
         var reloaded = await grain.GetState();
-        var pending = await QueryService.GetDeploymentRequests(DeploymentRequestStatus.Pending);
-        var stored = await QueryService.GetDeploymentRequest(id);
+        var pending = await QueryService.GetDeploymentRequests(ProcessScope.All, DeploymentRequestStatus.Pending);
+        var stored = await QueryService.GetDeploymentRequest(id, ProcessScope.All);
 
         // Assert
         Assert.IsNotNull(reloaded);
@@ -188,7 +188,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         Assert.AreEqual("please review", row.Comment);
         Assert.AreEqual("bob", row.Approvals.Single().UserId);
         Assert.AreEqual(Bpmn(key), stored?.BpmnXml);
-        Assert.AreEqual(0, (await QueryService.GetDeploymentRequests(DeploymentRequestStatus.Deployed)).Count(r => r.Id == id));
+        Assert.AreEqual(0, (await QueryService.GetDeploymentRequests(ProcessScope.All, DeploymentRequestStatus.Deployed)).Count(r => r.Id == id));
     }
 
     [TestMethod]
@@ -207,7 +207,7 @@ public class DeploymentRequestGrainTests : WorkflowTestBase
         // Assert
         Assert.AreEqual(DeploymentRequestStatus.Deployed, approved.Status);
         Assert.AreEqual("carol", approved.Approvals.Single().UserId);
-        var listed = (await QueryService.GetDeploymentRequests()).Single(r => r.Id == approved.Id);
+        var listed = (await QueryService.GetDeploymentRequests(ProcessScope.All)).Single(r => r.Id == approved.Id);
         CollectionAssert.AreEqual(new[] { "release-managers" }, listed.ReviewerGroups);
     }
 

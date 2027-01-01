@@ -21,9 +21,6 @@ namespace Fleans.Api.Authorization;
 /// </summary>
 public sealed class JwtExternalTaskWorkerAccess : IExternalTaskWorkerAccess
 {
-    private static readonly string[] SubjectClaims = ["sub", ClaimTypes.NameIdentifier];
-    private static readonly string[] ClientClaims = ["client_id", "azp", "appid"];
-
     private readonly string _roleClaim;
     private readonly string _taskTypesClaim;
 
@@ -41,21 +38,18 @@ public sealed class JwtExternalTaskWorkerAccess : IExternalTaskWorkerAccess
     /// <summary>The caller, or <c>null</c> when the token names no subject or client.</summary>
     public ExternalTaskWorkerCaller? Resolve(ClaimsPrincipal user)
     {
-        var subject = First(user, SubjectClaims);
-        var client = First(user, ClientClaims);
+        var subject = FleansAuthorizationExtensions.SubjectOf(user);
+        var client = FleansAuthorizationExtensions.ClientOf(user);
         var identity = subject ?? client;
         if (identity is null)
             return null;
 
         if (FleansAuthorizationExtensions.HasAnyRole(user, _roleClaim, FleansRoles.Admin, FleansRoles.Operator))
-            return new ExternalTaskWorkerCaller(identity, grants: null, displayName: client ?? subject);
+            return new ExternalTaskWorkerCaller(identity, grants: null, displayName: client);
 
         var grants = user.FindAll(_taskTypesClaim)
             .SelectMany(c => c.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .ToList();
-        return new ExternalTaskWorkerCaller(identity, grants, displayName: client ?? subject);
+        return new ExternalTaskWorkerCaller(identity, grants, displayName: client);
     }
-
-    private static string? First(ClaimsPrincipal user, string[] types) =>
-        types.Select(type => user.FindFirst(type)?.Value).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 }

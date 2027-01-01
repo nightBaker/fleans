@@ -70,17 +70,17 @@ public sealed partial class InstanceMigrationService : IInstanceMigrationService
             .Migrate(MigrationId(requestId, instanceId), ToPlan(request), request.DryRun);
     }
 
-    public async Task<InstanceMigrationPreview?> PreviewAsync(string processDefinitionKey, int fromVersion, int toVersion)
+    public async Task<InstanceMigrationPreview?> PreviewAsync(string processDefinitionKey, int fromVersion, int toVersion, ProcessScope scope)
     {
-        var sourceId = await _query.GetProcessDefinitionId(processDefinitionKey, fromVersion);
-        var targetId = await _query.GetProcessDefinitionId(processDefinitionKey, toVersion);
+        var sourceId = await _query.GetProcessDefinitionId(processDefinitionKey, fromVersion, scope);
+        var targetId = await _query.GetProcessDefinitionId(processDefinitionKey, toVersion, scope);
         if (sourceId is null || targetId is null)
             return null;
 
         var definitions = _grainFactory.GetGrain<IProcessDefinitionGrain>(processDefinitionKey);
         var source = await definitions.GetDefinitionById(sourceId);
         var target = await definitions.GetDefinitionById(targetId);
-        var running = await _query.CountRunningInstances(sourceId);
+        var running = await _query.CountRunningInstances(sourceId, scope);
 
         return new InstanceMigrationPreview(processDefinitionKey, sourceId, fromVersion, targetId, toVersion,
             running, MigrationPreviewBuilder.Build(source, target),
@@ -113,7 +113,7 @@ public sealed partial class InstanceMigrationService : IInstanceMigrationService
         }
 
         // One more than the cap tells whether another page follows.
-        var page = await _query.GetRunningInstanceIds(request.SourceProcessDefinitionId!, after, _options.MaxBatchSize + 1);
+        var page = await _query.GetRunningInstanceIds(request.SourceProcessDefinitionId!, after, _options.MaxBatchSize + 1, ProcessScope.All);
         if (page.Count <= _options.MaxBatchSize)
             return (page, null);
         var batch = page.Take(_options.MaxBatchSize).ToList();

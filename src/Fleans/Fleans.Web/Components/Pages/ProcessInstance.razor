@@ -475,8 +475,8 @@
             isLoading = true;
             errorMessage = null;
 
-            snapshot = await QueryService.GetStateSnapshot(InstanceId);
-            bpmnXml = await QueryService.GetBpmnXml(InstanceId);
+            snapshot = await QueryService.GetStateSnapshot(InstanceId, ProcessScope.All);
+            bpmnXml = await QueryService.GetBpmnXml(InstanceId, ProcessScope.All);
             (processKey, processName) = ReadProcess(bpmnXml);
             await LoadCompensationLog();
 
@@ -497,7 +497,7 @@
     {
         try
         {
-            compensationEntries = await CompensationLogService.GetCompensationLog(InstanceId);
+            compensationEntries = await CompensationLogService.GetCompensationLog(InstanceId, ProcessScope.All);
         }
         catch (Exception ex)
         {
@@ -742,7 +742,7 @@
         try
         {
             errorMessage = null;
-            snapshot = await QueryService.GetStateSnapshot(InstanceId);
+            snapshot = await QueryService.GetStateSnapshot(InstanceId, ProcessScope.All);
             await LoadCompensationLog();
             BuildDerivedState();
             if (debugMode && debugger != null) await debugger.ReloadAsync();

@@ -28,17 +28,20 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
     private static int _openStreams;
 
     private readonly IGrainFactory _grainFactory;
+    private readonly ILifecycleEventAccess _access;
     private readonly LifecycleEventOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<WorkflowLifecycleEventsGrpcService> _logger;
 
     public WorkflowLifecycleEventsGrpcService(
         IGrainFactory grainFactory,
+        ILifecycleEventAccess access,
         IOptions<LifecycleEventOptions> options,
         TimeProvider timeProvider,
         ILogger<WorkflowLifecycleEventsGrpcService> logger)
     {
         _grainFactory = grainFactory;
+        _access = access;
         _options = options.Value;
         _timeProvider = timeProvider;
         _logger = logger;
@@ -47,7 +50,7 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
     public override async Task Subscribe(
         LifecycleSubscribeRequest request, IServerStreamWriter<LifecycleStreamMessage> responseStream, ServerCallContext context)
     {
-        var filter = ToFilter(request);
+        var filter = ToFilter(request, context);
         var subscriberName = request.SubscriberName;
         if (Interlocked.Increment(ref _openStreams) > _options.MaxSubscribers)
         {
@@ -167,7 +170,7 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
         }
     }
 
-    private static LifecycleEventFilter ToFilter(LifecycleSubscribeRequest request)
+    private LifecycleEventFilter ToFilter(LifecycleSubscribeRequest request, ServerCallContext context)
     {
         if (request.SubscriberName.Length > MaxSubscriberNameLength)
             throw new RpcException(new Status(StatusCode.InvalidArgument,
@@ -189,7 +192,9 @@ public sealed partial class WorkflowLifecycleEventsGrpcService : WorkflowLifecyc
             instanceId = parsed;
         }
 
-        return new LifecycleEventFilter(types, request.HasWorkflowId ? request.WorkflowId : null, instanceId);
+        // Read once: a change of the caller's grants takes effect when they reconnect.
+        var workflowId = request.HasWorkflowId ? request.WorkflowId : null;
+        return new LifecycleEventFilter(types, _access.ScopeFor(context, workflowId), workflowId, instanceId);
     }
 
     /// <summary>The proto form of <paramref name="evt"/>.</summary>

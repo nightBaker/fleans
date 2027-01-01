@@ -52,6 +52,6 @@ public interface IInstanceMigrationService
     /// <summary>Migrates one instance; the result says whether it moved and why not.</summary>
     Task<InstanceMigrationResult> MigrateInstanceAsync(Guid instanceId, InstanceMigrationRequest request);
 
-    /// <summary>The identity mapping from <paramref name="fromVersion"/> to <paramref name="toVersion"/>; null when either is not deployed.</summary>
-    Task<InstanceMigrationPreview?> PreviewAsync(string processDefinitionKey, int fromVersion, int toVersion);
+    /// <summary>The identity mapping from <paramref name="fromVersion"/> to <paramref name="toVersion"/>; null when either is not deployed or the process is outside <paramref name="scope"/>.</summary>
+    Task<InstanceMigrationPreview?> PreviewAsync(string processDefinitionKey, int fromVersion, int toVersion, ProcessScope scope);
 }

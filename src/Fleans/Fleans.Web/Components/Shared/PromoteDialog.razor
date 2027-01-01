@@ -93,7 +93,7 @@
         {
             isPromoting = true;
             error = null;
-            var bpmnXml = await QueryService.GetBpmnXmlByKeyAndVersion(Version.ProcessDefinitionKey, Version.Version)
+            var bpmnXml = await QueryService.GetBpmnXmlByKeyAndVersion(Version.ProcessDefinitionKey, Version.Version, ProcessScope.All)
                 ?? throw new KeyNotFoundException(L["Error.NoBpmn", Version.ProcessDefinitionKey, Version.Version]);
             // The target's requester may be a service account, so the comment records who promoted what.
             var note = $"Promoted from {EnvironmentConfig.Value.DisplayName} {Version.ProcessDefinitionKey} v{Version.Version} by {promotedBy}."

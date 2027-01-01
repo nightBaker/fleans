@@ -5,8 +5,7 @@ using Fleans.Application;
 using Fleans.Application.DTOs;
 using Fleans.Application.QueryModels;
 using Fleans.ServiceDefaults.DTOs;
-using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
+using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -29,9 +28,9 @@ public class UserTasksControllerTests
     {
         _commands = Substitute.For<IWorkflowCommandService>();
         _queries = Substitute.For<IWorkflowQueryService>();
-        _queries.GetUserTask(TaskId).Returns(new UserTaskResponse(
+        _queries.GetUserTask(TaskId, Arg.Any<ProcessScope>()).Returns(new UserTaskResponse(
             WorkflowInstanceId, TaskId, "ApproveTask", "alice", [], [], null, "Created",
-            DateTimeOffset.UtcNow, null));
+            DateTimeOffset.UtcNow, null, "orders"));
     }
 
     [TestMethod]
@@ -170,7 +169,7 @@ public class UserTasksControllerTests
 
         await controller.GetPendingTasks();
 
-        await _queries.Received(1).GetPendingUserTasks("bob", null, Arg.Any<PageRequest>());
+        await _queries.Received(1).GetPendingUserTasks("bob", null, Arg.Any<PageRequest>(), ProcessScope.All);
     }
 
     [TestMethod]
@@ -181,7 +180,7 @@ public class UserTasksControllerTests
         var result = await controller.GetPendingTasks(assignee: "alice");
 
         AssertForbidden(result);
-        await _queries.DidNotReceiveWithAnyArgs().GetPendingUserTasks(default, default, default!);
+        await _queries.DidNotReceiveWithAnyArgs().GetPendingUserTasks(default, default, default!, default!);
     }
 
     [TestMethod]
@@ -192,7 +191,7 @@ public class UserTasksControllerTests
         var result = await controller.GetPendingTasks(candidateGroup: "managers");
 
         AssertForbidden(result);
-        await _queries.DidNotReceiveWithAnyArgs().GetPendingUserTasks(default, default, default!);
+        await _queries.DidNotReceiveWithAnyArgs().GetPendingUserTasks(default, default, default!, default!);
     }
 
     [TestMethod]
@@ -202,7 +201,7 @@ public class UserTasksControllerTests
 
         await controller.GetPendingTasks(candidateGroup: "managers");
 
-        await _queries.Received(1).GetPendingUserTasks(null, "managers", Arg.Any<PageRequest>());
+        await _queries.Received(1).GetPendingUserTasks(null, "managers", Arg.Any<PageRequest>(), ProcessScope.All);
     }
 
     [TestMethod]
@@ -212,7 +211,7 @@ public class UserTasksControllerTests
 
         await controller.GetPendingTasks();
 
-        await _queries.Received(1).GetPendingUserTasks(null, null, Arg.Any<PageRequest>());
+        await _queries.Received(1).GetPendingUserTasks(null, null, Arg.Any<PageRequest>(), ProcessScope.All);
     }
 
     [TestMethod]
@@ -249,9 +248,9 @@ public class UserTasksControllerTests
     {
         // Arrange — bob is in the managers group and is not an operator
         static string[] List(string value) => value.Length == 0 ? [] : [value];
-        _queries.GetUserTask(TaskId).Returns(new UserTaskResponse(
+        _queries.GetUserTask(TaskId, Arg.Any<ProcessScope>()).Returns(new UserTaskResponse(
             WorkflowInstanceId, TaskId, "ApproveTask", null, List(candidateGroup), List(candidateUser),
-            claimedBy.Length == 0 ? null : claimedBy, "Created", DateTimeOffset.UtcNow, null));
+            claimedBy.Length == 0 ? null : claimedBy, "Created", DateTimeOffset.UtcNow, null, "orders"));
         var controller = JwtController("bob", groups: ["managers"]);
 
         // Act
@@ -292,8 +291,8 @@ public class UserTasksControllerTests
     public async Task FailAndCancel_TaskNotActive_ChangeNothing(bool taskExisted)
     {
         // Arrange — a finished task has left the active registry but its record remains
-        _queries.GetUserTask(TaskId).Returns((UserTaskResponse?)null);
-        _queries.UserTaskExists(TaskId).Returns(taskExisted);
+        _queries.GetUserTask(TaskId, Arg.Any<ProcessScope>()).Returns((UserTaskResponse?)null);
+        _queries.UserTaskExists(TaskId, Arg.Any<ProcessScope>()).Returns(taskExisted);
         var controller = JwtController("bob", isOperator: true);
 
         // Act
@@ -324,31 +323,134 @@ public class UserTasksControllerTests
         await _commands.Received(1).FailUserTask(WorkflowInstanceId, TaskId, "E1", "boom");
     }
 
+    // ── Process roles (#1269): the task's process is "orders" ──
+
+    private static bool IsProcesses(ProcessScope scope, string key) => !scope.IsAll && scope.Keys.SequenceEqual([key]);
+
+    [TestMethod]
+    [DataRow(null, null, false, DisplayName = "Everything: the tasks of their processes")]
+    [DataRow("alice", null, false, DisplayName = "Another assignee: within their processes")]
+    [DataRow(null, "supervisors", false, DisplayName = "A group they are not in: within their processes")]
+    [DataRow("alice", "managers", false, DisplayName = "Another assignee in their group: within their processes")]
+    [DataRow("bob", null, true, DisplayName = "Their own tasks: any process")]
+    [DataRow(null, "managers", true, DisplayName = "Their group's tasks: any process")]
+    public async Task GetPendingTasks_UserAndProcessOperator_TakesOnePath(string? assignee, string? group, bool ownWork)
+    {
+        var controller = JwtController("bob", [FleansRoles.User], ["operator:orders"], groups: ["managers"]);
+
+        await controller.GetPendingTasks(assignee, group);
+
+        await _queries.Received(1).GetPendingUserTasks(assignee, group, Arg.Any<PageRequest>(),
+            Arg.Is<ProcessScope>(s => ownWork ? s.IsAll : IsProcesses(s, "orders")));
+    }
+
+    [TestMethod]
+    public async Task GetPendingTasks_ProcessOperatorWithoutUser_StaysInTheirProcesses()
+    {
+        // Own work in other processes needs the global user role.
+        var controller = JwtController("bob", [], ["operator:orders"]);
+
+        await controller.GetPendingTasks(assignee: "bob");
+
+        await _queries.Received(1).GetPendingUserTasks("bob", null, Arg.Any<PageRequest>(),
+            Arg.Is<ProcessScope>(s => IsProcesses(s, "orders")));
+    }
+
+    [TestMethod]
+    [DataRow("operator:orders", true, DisplayName = "Operator of the task's process")]
+    [DataRow("operator:billing", false, DisplayName = "Operator of another process")]
+    [DataRow("viewer:orders", false, DisplayName = "Viewer of the task's process")]
+    public async Task ProcessOperator_HandlesForeignTasksOfTheirProcessesOnly(string grant, bool handles)
+    {
+        // Arrange — alice holds the claim; bob is a plain user with one grant
+        TaskClaimedBy("alice");
+        var controller = JwtController("bob", [FleansRoles.User], [grant]);
+
+        // Act
+        var unclaim = await controller.UnclaimTask(TaskId);
+        var fail = await controller.FailTask(TaskId, new FailTaskRequest("E1", "boom"));
+
+        // Assert
+        foreach (var result in new[] { unclaim, fail })
+        {
+            if (handles)
+                Assert.IsInstanceOfType<OkResult>(result);
+            else
+                AssertForbidden(result);
+        }
+    }
+
+    [TestMethod]
+    public async Task TaskOutsideTheCallersProcesses_AnswersLikeAnUnknownId()
+    {
+        // Arrange — as the query service answers: absent outside the scope, whatever its state
+        _queries.GetUserTask(TaskId, Arg.Is<ProcessScope>(s => !s.Contains("orders"))).Returns((UserTaskResponse?)null);
+        _queries.UserTaskExists(TaskId, Arg.Is<ProcessScope>(s => s.Contains("orders"))).Returns(true);
+        var controller = JwtController("bob", [], ["operator:billing"]);
+
+        // Act
+        IActionResult[] results =
+        [
+            await controller.GetTask(TaskId),
+            await controller.ClaimTask(TaskId, null),
+            await controller.UnclaimTask(TaskId),
+            await controller.CompleteTask(TaskId, null),
+            await controller.FailTask(TaskId, new FailTaskRequest("E1", "boom")),
+            await controller.CancelTask(TaskId, null),
+        ];
+
+        // Assert
+        foreach (var result in results)
+        {
+            var notFound = Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+            Assert.AreEqual($"User task '{TaskId}' not found", Assert.IsInstanceOfType<ErrorResponse>(notFound.Value).Error);
+        }
+        Assert.IsEmpty(_commands.ReceivedCalls());
+    }
+
+    [TestMethod]
+    public async Task Cancel_UserWhoOperatesAnotherProcess_Returns404_EvenForTheirOwnTask()
+    {
+        // Arrange — cancelling is an operator action, so only the operator scope counts
+        _queries.GetUserTask(TaskId, Arg.Is<ProcessScope>(s => !s.Contains("orders"))).Returns((UserTaskResponse?)null);
+        var controller = JwtController("alice", [FleansRoles.User], ["operator:billing"]);
+
+        // Act
+        var result = await controller.CancelTask(TaskId, null);
+
+        // Assert
+        Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+        Assert.IsEmpty(_commands.ReceivedCalls());
+    }
+
     private void TaskClaimedBy(string user) =>
-        _queries.GetUserTask(TaskId).Returns(new UserTaskResponse(
+        _queries.GetUserTask(TaskId, Arg.Any<ProcessScope>()).Returns(new UserTaskResponse(
             WorkflowInstanceId, TaskId, "ApproveTask", null, [], [], user, "Claimed",
-            DateTimeOffset.UtcNow, null));
+            DateTimeOffset.UtcNow, null, "orders"));
 
     private UserTasksController JwtController(string tokenUser, bool isOperator = false, string[]? groups = null) =>
+        JwtController(tokenUser, [isOperator ? FleansRoles.Operator : FleansRoles.User], [], groups);
+
+    private UserTasksController JwtController(
+        string tokenUser, string[] roles, string[] processRoles, string[]? groups = null) =>
         Controller(
             UserIdResolverTests.Jwt(),
             UserIdResolverTests.Authenticated(
-                [("preferred_username", tokenUser), .. (groups ?? []).Select(g => ("groups", g))]),
+                [
+                    ("preferred_username", tokenUser),
+                    .. roles.Select(r => ("roles", r)),
+                    .. processRoles.Select(r => (ProcessAccess.DefaultClaim, r)),
+                    .. (groups ?? []).Select(g => ("groups", g)),
+                ]),
             new JwtUserGroupResolver(new ConfigurationBuilder().Build()),
-            isOperator);
+            TestProcessAccess.ProcessRolesOn);
 
     private UserTasksController Controller(
         IUserIdResolver userIdResolver, HttpContext httpContext, IUserGroupResolver? groupResolver = null,
-        bool isOperator = true)
-    {
-        // Stands in for the RequireOperator policy; with authentication off it allows everyone.
-        var authorization = Substitute.For<IAuthorizationService>();
-        authorization.AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<string>())
-            .Returns(isOperator ? AuthorizationResult.Success() : AuthorizationResult.Failed());
-        return new(NullLogger<UserTasksController>.Instance, _commands, _queries,
-            groupResolver ?? new BodyUserGroupResolver(), userIdResolver, authorization)
+        ProcessAccess? access = null) =>
+        new(NullLogger<UserTasksController>.Instance, _commands, _queries,
+            groupResolver ?? new BodyUserGroupResolver(), userIdResolver, access ?? TestProcessAccess.AuthOff)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext },
         };
-    }
 }
