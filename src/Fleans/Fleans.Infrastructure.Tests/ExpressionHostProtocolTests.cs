@@ -41,6 +41,26 @@ public class ExpressionHostProtocolTests
         Assert.AreEqual(stream.Length, stream.Position);
     }
 
+    [TestMethod]
+    [DoNotParallelize] // changes the process time zone
+    public void ReadResponse_DateTimes_KeepTheirInstant_AndLocalTimeStaysLocal()
+    {
+        // Arrange — what a script assigns: a sentinel string (#1273), a DateTime.Now
+        using var _ = new Fleans.Domain.Tests.ServerTimeZone("Asia/Almaty");
+        var now = DateTime.Now;
+        var sentinelFrame = ExpressionHostProtocol.Success("9999-12-31T23:59:59+00:00");
+        var nowFrame = ExpressionHostProtocol.Success(now);
+
+        // Act
+        var sentinel = ExpressionHostProtocol.ReadResponse(sentinelFrame[4..], ExpressionHostProtocol.ReadValue).Result;
+        var local = ExpressionHostProtocol.ReadResponse(nowFrame[4..], ExpressionHostProtocol.ReadValue).Result;
+
+        // Assert
+        Assert.AreEqual(new DateTime(9999, 12, 31, 23, 59, 59), sentinel);
+        Assert.AreEqual(now, local);
+        Assert.AreEqual(DateTimeKind.Local, ((DateTime)local!).Kind);
+    }
+
     private static void AssertFrame(Stream stream, string json)
     {
         Span<byte> header = stackalloc byte[4];

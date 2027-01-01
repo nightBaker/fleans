@@ -118,8 +118,8 @@ Every `<script>`/`<link>` in `App.razor` (or any other Razor host file) that ref
 Start opens a dialog for the selected definition version, with an optional business ID
 and initial variables as a JSON object (default `{}`). Invalid JSON and non-object roots
 are rejected before calling the engine. Variables are deserialized to `ExpandoObject`
-with Newtonsoft.Json using its existing date recognition behavior, avoiding
-`JsonElement` values across Orleans boundaries. ISO date strings may become `DateTime`
+through `VariableJson` (Newtonsoft.Json's date recognition — the same
+reader as the REST intake), avoiding `JsonElement` values across Orleans boundaries. ISO date strings may become `DateTime`
 values; the start dialog does not override this engine behavior. `StartWorkflowByProcessDefinitionId`
 passes these variables through the existing start path. While a start is pending the
 dialog cannot be submitted or dismissed again. Failures retain inputs for retry;

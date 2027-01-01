@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Dynamic;
 using System.Text;
+using Fleans.Domain;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
@@ -151,7 +152,7 @@ internal static class ExpressionHostProtocol
 
     private static JsonTextReader Reader(byte[] body)
     {
-        var reader = new JsonTextReader(new StreamReader(new MemoryStream(body), Utf8));
+        var reader = VariableJson.CreateReader(new StreamReader(new MemoryStream(body), Utf8));
         reader.Read(); // StartObject
         return reader;
     }

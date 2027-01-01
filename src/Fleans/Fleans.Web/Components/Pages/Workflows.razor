@@ -7,7 +7,6 @@
 @using Microsoft.FluentUI.AspNetCore.Components
 @using System.Globalization
 @using System.Dynamic
-@using Newtonsoft.Json
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<Workflows> L
 @inject IWorkflowQueryService QueryService
@@ -459,7 +458,7 @@
                 return;
             }
             // Use native .NET values across Orleans boundaries, not JsonElement/JToken.
-            variables = JsonConvert.DeserializeObject<ExpandoObject>(startVariablesJson)!;
+            variables = VariableJson.Deserialize(startVariablesJson);
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or Newtonsoft.Json.JsonException)
         {

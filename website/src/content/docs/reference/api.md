@@ -53,6 +53,8 @@ Request bodies are JSON; property names in requests are case-insensitive (`Workf
 
 Every endpoint that takes `Variables` stores a string in ISO 8601 date-time form as a date, including inside nested objects and lists. Its original text and UTC offset are not kept: `"2026-01-01T10:00:00+05:00"` is stored as the instant `2026-01-01T05:00:00Z`. The variable is not a string afterwards, in expressions or when read back.
 
+An instant outside the years 1–9999 in UTC, such as `"9999-12-31T23:59:59-05:00"`, is stored as the nearest end of that range.
+
 A date without a time, such as `"2026-01-01"`, stays a string. To keep a date-time as text, send it in a form that isn't ISO 8601, such as with a prefix (`"at 2026-01-01T10:00:00+05:00"`).
 
 Next release: a message still correlates by such a variable. `CorrelationKey` and `CorrelationKeys` values in ISO 8601 date-time form are compared as instants, so `POST /Execution/message` takes the same string that was put in `Variables`. Up to v1.0.5-beta a message never correlates by a date-time variable: use a string in another form, or a number. See [Variable resolution semantics](/fleans/guides/message-correlation/#variable-resolution-semantics).

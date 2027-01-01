@@ -1,5 +1,4 @@
 using System.Globalization;
-using Newtonsoft.Json;
 
 namespace Fleans.Domain;
 
@@ -41,15 +40,10 @@ public static class MessageCorrelationValue
         null => string.Empty,
         DateTime dateTime => DateTimeText(dateTime),
         DateTimeOffset dateTimeOffset => DateTimeText(dateTimeOffset.UtcDateTime),
-        string text => ReadAsDateTime(text) is { } dateTime ? DateTimeText(dateTime) : text,
+        string text => VariableJson.ReadDateTime(text) is { } dateTime ? DateTimeText(dateTime) : text,
         IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString() ?? string.Empty,
     };
-
-    // Newtonsoft's own reader with its defaults, as the REST intake (VariableConverter) uses it, so
-    // "reads as a date-time" means here exactly what it means there.
-    private static DateTime? ReadAsDateTime(string text)
-        => JsonConvert.DeserializeObject<object>(JsonConvert.ToString(text)) as DateTime?;
 
     // Without an offset (Kind Unspecified) there is no instant to convert, and K writes no suffix.
     private static string DateTimeText(DateTime dateTime)

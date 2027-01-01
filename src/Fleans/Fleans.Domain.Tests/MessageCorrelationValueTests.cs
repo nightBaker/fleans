@@ -137,8 +137,7 @@ public class MessageCorrelationValueTests
     public void TextOf_VariableStoredByTheRestIntake_EqualsTheTextOfTheStringSent(string sent)
     {
         // Arrange — what VariableConverter stores for the string: a DateTime (#1038)
-        var stored = ((IDictionary<string, object?>)Newtonsoft.Json.JsonConvert
-            .DeserializeObject<System.Dynamic.ExpandoObject>($$"""{ "key": "{{sent}}" }""")!)["key"];
+        var stored = ((IDictionary<string, object?>)VariableJson.Deserialize($$"""{ "key": "{{sent}}" }"""))["key"];
 
         // Act
         var subscriptionText = MessageCorrelationValue.TextOf(stored);

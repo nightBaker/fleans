@@ -379,7 +379,7 @@ public sealed partial class ExternalTaskWorkerGrpcService : ExternalTaskWorker.E
         try
         {
             return JToken.Parse(json) is JObject
-                ? JsonConvert.DeserializeObject<ExpandoObject>(json) ?? new ExpandoObject()
+                ? VariableJson.Deserialize(json)
                 : throw InvalidArgument($"{field} must be a JSON object.");
         }
         catch (JsonException ex)

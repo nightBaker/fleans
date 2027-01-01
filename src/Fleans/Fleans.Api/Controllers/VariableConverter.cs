@@ -1,4 +1,4 @@
-using Newtonsoft.Json;
+using Fleans.Domain;
 using System.Dynamic;
 
 namespace Fleans.Api.Controllers;
@@ -8,7 +8,7 @@ internal static class VariableConverter
     /// <summary>
     /// Converts request variables to an Orleans-safe ExpandoObject.
     /// System.Text.Json deserializes object values as JsonElement, which Orleans
-    /// cannot serialize. Re-parsing via Newtonsoft yields proper .NET primitives.
+    /// cannot serialize. Re-parsing via <see cref="VariableJson"/> yields proper .NET primitives.
     /// </summary>
     internal static ExpandoObject ToExpandoObject(object? variables)
     {
@@ -16,7 +16,6 @@ internal static class VariableConverter
             return new ExpandoObject();
 
         var json = System.Text.Json.JsonSerializer.Serialize(variables);
-        return JsonConvert.DeserializeObject<ExpandoObject>(json)
-            ?? new ExpandoObject();
+        return VariableJson.Deserialize(json);
     }
 }

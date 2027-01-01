@@ -108,6 +108,22 @@ public class ExecutionControllerTests
     }
 
     [TestMethod]
+    [DoNotParallelize] // changes the process time zone
+    public async Task CompleteActivity_DateTimeAtTheEndOfTheRange_IsPassedAsWritten()
+    {
+        // Arrange (#1273)
+        using var _ = new Fleans.Domain.Tests.ServerTimeZone("Asia/Almaty");
+
+        // Act
+        await _controller.CompleteActivity(
+            new CompleteActivityRequest(InstanceId, "charge", new() { ["paidAt"] = "9999-12-31T23:59:59+00:00" }));
+
+        // Assert
+        await _commands.Received(1).CompleteActivity(InstanceId, "charge", Arg.Is<ExpandoObject>(v =>
+            Equals(((IDictionary<string, object?>)v)["paidAt"], new DateTime(9999, 12, 31, 23, 59, 59))));
+    }
+
+    [TestMethod]
     public async Task CompleteActivity_WithoutActivityInstanceId_CompletesByActivityId()
     {
         // Act
