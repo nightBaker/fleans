@@ -25,7 +25,7 @@ required in the install command until 1.0.0, because without it `dotnet tool ins
 
 | Command | What it does | Needs the server |
 |---|---|---|
-| `fleans validate [paths]` | Checks that each file is well-formed BPMN with one deployable process, and that no two files deploy the same process. | No |
+| `fleans validate [paths]` | Checks that each file is valid XML with a `<process>` that has an `id` and at most one executable process, and that no two files deploy the same process. It does **not** check that the engine supports every element: the server does that on `apply`. | No |
 | `fleans plan [paths]` | Lists each process as `+` new, `~` changed (a new version) or `=` unchanged. With `--detailed-exitcode` it exits `2` when something would change. | Yes |
 | `fleans apply [paths]` | Deploys every new or changed file. Unchanged files are skipped. | Yes |
 
@@ -110,13 +110,17 @@ with no approvals required, the request deploys at once.
 | Server address | `--server` | `FLEANS_SERVER` |
 | Bearer token | — | `FLEANS_TOKEN` |
 | Client credentials | `--token-url`, `--client-id`, `--scope` | `FLEANS_TOKEN_URL`, `FLEANS_CLIENT_ID`, `FLEANS_SCOPE`, and the secret in `FLEANS_CLIENT_SECRET` |
+| Commit and repository named in a deployment request's note | — | `FLEANS_COMMIT`, `FLEANS_REPOSITORY`; by default from the CI system (GitHub Actions, GitLab CI) |
 | Requester (API without auth only; with a token, the token's user is the requester) | `--requested-by` | `FLEANS_REQUESTED_BY` (default `fleans-cli`) |
 
 Secrets are read only from environment variables, never from options, so they don't show up in
 a process list or a CI log. With [authentication](/fleans/reference/authentication/) on, give the
 client the `deployer` role to deploy and `operator` to read the server's versions (or `admin`).
 Next release: `viewer` is enough instead of `operator`.
-Under JWT auth the token's user is the requester.
+Under JWT auth the token's user is the requester, so with [deploy approvals](/fleans/guides/deployments/)
+the service account's token must carry the `Authentication:UserIdClaim` claim (default
+`preferred_username`); without it the server answers `403`. If your provider leaves it out of
+client-credentials tokens, set `Authentication__UserIdClaim=sub` on the API and the admin UI.
 
 ## From a CI pipeline
 
@@ -148,7 +152,8 @@ jobs:
 ```
 
 Run `fleans validate` on pull requests too, and `fleans plan` against each environment to show
-what a merge would deploy.
+what a merge would deploy. Neither runs the engine's own BPMN checks; for those, `apply` to a test
+environment before you merge.
 
 ## From inside the cluster
 
@@ -182,10 +187,15 @@ spec:
               env:
                 - { name: REPOSITORY, value: "https://github.com/acme/processes.git" }
                 - { name: BRANCH, value: main }
-                - { name: FLEANS_SERVER, value: "http://fleans-api:8080" }
+                - { name: FLEANS_SERVER, value: "http://fleans-core:8080" }
                 - name: FLEANS_TOKEN
                   valueFrom: { secretKeyRef: { name: fleans-gitops, key: token } }
 ```
 
-`FLEANS_SERVER` points at the Helm chart's API Service, named `<release>-api` (port 8080 by default). `concurrencyPolicy: Forbid` keeps two runs from deploying at the same time. For a private
+Create the CronJob in the namespace of the Fleans release. `FLEANS_SERVER` is the chart's REST Service,
+`<fullname>-core` (or `<fullname>-api` with `api.enabled=true`), on port 8080;
+[`<fullname>`](/fleans/guides/self-host-helm/#what-the-chart-deploys) is `fleans` for
+`helm install fleans`. A fixed `FLEANS_TOKEN` stops working when it expires: with an identity provider,
+set `FLEANS_TOKEN_URL`, `FLEANS_CLIENT_ID` and `FLEANS_CLIENT_SECRET` instead, as in the CI example, and
+each run gets its own token. `concurrencyPolicy: Forbid` keeps two runs from deploying at the same time. For a private
 repository, mount a deploy key or token for `git clone`.

@@ -25,8 +25,6 @@ Out of the box, every host exposes:
 - **OpenTelemetry traces** from the `Microsoft.Orleans.Runtime`, `Microsoft.Orleans.Application`, and `Fleans` activity sources, plus ASP.NET Core and HttpClient. Orleans emits grain-call spans only when `Orleans__EnableDistributedTracing=true`; the Compose bundle sets it, the Helm chart and plain containers don't.
 - **Structured logs** with workflow-aware scope fields (see [Logs and Debugging](/fleans/reference/troubleshooting-logs-debugging/#log-scope-fields)) generated via `[LoggerMessage]`. The `fleans-api`, `fleans-web` and `fleans-worker` images log at **Warning** by default (`Logging:LogLevel:Default`), and the bundle and chart keep it; set `Logging__LogLevel__Default=Information` to export the Information EventIds listed in the [EventId table](/fleans/reference/troubleshooting-logs-debugging/#eventid-ranges).
 
-Wiring lives in [`Fleans.ServiceDefaults/Extensions.cs`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.ServiceDefaults/Extensions.cs) — `ConfigureOpenTelemetry`, `AddDefaultHealthChecks`, and `MapDefaultEndpoints`. The Fleans-defined `Meter` and `ActivitySource` themselves live in [`Fleans.Application.Abstractions/Observability/FleansDiagnostics.cs`](https://github.com/nightBaker/fleans/blob/main/src/Fleans/Fleans.Application.Abstractions/Observability/FleansDiagnostics.cs) and are registered by name (no project reference required).
-
 ### Fleans-defined metrics
 
 Meter name: `Fleans` (instrumentation version `1.0.0`).
@@ -40,10 +38,10 @@ Meter name: `Fleans` (instrumentation version `1.0.0`).
 | `fleans.workflow.duration`   | Histogram | `s`           | Process duration: from the instance's start to its completed, cancelled or failed event. Buckets: `[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 1800, 3600, 86400]` s. Its count per `result` equals `fleans.workflow.terminated`. | `result={completed,cancelled,failed}`, `process.definition.key` (the BPMN process id — one series per deployed process, never per instance or version) |
 | `fleans.journal.append.duration` | Histogram | `s`       | One workflow-instance journal append — the event-store write behind every `ConfirmEvents`, retries of a failed try included. Buckets: `[0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5]` s. | `result={appended,conflict,failed}` (`conflict`: another writer's batch was there; `failed`: the store threw and Orleans retries) |
 | `fleans.projection.lag`      | Histogram | `s`           | Read-model lag: from the instance publishing its `InstanceAdvanced` notification to the projector writing the projection. One sample per projection write; notifications it coalesces are not sampled. Buckets: `[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]` s. | none |
-| `fleans.timer.lag`           | Histogram | `s`           | BPMN timer lag (timer events and timer boundary events): the reminder tick that delivered the timer to its instance minus the timer's due time (Orleans `TickStatus.CurrentTickTime − FirstTickTime`). A delivery that failed or was deferred (`fleans.timer.deferred`) and was retried a minute later counts that minute. Timer **start** events are not covered. Buckets: `[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300]` s. | none |
+| `fleans.timer.lag`           | Histogram | `s`           | BPMN timer lag (timer events and timer boundary events): the reminder tick that delivered the timer to its instance minus the timer's due time (Orleans `TickStatus.CurrentTickTime − FirstTickTime`). A delivery that was deferred (`fleans.timer.deferred`) and ran a minute later counts that minute. A delivery that *failed* is retried under a new reminder, so its lag starts again from that retry: watch Warning 10009 for those. Timer **start** events are not covered. Buckets: `[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120, 300]` s. | none |
 | `fleans.timer.deferred`      | Counter   | `{ticks}`     | BPMN timer reminder ticks not delivered because every timer delivery slot of the Core silo was busy (`Fleans:Timers:DeliveryConcurrency`, [Reminders](/fleans/reference/configuration/#reminders-timers)). The timer's reminder ticks again a minute later, so each deferral adds a minute to that timer's `fleans.timer.lag`. Zero while timers fall due slower than the cluster delivers them; a steady rate means timers are arriving faster than the silos can process them. | none |
 | `fleans.kafka.consumer.lag`  | Gauge     | `{records}`   | Kafka streaming only: records past the last one this silo's stream receiver read, per topic partition, from the consumer's cached high watermark (no broker round trip). Sampled on each poll that returned records — an idle partition keeps its last value (normally 0), and a partition moved to another silo keeps its last value here until the process restarts. | `topic`, `partition` |
-| `fleans.instance.migrations` | Counter  | `{instances}` | Instance migrations to another version ([Instance migration](/fleans/guides/instance-migration/)). Dry runs are not counted. | `outcome={migrated,already_migrated,rejected,failed}`, `process.definition.key` (absent for `failed` before the instance was reached) |
+| `fleans.instance.migrations` | Counter  | `{instances}` | Instance migrations to another version ([Instance migration](/fleans/guides/instance-migration/)). Dry runs are not counted. | `outcome={migrated,already_migrated,rejected,failed}`, `process.definition.key` (`unknown` for `failed` before the instance was reached) |
 | `fleans.admission.limit`    | Gauge     | `{requests}`  | Current adaptive admission limit of one `Fleans.Api` process: how many REST mutations it admits at once ([Admission control](/fleans/reference/configuration/#admission-control)). It drops when the cluster slows down. | none |
 | `fleans.admission.rejected` | Counter   | `{requests}`  | REST mutations answered `429` because the admission limit was reached. | none |
 
@@ -75,7 +73,7 @@ histogram_quantile(0.99, sum by (le) (rate(fleans_timer_lag_seconds_bucket[5m]))
 sum by (topic) (fleans_kafka_consumer_lag)
 ```
 
-> **Activity source `Fleans` (tracing).** Declared and registered today; dedicated per-event spans (timer fired, message correlated, compensation walk advanced, custom task plugin executed) are a follow-up — plugin authors can already attach spans to `FleansDiagnostics.ActivitySource` from their own handlers.
+> **Activity source `Fleans` (tracing).** Declared and registered today; dedicated per-event spans (timer fired, message correlated, compensation walk advanced) are a follow-up; custom-task dispatch and instance migration already have [their own spans](#tracing) — plugin authors can already attach spans to `FleansDiagnostics.ActivitySource` from their own handlers.
 
 #### Sample Prometheus alert rules
 
@@ -150,7 +148,9 @@ Raw manifests extracted with `helm template` keep them; hand-crafted manifests s
 
 ### Adding your own health check
 
-If you build your own host on the Fleans packages, you can register additional checks anywhere downstream of `AddServiceDefaults`. For example, to also fail `/health` when the read replica is down (the built-in checks already cover `fleans`, the journal and `orleans-redis`):
+The released images have a fixed set of checks. What they leave out — the read replica, the membership and reminder databases, the stream provider — monitor on the side of that database or broker.
+
+If you build the hosts from source, you can register additional checks anywhere downstream of `AddServiceDefaults` (this one needs the `AspNetCore.HealthChecks.NpgSql` package). For example, to also fail `/health` when the read replica is down (the built-in checks already cover `fleans`, the journal and `orleans-redis`):
 
 ```csharp
 builder.Services.AddHealthChecks()
@@ -161,7 +161,7 @@ Tag with `live` if a check should also gate `/alive`; otherwise it only affects 
 
 ## Metrics (OpenTelemetry)
 
-> **Version-drift caveat.** OTel meter and metric names exposed by Orleans (and by ASP.NET Core / runtime instrumentation) are owned by the upstream Microsoft packages and **may shift between Orleans versions**. Do not hard-code dashboard queries against the names below without verifying them against the Orleans version your engine is built with — always check the live `Microsoft.Orleans.Runtime` and `Microsoft.Orleans.Application` meters at your engine version for authoritative names. The list here is illustrative.
+> **Version-drift caveat.** Metric names of Orleans, ASP.NET Core and the .NET runtime are owned by the upstream Microsoft packages and **may change between versions**. The names below are those of Orleans 10.4.0 and .NET 11, which the current release is built with. Verify them on your own collector before you build dashboards and alerts on them.
 
 `ConfigureOpenTelemetry` registers a single metrics pipeline that subscribes to:
 
@@ -176,10 +176,12 @@ Tag with `live` if a check should also gate `/alive`; otherwise it only affects 
 | Source | What it measures | Example metric names (verify per-version) |
 |--------|------------------|-------------------------------------------|
 | `Fleans` | Workflow lifecycle + activity duration | `fleans.workflow.started`, `fleans.workflow.terminated{result=…}`, `fleans.activity.duration{activity.type=…}` |
-| `Microsoft.Orleans` | Orleans scheduler, directory, lifecycle | `orleans.scheduler.work-item.queue.length`, `orleans.directory.lookups.count`, `orleans.lifecycle.error.count` |
-| `Microsoft.AspNetCore.*` | Kestrel + ASP.NET request pipeline | `Microsoft.AspNetCore.Server.Kestrel.connection.duration`, `http.server.request.duration` |
+| `Microsoft.Orleans` | Orleans activations, scheduler, messaging, reminders, streams | `orleans-catalog-activations`, `orleans-scheduler-long-running-turns`, `orleans-app-requests-latency`, `orleans-app-requests-timedout`, `orleans-consistent-ring-size`, `orleans-reminders-tardiness`, `orleans-streams-queue-cache-length` |
+| `Microsoft.AspNetCore.*` | Kestrel + ASP.NET request pipeline | `kestrel.connection.duration`, `http.server.request.duration` |
 | `System.Net.Http` | Outgoing HTTP from grains and controllers | `http.client.request.duration`, `http.client.active_requests` |
-| `System.Runtime` | Process / GC / threadpool | `System.Runtime.gc.heap.size`, `System.Runtime.gc.collections`, `System.Runtime.threadpool.thread.count` |
+| `System.Runtime` | Process / GC / threadpool | `dotnet.gc.last_collection.heap.size`, `dotnet.gc.collections`, `dotnet.thread_pool.thread.count`, `dotnet.thread_pool.queue.length` |
+
+Prometheus replaces `.` and `-` with `_` and adds a suffix for counters and units: `orleans-consistent-ring-size` becomes `orleans_consistent_ring_size`, and `dotnet.gc.collections` becomes `dotnet_gc_collections_total`.
 
 For the authoritative current list, point a local OTLP collector at a Fleans silo and inspect the metric stream — meter names are self-describing.
 
@@ -311,7 +313,7 @@ With `ASPNETCORE_ENVIRONMENT=Development` on `fleans-web` and Web authentication
 http://localhost:8080/dashboard
 ```
 
-The Compose bundle binds the Web admin UI to `localhost:8080` — see [Deployment / Path 1](/fleans/reference/deployment/#path-1--docker-compose). For Helm installs, follow your `Ingress` host (or `kubectl port-forward svc/<release>-web 8080:8080`). Only do this on a trusted network: Development also turns on detailed error pages.
+The Compose bundle binds the Web admin UI to `localhost:8080` — see [Deployment / Path 1](/fleans/reference/deployment/#path-1--docker-compose). For Helm installs, follow your `Ingress` host (or `kubectl port-forward svc/<fullname>-web 8080:8080` — [how `<fullname>` is built](/fleans/guides/self-host-helm/#what-the-chart-deploys)). Only do this on a trusted network: Development also turns on detailed error pages.
 
 #### Accessing it under authentication
 
@@ -332,17 +334,17 @@ When `Fleans.Web` runs as more than one replica, **each replica serves its own `
 #### Operational caveats
 
 - `fleans-web` is an Orleans client, not a silo: the dashboard shows what every silo collects (each silo registers the dashboard's collector), so one Web replica sees the whole cluster.
-- Any signed-in user can open it — the gate checks sign-in, not a [role](/fleans/reference/authorization/).
+- With authentication on it needs the `admin` [role](/fleans/reference/authorization/); other signed-in users get `403`.
 - The dashboard's HTTP traffic **is** instrumented — `Fleans.ServiceDefaults` wires `AddAspNetCoreInstrumentation()` for both metrics and tracing without a path filter, so `/dashboard/*` requests appear in `http.server.request.duration` and the trace exporter alongside every other Web route. When reading the §Grafana / Aspire dashboard board described below, dashboard polling shows up under the Web-service host metrics — bear that in mind when interpreting request volume on a deployment that has frequent operator dashboard refreshes.
 
 ### Grafana / Aspire dashboard
 
 In any production deploy (Compose bundle, Helm chart, raw `helm template` extract), the hosts export OTLP to whatever collector you point them at. A reasonable starter Grafana board for Fleans graphs:
 
-- **Cluster health:** Orleans silo count over time (alert if it drops). 
+- **Cluster health:** silos in the cluster, as the silos themselves see it: `orleans-consistent-ring-size` (alert if it drops).
 - **Request volume + error rate:** ASP.NET Core `http.server.request.duration` count + 5xx rate.
-- **Scheduler pressure:** Orleans `scheduler.work-item.queue.length` p95.
-- **GC / memory:** `System.Runtime.gc.heap.size`, `System.Runtime.gc.collections` rate.
+- **Scheduler pressure:** `orleans-scheduler-long-running-turns` rate and `dotnet.thread_pool.queue.length`.
+- **GC / memory:** `dotnet.gc.last_collection.heap.size`, `dotnet.gc.collections` rate.
 - **Persistence latency:** `fleans.journal.append.duration` p95 / p99 (the event-store write behind every workflow step) and `fleans.projection.lag` p99 (how far the read model trails). Fleans registers no PostgreSQL or Redis client instrumentation, so database calls do not show up in `http.client.*`.
 - **Outbound HTTP:** `http.client.request.duration`, error rate — on hosts that make HTTP calls (e.g. the admin UI's environment promotion or AI assistant). Custom-task workers run outside the cluster and export their own telemetry, if any.
 
@@ -354,8 +356,8 @@ The exact thresholds depend on your SLOs and traffic — the rules below are sta
 
 ### Cluster availability
 
-- **Silo count drops below expected.** Alert if `orleans.silo.count` < expected replica count for more than 2 minutes. Catches crashloops and partial cluster failures.
-- **Lifecycle errors.** Alert if the rate of `orleans.lifecycle.error.count` over 5 minutes is greater than 0. Lifecycle errors usually indicate startup or shutdown problems that won't self-heal.
+- **Silo count drops below expected.** Orleans has no silo-count metric. Each silo reports how many silos it sees in the cluster as `orleans-consistent-ring-size`: alert if `min(orleans_consistent_ring_size)` stays below the expected number of silos (Core plus Worker) for more than 2 minutes, or if the metric is absent. On Kubernetes, also alert on the Deployments' available replicas. Catches crashloops and partial cluster failures.
+- **Silos losing each other.** Alert on a sustained rate of `orleans-messaging-pings-reply-missed`: silos that miss each other's probes are about to be declared dead.
 
 ### HTTP / probe health
 
@@ -364,17 +366,17 @@ The exact thresholds depend on your SLOs and traffic — the rules below are sta
 
 ### Throughput / latency
 
-- **Scheduler backpressure.** Alert if `orleans.scheduler.work-item.queue.length` is sustained above 1000 for 5 minutes. Indicates the silo can't keep up with grain work.
-- **Slow grain calls.** Alert if grain-call p99 (from the `Microsoft.Orleans.Application` activity source) exceeds your SLO for 10 minutes.
+- **Scheduler backpressure.** Alert if the rate of `orleans-scheduler-long-running-turns` stays well above its baseline for 5 minutes, or if `orleans-app-requests-timedout` grows. Indicates the silo can't keep up with grain work.
+- **Slow grain calls.** Alert if grain-call p99 (`orleans-app-requests-latency`) exceeds your SLO for 10 minutes.
 - **Journal append p99.** Alert if `fleans.journal.append.duration{result="appended"}` p99 exceeds 250 ms for 10 minutes — usually points at a saturated journal database or connection-pool exhaustion. A rising `result="failed"` rate means the store is throwing.
-- **Read-model lag.** Alert if `fleans.projection.lag` p99 exceeds a few seconds for 10 minutes — lists in the admin UI and `GET /Instances` fall behind.
+- **Read-model lag.** Alert if `fleans.projection.lag` p99 exceeds a few seconds for 10 minutes — lists in the admin UI and `GET /Definitions/{key}/instances` fall behind.
 
 ### Resource saturation
 
-- **GC pressure.** Alert if Gen2 collection rate (`System.Runtime.gc.collections`) climbs more than 3x its normal baseline.
-- **Threadpool starvation.** Alert if `System.Runtime.threadpool.queue.length` is sustained above 100. Often caused by sync-over-async in custom-task plugins.
+- **GC pressure.** Alert if Gen2 collection rate (`dotnet.gc.collections` with `gc.heap.generation="gen2"`) climbs more than 3x its normal baseline.
+- **Threadpool starvation.** Alert if `dotnet.thread_pool.queue.length` is sustained above 100. Often caused by sync-over-async in custom-task plugins.
 
-> **Calibrate, don't copy.** A 1000-item scheduler queue is alarming for a low-throughput tenant and routine for a high-throughput one. Always measure your steady-state baseline first, set thresholds at 2-3x baseline, and re-tune after each load test.
+> **Calibrate, don't copy.** A thread-pool queue of 100 is alarming for a low-throughput tenant and routine for a high-throughput one. Always measure your steady-state baseline first, set thresholds at 2-3x baseline, and re-tune after each load test.
 
 ## See also
 

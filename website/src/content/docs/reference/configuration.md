@@ -5,7 +5,7 @@ sidebar:
   order: 0
 ---
 
-This page is the canonical lookup for every Fleans configuration key, what it does, and which environment variable equivalent operators set on a container or systemd unit. If you're trying to figure out why `Persistence__Provider` isn't taking effect on a production silo, or whether `Authentication__ClientId` belongs on the API or the Web host, this is the right page.
+This page is the lookup for Fleans configuration keys, what each one does, and which environment variable equivalent operators set on a container or systemd unit. A few groups are documented where they are used: [Kafka security](/fleans/reference/streaming/#kafka-security-sasl--tls), [Azure Queue](/fleans/reference/streaming/) and [rate limiting](/fleans/reference/api/#rate-limiting). If you're trying to figure out why `Persistence__Provider` isn't taking effect on a production silo, or whether `Authentication__ClientId` belongs on the API or the Web host, this is the right page.
 
 ## The naming rule
 
@@ -43,13 +43,15 @@ These are the keys every production silo reads at startup.
 Allowed values: `Core`, `Worker`, `Combined` (case-insensitive), plus `Api` on `Fleans.Api`. Invalid values throw at startup. The role is stamped into the Orleans `SiloName` as `{role}-{machine}-{guid}`, visible in the Orleans Dashboard's silo membership page. With [`Fleans:Kubernetes:Enabled`](#clustering-orleans-membership) the silo name is the pod name instead, which must start with `{role}-`; otherwise the silo throws at startup.
 
 
-`Api` makes `Fleans.Api` an Orleans client with no grains instead of a silo: it serves only the REST API, so REST capacity scales without adding silos. It joins the cluster through the membership table like the Web and MCP hosts, so it needs the silos' `Fleans:Clustering:Provider` and connection, `Orleans:ServiceId` / `Orleans:ClusterId`, and the persistence keys (REST reads the query database). Silo-only keys (`Fleans:Reminders:*`, `Fleans:Streaming:*`, `Fleans:Kubernetes:Enabled`, `Fleans:LoadShedding:*`) are ignored. Run at least one `Core` or `Combined` silo next to it.
+`Api` makes `Fleans.Api` an Orleans client with no grains instead of a silo: it serves only the REST API, so REST capacity scales without adding silos. It joins the cluster through the membership table like the Web and MCP hosts, so it needs the silos' `Fleans:Clustering:Provider` and connection, `Orleans:ServiceId` / `Orleans:ClusterId`, and the persistence keys (REST reads the query database). Silo-only keys (`Fleans:Streaming:*`, `Fleans:Kubernetes:Enabled`, `Fleans:LoadShedding:*`) are ignored. `Fleans:Reminders:*` is not: with `Provider=Postgres` every host — `Api`, Web and MCP too — connects to the reminders database at startup to create its schema, so keep that database reachable from them. Run at least one `Core` or `Combined` silo next to it.
 
 ### Persistence
 
 | Env var | Config key | Read at | Default |
 | --- | --- | --- | --- |
 | `Persistence__Provider` | `Persistence:Provider` | `Fleans.ServiceDefaults` | `"Sqlite"` (case-insensitive; accepts `Sqlite` or `Postgres`) |
+| `FLEANS_SQLITE_CONNECTION` | same | `Fleans.ServiceDefaults` | `DataSource=fleans-dev.db` (SQLite only) |
+| `FLEANS_QUERY_CONNECTION` | same | `Fleans.ServiceDefaults` | The primary connection (SQLite only) |
 | `Persistence__MaxEventsPerLoad` | `Persistence:MaxEventsPerLoad` | `Fleans.Persistence` | `1000` |
 | `Persistence__SnapshotInterval` | `Persistence:SnapshotInterval` | `Fleans.Persistence` | `500` |
 | `Persistence__Journal__Provider` | `Persistence:Journal:Provider` | `Fleans.ServiceDefaults` | Empty = `Postgres` (case-insensitive; accepts `Postgres`, `Citus` or `Sqlite`). On a SQLite main database without `fleans-journal` the journal stays in the SQLite file. |
@@ -96,7 +98,7 @@ The projector writes the read model in batches: each silo that runs it groups th
 
 Conditions — gateway flows, complex-gateway activation, multi-instance completion and conditional events — are evaluated by the workflow instance's own silo, with no network hop (in an expression process of that silo; see [Expression isolation](#expression-isolation)). Script tasks run on the script executor, a stateless worker placed on `Worker` / `Combined` silos — or, when the cluster has neither, on any silo (logged as Warning, EventId 11301): the instance dispatches the script to it and the executor reports the result back.
 
-`EvaluatorKeyCount` is how many grain keys the engine spreads script dispatches (and conditional start events' evaluations) over. A `Core` silo sends each key to one worker silo and keeps that choice, so the key count caps how many worker silos one core silo can use. Keep it well above the number of worker silos; a larger value only adds idle activations. On `Worker` / `Combined` silos every key runs locally. Set the same value on every silo. Must be greater than `0`; the silo fails at startup otherwise.
+`EvaluatorKeyCount` is how many grain keys the engine spreads script dispatches (and conditional start events' evaluations) over. A `Core` silo sends each key to one worker silo and keeps that choice, so the key count caps how many worker silos one core silo can use. For the same reason a `Worker` silo added to a running cluster can stay idle: Core silos that have already placed their keys don't move them. Restart the Core silos one at a time to spread the scripts over it. Keep it well above the number of worker silos; a larger value only adds idle activations. On `Worker` / `Combined` silos every key runs locally. Set the same value on every silo. Must be greater than `0`; the silo fails at startup otherwise.
 
 `ScriptResultTimeout` is how long an instance waits for a dispatched script's result before it dispatches the script again — the dispatch or its result may have been lost with a silo. After 3 dispatches without a result the script task fails with a timeout, which an error boundary event can catch. A script may therefore run more than once; only its first result is applied. Keep it above the script timeout (`Fleans:Expressions:Timeout`, 10 s). Must be greater than `0`.
 
@@ -147,6 +149,9 @@ How many buckets the subscriptions of one signal name are spread over. Each buck
 | `Fleans__Streaming__Kafka__DeliveryRetryWindow` | `Fleans:Streaming:Kafka:DeliveryRetryWindow` | (binding) | unset — `MaxEventDeliveryTime` applies |
 | `Fleans__Streaming__PollPeriod` | `Fleans:Streaming:PollPeriod` | `Fleans.ServiceDefaults` | `00:00:00.100` (Orleans default) |
 | `Fleans__Streaming__MaxEventDeliveryTime` | `Fleans:Streaming:MaxEventDeliveryTime` | `Fleans.ServiceDefaults` | `00:06:00` |
+| `Fleans__Streaming__Redis__TotalQueueCount` | `Fleans:Streaming:Redis:TotalQueueCount` | `Fleans.ServiceDefaults` | `8` — see [Tuning throughput](/fleans/reference/streaming/#tuning-throughput) |
+| `Fleans__Streaming__Kafka__QueueCount` | `Fleans:Streaming:Kafka:QueueCount` | (binding) | `8` — see [Tuning throughput](/fleans/reference/streaming/#tuning-throughput) |
+| `Fleans__Streaming__Kafka__ReplicationFactor` | `Fleans:Streaming:Kafka:ReplicationFactor` | (binding) | `3`, capped at the live broker count; used when a topic is created |
 | `Fleans__Streaming__Redis__MaxStreamLength` | `Fleans:Streaming:Redis:MaxStreamLength` | `Fleans.ServiceDefaults` | `100000` |
 | `Fleans__Streaming__Redis__TrimTimeMinutes` | `Fleans:Streaming:Redis:TrimTimeMinutes` | `Fleans.ServiceDefaults` | `5` |
 
@@ -287,13 +292,13 @@ Auth keys are **per-host** — the API and the Web admin UI use different OIDC f
 | `Authentication__Authority` | `Authentication:Authority` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | **All HTTP hosts.** OIDC issuer URL. Setting this enables JWT enforcement on every API and MCP endpoint and OIDC sign-in on the admin UI. When missing, a host starts only in `Development` or with `Authentication__AllowAnonymous=true`. On `Fleans.Web` it requires `Authentication__ClientId` too, or the admin UI fails at startup. |
 | `Authentication__Audience` | `Authentication:Audience` | `Fleans.Api`, `Fleans.Mcp` | JWT `aud` claim the host requires. Default: `"fleans-api"` (API), `"fleans-mcp"` (MCP). Setting it on the Web host has no effect. |
 | `Authentication__RequireHttpsMetadata` | `Authentication:RequireHttpsMetadata` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | Default `true`: the IdP's metadata must be served over HTTPS. Set `false` only for a local IdP on plain HTTP. |
-| `Authentication__RoleClaim` | `Authentication:RoleClaim` | `Fleans.Api`, `Fleans.Web` | Claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker` and, from the next release, `starter` and `viewer`). Default: `"roles"`. Set the same value on both hosts. See [Authorization (roles)](/fleans/reference/authorization/). |
+| `Authentication__RoleClaim` | `Authentication:RoleClaim` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | Claim holding the caller's Fleans roles (`admin`, `operator`, `user`, `deployer`, `debugger`, `worker`; Next release: also `starter` and `viewer`). Default: `"roles"`. Set the same value on all three hosts. See [Authorization (roles)](/fleans/reference/authorization/). |
 | `Authentication__TaskTypesClaim` | `Authentication:TaskTypesClaim` | `Fleans.Api` | Claim listing the task types a `worker`-only caller may run over gRPC (task types or `*`-suffixed prefixes). Default `"fleans_task_types"`. See [External-task workers](/fleans/reference/authorization/#external-task-workers). |
 | `Authentication__ClientId` | `Authentication:ClientId` | `Fleans.Web` | **Web only.** OIDC client identifier for the Blazor Server admin UI. Setting on the API has no effect. |
 | `Authentication__ClientSecret` | `Authentication:ClientSecret` | `Fleans.Web` | **Web only.** OIDC client secret. Source from a Secret/Key Vault, not appsettings, in production. |
 | `Authentication__CookieExpireMinutes` | `Authentication:CookieExpireMinutes` | `Fleans.Web` | **Web only.** Lifetime of the sign-in cookie, sliding. Default `60`. |
-| `Authentication__UserIdClaim` | `Authentication:UserIdClaim` | `Fleans.Api`, `Fleans.Web` | Claim that identifies the caller for user-task claims and assignments, and the reviewer name in the Admin UI. Default `"preferred_username"`; prefer a claim users cannot change (`sub`, `oid`). |
-| `Authentication__GroupsClaim` | `Authentication:GroupsClaim` | `Fleans.Api`, `Fleans.Web` | Claim holding the caller's groups, for user-task candidate groups and deploy reviewer groups. Default `"groups"`. Set the same value on both hosts. |
+| `Authentication__UserIdClaim` | `Authentication:UserIdClaim` | `Fleans.Api`, `Fleans.Web` | Claim that identifies the caller for user-task claims and assignments and for deployment requests, and the reviewer name in the Admin UI. Default `"preferred_username"`; prefer a claim users cannot change (`sub`, `oid`). |
+| `Authentication__GroupsClaim` | `Authentication:GroupsClaim` | `Fleans.Api`, `Fleans.Web` | Claim holding the caller's groups, for user-task candidate groups and deploy reviewer groups. Default `"groups"`; `roles` and `role` don't work on the API. Set the same value on both hosts. |
 | `Authentication__KnownProxies__N` | `Authentication:KnownProxies:N` | `Fleans.Web` | **Web only.** IP addresses of reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` are honoured, e.g. `Authentication__KnownProxies__0=10.0.0.5`. Default: none, so the headers are ignored. |
 | `Authentication__KnownNetworks__N` | `Authentication:KnownNetworks:N` | `Fleans.Web` | **Web only.** The same as CIDR ranges, e.g. `Authentication__KnownNetworks__0=10.0.0.0/8`. Behind a TLS-terminating proxy or Kubernetes Ingress set one of the two, or the admin UI builds an `http://` OIDC redirect URI. |
 
@@ -309,7 +314,7 @@ See the [Deploy approvals and environments guide](/fleans/guides/deployments/).
 | Env var | Config key | Read at | Default | Purpose |
 | --- | --- | --- | --- | --- |
 | `Fleans__Deployments__RequiredApprovals` | `Fleans:Deployments:RequiredApprovals` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` — **set it on all of them** | `0` | Approvals from distinct non-requesters a deploy needs. `0` deploys immediately; above it direct deploys answer 409 and go through deployment requests. |
-| `Fleans__Deployments__ReviewerGroups__N` | `Fleans:Deployments:ReviewerGroups:N` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | *(none)* | Groups (from `Authentication:GroupsClaim`; `roles` for roles) whose members may approve or reject. Empty: anyone but the requester. |
+| `Fleans__Deployments__ReviewerGroups__N` | `Fleans:Deployments:ReviewerGroups:N` | `Fleans.Api`, `Fleans.Web`, `Fleans.Mcp` | *(none)* | Groups (from `Authentication:GroupsClaim`) whose members may approve or reject. Empty: anyone but the requester. |
 | `Fleans__Environment__Name` | `Fleans:Environment:Name` | `Fleans.Web` | *(empty: "this Fleans cluster")* | This cluster's name in the Admin UI. |
 | `Fleans__Environment__PromotionTargets__N__Name`, `…__ApiUrl` | `Fleans:Environment:PromotionTargets:N:Name`, `…:ApiUrl` | `Fleans.Web` | *(none)* | Clusters this Admin UI can promote a version to. Names must be unique, URLs absolute — checked at startup. |
 | `Fleans__Environment__PromotionTargets__N__TokenUrl`, `…__ClientId`, `…__ClientSecret`, `…__Scope` | `…:TokenUrl`, `…:ClientId`, `…:ClientSecret`, `…:Scope` | `Fleans.Web` | *(none)* | OAuth2 client credentials for a target with authentication on. |
@@ -360,6 +365,7 @@ These are standard ASP.NET Core / .NET runtime keys, not Fleans-specific — lis
 | `Orleans__Endpoints__AdvertisedIPAddress` | Address a silo writes into the membership table for the others to dial. Default: detected from the host's network interfaces. See [Running the containers yourself](/fleans/reference/deployment/#running-the-containers-yourself). |
 | `HTTP_PORTS` | Plain-port Kestrel binding, the same as `ASPNETCORE_HTTP_PORTS`; the images listen on `8080` by default. |
 | `Logging__LogLevel__Default` | Minimum log level, also for the OTLP log exporter. The `fleans-api`, `fleans-web` and `fleans-worker` images default to `Warning`; set `Information` to see the Information EventIds. Per category: `Logging__LogLevel__<category>` — see [Filtering by log level](/fleans/reference/troubleshooting-logs-debugging/#filtering-by-log-level). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where traces, metrics and logs are sent. Unset: nothing is exported. See [Wiring an OTLP collector](/fleans/reference/observability/#wiring-an-otlp-collector). |
 | `Orleans__EnableDistributedTracing` | `true` makes Orleans emit a span per grain call (the `Microsoft.Orleans.*` activity sources). Off unless set; the Compose bundle sets it, the Helm chart does not (add it with `extraEnv`). |
 
 ## Deployment-specific cross-references

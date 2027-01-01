@@ -10,6 +10,7 @@
     "preview": "astro preview",
     "astro": "astro",
     "check:contrast": "node scripts/check-landing-contrast.mjs",
+    "lint:docs": "node scripts/lint-docs.mjs",
     "render-bpmn": "node scripts/render-bpmn.mjs"
   },
   "dependencies": {

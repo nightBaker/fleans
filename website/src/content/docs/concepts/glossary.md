@@ -26,7 +26,7 @@ The terms below are used throughout this site. Each links to the page that expla
 | `Worker` | script execution, conditional-start evaluation and the read-model projector |
 | `Api` | nothing — runs the REST API and the external-worker gRPC endpoint as an Orleans client |
 
-**Host / workload** — one deployable process. The images are `fleans-api` (the engine host, any role), `fleans-worker` (Worker role only), `fleans-web` (admin UI) and `fleans-mcp`. Deployments name them after their role: in the Compose bundle the services are `fleans-core`, `fleans-worker`, `fleans-management` (the admin UI) and `fleans-mcp`.
+**Host / workload** — one deployable process. The images are `fleans-api` (the engine host, any role), `fleans-worker` (defaults to the Worker role), `fleans-web` (admin UI) and `fleans-mcp`. Deployments name them after their role: in the Compose bundle the services are `fleans-core`, `fleans-worker`, `fleans-management` (the admin UI) and `fleans-mcp`.
 
 **Reminder** — a durable Orleans timer kept in the reminder store (Redis or PostgreSQL). BPMN timers are reminders.
 
@@ -46,9 +46,9 @@ The terms below are used throughout this site. Each links to the page that expla
 
 ## Processes and instances
 
-**Process definition** — a deployed BPMN process. Each deploy of the same process id creates a new **version**.
+**Process definition** — a deployed BPMN process. Deploying a changed diagram under the same process id creates a new **version**; deploying the latest version's diagram again changes nothing.
 
-**Workflow instance / process instance** — one run of a process definition, identified by a random Guid (`WorkflowInstanceId`) and optionally a **business id** you choose, such as an order number.
+**Workflow instance / process instance** — one run of a process definition, identified by a Guid (`WorkflowInstanceId`; random up to v1.0.5-beta. Next release: time-ordered, v7) and optionally a **business id** you choose, such as an order number.
 
 **Activity** — a BPMN element that does or waits for something: a task, event, gateway or sub-process.
 

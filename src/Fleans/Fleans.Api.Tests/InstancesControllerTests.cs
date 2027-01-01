@@ -115,7 +115,9 @@ public class InstancesControllerTests
 
         var result = await _controller.MigrateInstance(InstanceId, new MigrateInstanceRequest("p:2:20260102T000000.0000000Z", DryRun: true));
 
-        Assert.IsInstanceOfType<OkObjectResult>(result);
+        var ok = Assert.IsInstanceOfType<OkObjectResult>(result);
+        Assert.AreEqual("type-changed", ((InstanceMigrationResultDto)ok.Value!).Rejections.Single().Code);
+        await _migration.Received(1).MigrateInstanceAsync(InstanceId, Arg.Is<InstanceMigrationRequest>(r => r.DryRun));
     }
 
     [TestMethod]

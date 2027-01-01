@@ -133,7 +133,9 @@ hurt the engine, and the worker scales and upgrades on its own.
   variables the script changed; those merge into the scope, and the rest keep their type.
 - `${…}` is not rewritten in these formats — in JavaScript it is template-literal syntax.
 - The script is checked by the worker when it runs, not at deploy. A deploy with no worker
-  connected for the format **succeeds with a warning**; the task waits until a worker connects.
+  connected for the format **succeeds with a warning**; a worker that connects within
+  the stream's delivery window (6 minutes by default) picks the waiting task up, a later one
+  [does not](/fleans/guides/external-workers/#delivery-contract).
 - A script that throws fails the activity with code **`500`** and the script's message. A worker
   may also fail it with a BPMN error code, which an error boundary event catches.
 - Each run is an external-task round trip (tens of milliseconds) rather than an in-process call.

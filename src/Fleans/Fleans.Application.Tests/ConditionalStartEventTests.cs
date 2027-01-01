@@ -95,14 +95,18 @@ public class ConditionalStartEventTests : WorkflowTestBase
     [TestMethod]
     public async Task DeployWorkflow_ShouldAutoRegisterConditionalStartEventListener()
     {
-        // Arrange & Act — deploy a process with conditional start event
+        // Arrange
         var workflow = CreateConditionalStartWorkflow("cond-start-autoreg", "true");
         var processGrain = Cluster.GrainFactory.GetGrain<IProcessDefinitionGrain>("cond-start-autoreg");
+
+        // Act
         await processGrain.DeployVersion(workflow, "<placeholder/>");
 
-        // Assert — the deploy registered it, so evaluation starts an instance
-        var instanceId = await EvaluateConditionalStart("cond-start-autoreg", new ExpandoObject());
-        Assert.IsNotNull(instanceId, "The auto-registered conditional start should create an instance");
+        // Assert — the deploy registered the start event with its condition
+        var registry = Cluster.GrainFactory.GetGrain<IConditionalStartEventRegistryGrain>(0);
+        var entry = (await registry.GetAll()).Single(e => e.ProcessDefinitionKey == "cond-start-autoreg");
+        Assert.AreEqual("condStart", entry.ActivityId);
+        Assert.AreEqual("true", entry.ConditionExpression);
     }
 
     [TestMethod]

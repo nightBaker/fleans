@@ -55,7 +55,7 @@ public class SubProcessActivityTests
     }
 
     [TestMethod]
-    public async Task ExecuteAsync_WhenExecuteFails_ShouldPropagateException()
+    public async Task ExecuteAsync_WhenExecuteFails_ShouldNotOpenScope()
     {
         var innerStart = new StartEvent("sub_start");
         var innerEnd = new EndEvent("sub_end");
@@ -72,5 +72,9 @@ public class SubProcessActivityTests
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => subProcess.ExecuteAsync(workflowContext, activityContext, definition));
+
+        // Nothing past the failed Execute ran: no scope lookup, so no OpenSubProcessCommand
+        await activityContext.DidNotReceive().GetVariablesStateId();
+        await activityContext.DidNotReceive().Complete();
     }
 }

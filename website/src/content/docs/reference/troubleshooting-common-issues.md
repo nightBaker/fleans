@@ -111,7 +111,7 @@ Known gaps are documented next to the feature they affect:
 
 - [High availability — Known limitations](/fleans/reference/high-availability/#known-limitations): timers late in one-minute steps during failover or overload, timers dropped after 24 hours of failed delivery, calls waiting out the 30 s response timeout, the single-PostgreSQL layout is not highly available.
 - [Streaming — Production-readiness gaps](/fleans/reference/streaming/#production-readiness-gaps): what the Kafka and Azure Queue adapters leave to you.
-- [Load testing — known engine issues](/fleans/reference/load-testing/#known-engine-issues): issues the load tests surfaced, such as the literal-only message correlation key.
+- [Load testing — known engine issues](/fleans/reference/load-testing/#known-engine-issues): issues the load tests surfaced, such as correlation keys that are variable names, not expressions.
 - [BPMN Support](/fleans/concepts/bpmn-support/): elements that are not, or only partly, implemented.
 - [Upgrading](/fleans/guides/upgrading/): before 1.0 there is no upgrade path between releases — a release upgrade means fresh databases.
 

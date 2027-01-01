@@ -146,7 +146,7 @@ Every Fleans process (Core, Worker and Combined silos, `Api`-role hosts, Web, MC
 > **processes × pools × `Maximum Pool Size` + other clients ≤ `max_connections` − 3** (reserved for superusers)
 
 - **Pools per process:** one for `fleans`, one more for each of `fleans-query` / `fleans-journal` when set, and one more when Postgres clustering or reminders share the `fleans` database (they share it with each other). `fleans-cluster` / `fleans-reminders` get pools of their own on their servers. Plugin hosts add their plugins' databases.
-- **Pool size:** add `Maximum Pool Size=<n>` to every connection string. Something close to the server's cores × 2–4 per process is enough. In the reference load test, 3 Core silos at 30 and 2 Worker silos at 10 peaked at 94 server connections and ran at full throughput, while the default pools failed requests.
+- **Pool size:** add `Maximum Pool Size=<n>` to every connection string. Something close to the server's cores × 2–4 per process is enough. In an earlier run of the [reference load test](/fleans/reference/load-testing/), 3 Core silos at 30 and the Worker silos at 10 peaked at 94 server connections and ran at full throughput, while the default pools failed requests.
 - **Helm with the bundled PostgreSQL:** set by `persistence.postgres.maxPoolSize.*` and `postgres.maxConnections` (see the Helm tab above). The render fails when the budget does not fit. Autoscaled workloads count at `maxReplicas`.
 - **External servers (Helm `postgres.enabled=false`, Compose, bare hosts):** the chart cannot see your server's limit. Put the cap in your own connection strings.
 
@@ -157,11 +157,13 @@ Every Fleans process (Core, Worker and Combined silos, `Api`-role hosts, Web, MC
 
 ### Read replica
 
-Point `ConnectionStrings:fleans-query` at a read replica of the `fleans` database (for example a PostgreSQL streaming-replication standby) and every read-model query moves there: the admin UI's lists and finished-instance views, the MCP tools, and the REST listings and state endpoint. Writes — grain state, the projector's read-model writes, migrations and health checks — stay on `ConnectionStrings:fleans`, so every process still needs it. Set the same value on every silo and on Fleans.Web and Fleans.Mcp. Unset, reads use the primary.
+Point `ConnectionStrings:fleans-query` at a read replica of the `fleans` database (for example a PostgreSQL streaming-replication standby) and every read-model query moves there: the admin UI's lists and finished-instance views, the MCP tools, the REST listings and state endpoint, and three reads that are more than lists — the task lookup behind user-task claim, complete, unclaim, fail and cancel; the loading of a process definition that isn't in memory yet; and the choice of instances for a migration. Writes — grain state, the projector's read-model writes, migrations and health checks — stay on `ConnectionStrings:fleans`, so every process still needs it. Set the same value on every silo and on Fleans.Web and Fleans.Mcp. Unset, reads use the primary.
 
 What to expect:
 
 - **Lists lag a little more.** The read model already trails each instance by a moment (the projector builds it from the event log); replication lag adds to that. Each list row carries the event-log version it reflects (`stateVersion`).
+- **A task created a moment ago can answer `404`** to claim or complete until its row has reached the replica. Retry it. A definition loaded within the lag window may miss a version deployed just before.
+- **The replica is on a critical path.** While it is down, user-task actions and definitions not yet in memory fail, but `/health` stays green, because it does not check the replica. Monitor the replica and its lag on the database side.
 - **Instance state never goes back in time.** A running instance is answered by its grain. A finished one is answered from the replica only once its row there says finished; until then the grain answers.
 - The chart and the compose bundle provision only the primary; provision the replica yourself and pass the connection string (Helm: `extraEnv`).
 
@@ -174,7 +176,7 @@ A projection is acknowledged only after its batch is written, so nothing is lost
 ### Sizing PostgreSQL and Citus
 
 There is no multi-node benchmark yet ([#974](https://github.com/nightBaker/fleans/issues/974)), so
-treat these as starting points and measure your own processes:
+treat these as starting points and [measure your own processes](/fleans/reference/load-testing/#run-the-k6-scenarios-against-your-cluster):
 
 - **Disk.** A finished 10-step instance takes about 15 KB across the journal, its snapshot and
   the read model. Growth per day is roughly *instances per day × 15 KB × steps / 10*, until the
@@ -240,7 +242,7 @@ ConnectionStrings__fleans="Host=postgres;Database=fleans;Username=fleans;Passwor
 ConnectionStrings__fleans-journal="Host=journal-db;Database=fleans_journal;Username=fleans;Password=secret"
 ```
 
-Both tables are read and written **by workflow instance id only** — no joins, no queries across instances — which lets a distributed database shard them. Shard by the hash of the id, not by its range: instance ids are time-ordered (Guid v7).
+Both tables are read and written **by workflow instance id only** — no joins, no queries across instances — which lets a distributed database shard them. Shard by the hash of the id, not by its range: Next release: instance ids are time-ordered (Guid v7); up to v1.0.5-beta they are random.
 
 ### Citus
 
@@ -268,13 +270,6 @@ To delete old instances, call [`POST /Instances/purge`](/fleans/reference/api/#p
 
 Fleans does not run the purge on a schedule. Run it from a cron job, a Kubernetes `CronJob`, or by hand. Repeat each run until the response says `"hasMore": false`:
 
-The same call also removes message-idempotency records once their 24-hour window has expired,
-even if no finished instances match. This expiry is independent of `CompletedBefore`. Each call
-examines at most `MaxInstances` message keys in batches of `BatchSize`, in addition to its instance
-budget. Records refreshed by a concurrent send are retained. The response reports instance
-deletions in `purgedCount` and message-record deletions in `purgedMessageDeduplicationsCount`;
-`hasMore` is true when either category still has work. A purged key can be used for a new message.
-
 ```bash
 CUTOFF=$(date -u -d '90 days ago' +%Y-%m-%dT%H:%M:%SZ)
 while :; do
@@ -286,6 +281,13 @@ while :; do
   echo "$RESP" | grep -q '"hasMore":true' || break
 done
 ```
+
+The same call also removes message-idempotency records once their 24-hour window has expired,
+even if no finished instances match. This expiry is independent of `CompletedBefore`. Each call
+examines at most `MaxInstances` message keys in batches of `BatchSize`, in addition to its instance
+budget. Records refreshed by a concurrent send are retained. The response reports instance
+deletions in `purgedCount` and message-record deletions in `purgedMessageDeduplicationsCount`;
+`hasMore` is true when either category still has work. A purged key can be used for a new message.
 
 Things to know:
 

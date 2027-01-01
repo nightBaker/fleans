@@ -33,6 +33,7 @@ on:
       - 'website/src/content/docs/**'
       - 'tools/website-pin-allowlist.txt'
       - '.github/workflows/website-pin-guard.yml'
+      - 'website/scripts/lint-docs.mjs'
 
 permissions:
   contents: read
@@ -103,3 +104,8 @@ jobs:
           fi
 
           echo "✅ Website-pin guard: $(wc -l < "$current" | tr -d ' ') known violations match the allow-list."
+
+      # Broken tables and cut-off commands build without an error (#1289).
+      - name: Lint tables and code fences
+        if: ${{ !cancelled() }}
+        run: node website/scripts/lint-docs.mjs

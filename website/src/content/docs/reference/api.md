@@ -7,7 +7,7 @@ sidebar:
 
 All paths below are relative to the API base URL. The examples use `http://localhost:8081`, where the [Quick Start](/fleans/guides/quick-start/) Compose bundle serves the API (the admin UI is on `http://localhost:8080`); on your own deployment, use its API host instead.
 
-Request bodies are JSON; property names in requests are case-insensitive (`WorkflowId` and `workflowId` both work). Responses use camelCase property names (`workflowInstanceId`), and paginated responses wrap their rows in `items`. Endpoints are grouped by controller: `/Definitions/*` (deploy, disable, enable, list), `/Execution/*` (start, message, signal, complete-activity, fail-activity, evaluate-conditions), `/Instances/*` (state, purge, migrate), `/UserTasks/*`, `/Deployments/*` (deployment requests) and `/custom-tasks/*` (the custom-task catalog). With authentication on, each endpoint also needs a role (`admin`, `operator`, `user` or `deployer`) — see [Authorization (roles)](/fleans/reference/authorization/#api-endpoints). The old `/Workflow/*` prefix was removed when the controller was split (see [PR #614](https://github.com/nightBaker/fleans/pull/614)) and now returns `404`.
+Request bodies are JSON; property names in requests are case-insensitive (`WorkflowId` and `workflowId` both work). Responses use camelCase property names (`workflowInstanceId`), and paginated responses wrap their rows in `items`. Endpoints are grouped by controller: `/Definitions/*` (deploy, disable, enable, list), `/Execution/*` (start, message, signal, complete-activity, fail-activity, evaluate-conditions), `/Instances/*` (state, purge, migrate), `/UserTasks/*`, `/Deployments/*` (deployment requests) and `/custom-tasks/*` (the custom-task catalog). With authentication on, each endpoint also needs a role (`admin`, `operator`, `user` or `deployer`; Next release: also `starter` or `viewer`) — see [Authorization (roles)](/fleans/reference/authorization/#api-endpoints). The old `/Workflow/*` prefix was removed when the controller was split (see [PR #614](https://github.com/nightBaker/fleans/pull/614)) and now returns `404`.
 
 | Endpoint | Method | Body |
 |---|---|---|
@@ -19,7 +19,7 @@ Request bodies are JSON; property names in requests are case-insensitive (`Workf
 | `/Execution/signal` | POST | `{"SignalName":"..."}` — not deduplicated: a retry starts signal-start processes again |
 | `/Execution/complete-activity` | POST | `{"WorkflowInstanceId":"guid", "ActivityId":"activity-id", "Variables":{}, "ActivityInstanceId":"guid"}` — `ActivityInstanceId` is optional; with it a repeated completion is ignored (external workers, see [External workers (gRPC)](/fleans/guides/external-workers/)) |
 | `/Execution/fail-activity` | POST | `{"WorkflowInstanceId":"guid", "ActivityId":"activity-id", "ActivityInstanceId":"guid", "ErrorCode":"PAYMENT_DECLINED", "ErrorMessage":"...", "Variables":{}}` — fails the activity with a BPMN error; routes via an error boundary event if one matches |
-| `/Execution/{workflowInstanceId}/activities/{activityInstanceId}/variables` | GET | *(none)* — The variables an active activity instance sees, read from the instance itself; 404 once it is no longer active. For workers holding a deferred task |
+| `/Execution/{workflowInstanceId}/activities/{activityInstanceId}/variables` | GET | *(none)* — The variables an active activity instance sees, read from the instance itself: `200` with one JSON object, `{"orderId":"42","amount":10}`; `404` `{"error":"The activity instance is not active"}` once it is no longer active. For workers holding a deferred task |
 | `/Execution/evaluate-conditions` | POST | `{"WorkflowId":"process-id", "Variables":{"key":"value"}}` — Evaluates all conditional start events (or only those for the given `WorkflowId` if provided) against the supplied variables. `Variables` is required: without it, or with an empty object, the call returns `400` (`{"error":"Variables are required for condition evaluation"}`). Returns `{"startedInstanceIds":["guid",...], "errors":["..."]}`. `errors` is `null` unless one or more listeners failed during evaluation. |
 | `/Instances/{instanceId}/state` | GET | *(none)* — Returns the current state snapshot for a specific workflow instance |
 | `/Instances/purge` | POST | `{"CompletedBefore":"2026-07-01T00:00:00Z", "BatchSize":500, "MaxInstances":10000}` — Deletes instances that finished before the cutoff. Only `CompletedBefore` is required. See [Purge endpoint](#purge-endpoint). |
@@ -34,7 +34,7 @@ Request bodies are JSON; property names in requests are case-insensitive (`Workf
 | `/UserTasks/{activityInstanceId}/fail` | POST | `{"errorMessage":"reason", "errorCode":"400"}` — fails the task; routes via Error Boundary Event if one matches. |
 | `/UserTasks/{activityInstanceId}/cancel` | POST | `{"reason":"optional"}` — cancels the task; no error propagation. Idempotent. |
 | `/Deployments/requests` | POST | `{"BpmnXml":"...", "Comment":"...", "DeployDisabled":false, "RequestedBy":"alice"}` — a deploy that needs approvals. See [Deployment request endpoints](#deployment-request-endpoints). |
-| `/Deployments/requests` | GET | `?status=Pending` *(optional)* — newest first, without the BPMN. |
+| `/Deployments/requests` | GET | `?status=Pending&limit=100` *(both optional; `limit` at most 500)* — a bare JSON array, not the paginated envelope; newest first, without the BPMN. |
 | `/Deployments/requests/{id}` | GET | *(none)* — one request. `…/{id}/bpmn` returns its BPMN XML. |
 | `/Deployments/requests/{id}/approve` | POST | `{"UserId":"bob", "Comment":"optional", "UserGroups":["release-managers"]}` — `UserGroups` only when auth is off |
 | `/Deployments/requests/{id}/reject` | POST | `{"UserId":"bob", "Reason":"required", "UserGroups":["release-managers"]}` |
@@ -57,7 +57,7 @@ In expressions, a date-time sent with an offset or `Z` is a UTC `DateTime`, what
 
 A date without a time, such as `"2026-01-01"`, stays a string. To keep a date-time as text, send it in a form that isn't ISO 8601, such as with a prefix (`"at 2026-01-01T10:00:00+05:00"`).
 
-A message still correlates by such a variable. `CorrelationKey` and `CorrelationKeys` values in ISO 8601 date-time form are compared as instants, so `POST /Execution/message` takes the same string that was put in `Variables`. See [Variable resolution semantics](/fleans/guides/message-correlation/#variable-resolution-semantics).
+Next release: a message still correlates by such a variable. `CorrelationKey` and `CorrelationKeys` values in ISO 8601 date-time form are compared as instants, so `POST /Execution/message` takes the same string that was put in `Variables`. Up to v1.0.5-beta a message never correlates by a date-time variable: use a string in another form, or a number. See [Variable resolution semantics](/fleans/guides/message-correlation/#variable-resolution-semantics).
 
 ### `POST /Definitions/deploy`
 
@@ -147,7 +147,8 @@ Content-Type: application/json
   "activitiesCount": 4,
   "sequenceFlowsCount": 3,
   "isActive": false,
-  "warnings": null
+  "warnings": null,
+  "unchanged": false
 }
 ```
 
@@ -204,9 +205,12 @@ Content-Type: application/json
   "closeReason": null,
   "deployedVersion": null,
   "deployError": null,
-  "reviewerGroups": ["release-managers"]
+  "reviewerGroups": ["release-managers"],
+  "warnings": null
 }
 ```
+
+`warnings` lists what the submit or deploy behind this response warned about, such as custom-task inputs it could not check.
 
 **Response (200)** — instead of `201`, when a `Pending` request already holds exactly the same `BpmnXml` and `DeployDisabled`: that request is returned and no new one is created, so submitting the same commit twice leaves one request for reviewers. An `Approved` request whose deploy failed does not count: submitting again creates a new request that tries the deploy again. A request whose XML is already the latest deployed version still goes through review; when it deploys, the deploy reports that version unchanged.
 
@@ -279,7 +283,7 @@ Content-Type: application/json
 
 Pinning the version does not make the start safe to repeat: every `POST /Execution/start` creates a new instance, so sending the same request again after a lost response or a `202` starts a second one. Look for the instance first: by the id a `202` returned, or by your business id (`GET /Definitions/my-process/instances?businessId=order-123`). That list runs slightly behind, so an empty answer right after a failed request does not prove that nothing started. When a start must happen once, use a message start event and send the message with an [`IdempotencyKey`](#retrying-a-message); it starts the latest version, not a pinned one.
 
-The instance runs that version even when a newer one has been deployed since. Its `processDefinitionId` on `GET /Instances/{id}/state` and `GET /Definitions/{key}/instances` is the one you sent. The responses and the timeout are the same as for a start by key, and so is the permission (operator role):
+The instance runs that version even when a newer one has been deployed since. Its `processDefinitionId` on `GET /Instances/{id}/state` and `GET /Definitions/{key}/instances` is the one you sent. The responses and the timeout are the same as for a start by key, and so is the permission (`operator` role; Next release: or `starter`):
 
 | Case | Response |
 |---|---|
@@ -402,11 +406,12 @@ Content-Type: application/json
 {
   "deliveredCount": 2,
   "workflowInstanceIds": [
-    "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-    "8b2e1a7c-9d3f-4e5b-a1c2-d3e4f5a6b7c8"
+    "3fa85f64-5717-4562-b3fc-2c963f66afa6"
   ]
 }
 ```
+
+`workflowInstanceIds` lists only the instances this signal **started** through a signal start event, and is `null` when there are none. Here two waiting instances get the signal and one new instance was started.
 
 **Error responses**
 
@@ -470,12 +475,12 @@ Content-Type: application/json
 
 ### Read endpoints
 
-Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count. `isTotalCountCapped` since v1.0.5-beta.
+Paginated read endpoints accept `page` (default 1), `pageSize` (default 20, max 100), and Sieve `sorts` / `filters` query parameters, and return `{"items": [...], "totalCount": n, "page": p, "pageSize": s, "isTotalCountCapped": false}`. An unknown key or version returns an empty page (200), not 404. The instance lists stop counting past 10,000 matches or the end of the requested page, whichever is further: then `isTotalCountCapped` is `true` and `totalCount` is one more than that limit, meaning "at least this many". Keep requesting the next page while it returns items; the count grows with the page. Instance lists with no `sorts` return newest first. Other lists always return an exact count. `isTotalCountCapped` since v1.0.5-beta. A `sorts` or `filters` field an endpoint doesn't list is **ignored, not rejected**: the answer is `200` with the unfiltered list, so check the spelling.
 
 | Verb | Path | Returns |
 | --- | --- | --- |
-| GET | `/Definitions` | Deployed process-definition versions (`processDefinitionId`, `processDefinitionKey`, `version`, `deployedAt`, `activitiesCount`, `sequenceFlowsCount`, `isActive`). Filterable on `ProcessDefinitionKey`, `Version`, `IsActive`; sortable on `ProcessDefinitionKey`, `Version`, `DeployedAt`. |
-| GET | `/Definitions/{key}/instances` | Instances of every version of `key` (`instanceId`, `processDefinitionId`, `isStarted`, `isCompleted`, `isCancelled`, timestamps). Filterable on `IsStarted`, `IsCompleted`, `IsCancelled`, `IsFailed`, `BusinessId`, `CreatedAt`; `businessId=<value>` is an exact-match filter. Each row also carries `businessId` (or `null`) and `stateVersion`, the event-log version the row reflects. |
+| GET | `/Definitions` | Deployed process-definition versions (`processDefinitionId`, `processDefinitionKey`, `version`, `deployedAt`, `activitiesCount`, `sequenceFlowsCount`, `isActive`; `warnings` and `unchanged` only mean something in a deploy response). Filterable on `ProcessDefinitionKey`, `Version`, `IsActive`; sortable on `ProcessDefinitionKey`, `Version`, `DeployedAt`. |
+| GET | `/Definitions/{key}/instances` | Instances of every version of `key` (`instanceId`, `processDefinitionId`, `isStarted`, `isCompleted`, `isCancelled`, timestamps). Filterable on `IsStarted`, `IsCompleted`, `IsCancelled`, `IsFailed`, `BusinessId`, `CreatedAt`; sortable on `CreatedAt`, `CompletedAt`, `ExecutionStartedAt`; `businessId=<value>` is an exact-match filter. Each row also carries `businessId` (or `null`) and `stateVersion`, the event-log version the row reflects. |
 | GET | `/Definitions/{key}/{version}/instances` | Same, restricted to one version. |
 | GET | `/custom-tasks` | Custom-task plugin catalog: one entry per task type with `displayName`, `parameterSchema`, the `siloNames` hosting it, `category` (or `null`), `visibility` (`Public` or `Private`) and `allowedProcessKeys` (empty for a public plugin), and `versions`, the [connected plugin versions](/fleans/concepts/custom-tasks/#catalog--liveness). A private plugin whose hosts are gone is listed with no `siloNames`. Not paginated. |
 | GET | `/custom-tasks/{taskType}` | One catalog entry; **404** if no plugin registers that task type. |
@@ -540,12 +545,12 @@ GET /UserTasks?assignee=alice&candidateGroup=approvers&page=1&pageSize=20&sorts=
 
 | Query param | Type | Description |
 |---|---|---|
-| `assignee` | `string?` | Restrict to tasks assigned to this user or claimed by it (matches the `Assignee` and `ClaimedBy` fields). |
+| `assignee` | `string?` | Restrict to tasks assigned to this user, claimed by it, or naming it as a candidate user. |
 | `candidateGroup` | `string?` | Restrict to tasks where this group is a candidate. |
 | `page` | `int` (default `1`) | 1-based page index. |
 | `pageSize` | `int` (default `20`) | Page size. |
-| `sorts` | `string?` | Sieve-style sort expression (e.g. `createdAt`, `-createdAt`). |
-| `filters` | `string?` | Sieve-style filter expression. |
+| `sorts` | `string?` | Sieve sort expression on `CreatedAt` (`CreatedAt`, `-CreatedAt`). |
+| `filters` | `string?` | Sieve filter expression on `TaskState` or `CreatedAt`. |
 
 **Success response (200)** — the paginated envelope, with the tasks in `items`:
 
@@ -948,4 +953,4 @@ Clients should retry a `429` after `Retry-After` seconds, with jitter. Keys and 
 
 ### Authentication
 
-The API supports opt-in JWT bearer authentication, **disabled by default**. See [Authentication](/fleans/reference/authentication/) for configuration, provider walkthroughs, and client examples.
+The API requires JWT bearer tokens when `Authentication:Authority` is set. Without it the API starts only if you opt out with `Authentication:AllowAnonymous=true`, as the Compose bundle does (or in the `Development` environment), and then accepts anonymous requests. See [Authentication](/fleans/reference/authentication/) for configuration, provider walkthroughs, and client examples.

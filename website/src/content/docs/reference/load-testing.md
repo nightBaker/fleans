@@ -22,7 +22,7 @@ Four scenario scripts live in parallel under `tests/load/scripts/` (k6) and `tes
 
 | Scenario | Purpose | Fixture / process id |
 |----------|---------|----------------------|
-| `linear`   | Pure throughput — `Start → ScriptTask → End`. Measures `/Execution/start` HTTP latency only.        | `load-linear`   |
+| `linear`   | Pure throughput — three script tasks in a row. Measures `/Execution/start` HTTP latency only.        | `load-linear`   |
 | `parallel` | 3-branch fork/join, each branch a `ScriptTask`. Same HTTP-latency surface, more state writes per start. | `load-parallel` |
 | `events`   | Three-phase event-driven loop: start → poll for `waitMessage` → POST `/Execution/message`.          | `load-events`   |
 | `mixed`    | 40 / 30 / 30 weighted blend of the above three.                                                    | (composite)     |
@@ -101,7 +101,7 @@ you run:
 curl -fsSL https://github.com/nightBaker/fleans/archive/refs/tags/v1.0.5-beta.tar.gz \
   | tar -xz --strip-components=2 fleans-1.0.5-beta/tests/load
 cd load
-export K6_TARGET_URL=http://fleans.internal:8080   # the REST API (Compose: fleans-core, Helm: <release>-core or -api)
+export K6_TARGET_URL=http://fleans.internal:8080   # the REST API (Compose: fleans-core, Helm: <fullname>-core or -api)
 ```
 
 **Authentication.** The scripts send no token. Point them at a test cluster that runs with
@@ -116,7 +116,7 @@ on an external task of type `e2e-probe`, so it needs a worker for that type; `lo
 (script tasks only) needs nothing else.
 
 ```bash
-k6 run scripts/setup.js
+k6 run scripts/setup.js      # up to v1.0.5-beta its last check fails after the deploys succeeded: ignore it
 
 # Throughput: a constant start rate; completions and durations come from the read model
 TP_PROCESS=load-linear-10 TP_RATE=100 TP_DURATION=5m k6 run scripts/throughput.js
@@ -127,7 +127,7 @@ psql "$FLEANS_DB" -v process=load-linear-10 \
 k6 run scripts/timers-1m.js
 psql "$FLEANS_DB" -f scripts/timers-1m-lag.sql          # after the due minute has passed
 
-# Signal broadcast to 100 000 waiting instances while linear-10 keeps starting
+# Signal broadcast to 20 000 waiting instances (K6_FANOUT_COUNT) while linear-10 keeps starting
 K6_FANOUT_COUNT=20000 K6_FANOUT_RATE=150 k6 run scripts/signal-fanout.js
 psql "$FLEANS_DB" -f scripts/signal-fanout.sql
 ```
@@ -143,7 +143,7 @@ rates and does this for you against the Compose stack.
 
 | Scenario | Passes when |
 |---|---|
-| `throughput` | `not_finished` is `0` (a no-wait process must complete) and `completed_per_s` keeps up with `TP_RATE`; k6's own thresholds (`thresholds.json`): failed requests under 1 %, start p95 under 2 s |
+| `throughput` | `not_finished` is `0` (a no-wait process must complete) and `completed_per_s` keeps up with `TP_RATE`; k6's own thresholds: failed requests under 1 % and no dropped iterations |
 | `timers-1m` | no timer lost (every armed instance fired) and timer lag p99 under 2 s |
 | `signal-fanout` | no instance left waiting, linear-10 start p99 during the broadcast within 10 % of the one before it, no failed requests |
 
@@ -164,19 +164,11 @@ Issues the load tests surfaced that still apply to the current code:
   Kubernetes with `Fleans:Kubernetes:Enabled=true` (the Helm default) a deleted pod is declared
   dead immediately. For production, also move membership off Redis with
   `clustering.provider=Postgres` — see [Clustering](/fleans/reference/configuration/#clustering-orleans-membership).
-- **Literal-only correlation key.** A message's correlation key is read by stripping a literal
-  `"= "` (equals sign and space) prefix, not by evaluating an expression:
-
-  ```csharp
-  var variableName = messageDef.CorrelationKeyExpression.StartsWith("= ")
-      ? messageDef.CorrelationKeyExpression[2..]
-      : messageDef.CorrelationKeyExpression;
-  ```
-
-  Any key that isn't the exact form `"= variableName"` (`"=requestId"`, `"= request.Id"`,
-  `"= upper(requestId)"`) is looked up as a literal variable name and fails at runtime when no
-  such variable exists. Zeebe-style FEEL expressions do not work; the load-test fixtures use the
-  supported form.
+- **Correlation keys are names, not expressions.** A message's correlation key is one variable
+  name, or a comma-separated list of names, with an optional leading `=`. It is not evaluated:
+  `= upper(requestId)` or `= request.Id` is looked up as a variable of that name and fails at
+  runtime. For keys made of several values see
+  [Correlating by several values](/fleans/guides/message-correlation/#correlating-by-several-values).
 
 ## Archived: v0.1.0 baseline (April 2026)
 

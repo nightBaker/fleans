@@ -4676,8 +4676,8 @@
         <text data-detail="fine" x="315" y="289" class="t-database" font-size="7" text-anchor="middle">Sqlite | Postgres</text>
         </g>
 
-        <g id="node-stream" data-node-id="stream" data-node-label="Streaming" tabindex="0" role="button" aria-label="Focus Streaming, Fleans:Streaming:Provider, 02 / appsettings.json / CLI" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Fleans:Streaming:Provider" data-node-tag="memory | kafka | azurequeue" data-node-context="02 / appsettings.json / CLI">
-          <title>Streaming · Fleans:Streaming:Provider · 02 / appsettings.json / CLI · memory | kafka | azurequeue</title>
+        <g id="node-stream" data-node-id="stream" data-node-label="Streaming" tabindex="0" role="button" aria-label="Focus Streaming, Fleans:Streaming:Provider, 02 / appsettings.json / CLI" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Fleans:Streaming:Provider" data-node-tag="redis | kafka | azurequeue | memory" data-node-context="02 / appsettings.json / CLI">
+          <title>Streaming · Fleans:Streaming:Provider · 02 / appsettings.json / CLI · redis | kafka | azurequeue | memory</title>
           <rect x="240" y="356" width="150" height="58" rx="6" class="c-mask"/>
           <rect x="240" y="356" width="150" height="58" rx="6" class="c-messagebus" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(246 362) scale(0.6875)">
@@ -4688,7 +4688,7 @@
           </g>
           <text data-detail-anchor x="315" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Streaming</text>
           <text data-detail="context" x="315" y="393" class="t-muted" font-size="7" text-anchor="middle">Fleans:Streaming:Provider</text>
-        <text data-detail="fine" x="315" y="403" class="t-messagebus" font-size="7" text-anchor="middle">memory | kafka | azurequeue</text>
+        <text data-detail="fine" x="315" y="403" class="t-messagebus" font-size="7" text-anchor="middle">redis | kafka | azurequeue | memory</text>
         </g>
 
         <g id="node-auth" data-node-id="auth" data-node-label="Authority" tabindex="0" role="button" aria-label="Focus Authority, Authentication:Authority, 02 / appsettings.json / CLI" aria-pressed="false" data-node-kind="security" data-node-sublabel="Authentication:Authority" data-node-tag="OIDC issuer URL" data-node-context="02 / appsettings.json / CLI">
@@ -4756,8 +4756,8 @@
           <text data-detail="context" x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">memory is single-silo only</text>
         </g>
 
-        <g id="node-authFx" data-node-id="authFx" data-node-label="Auth on" tabindex="0" role="button" aria-label="Focus Auth on, API JWT, Web OIDC sign-in, 03 / Startup effect" aria-pressed="false" data-node-kind="security" data-node-sublabel="API JWT, Web OIDC sign-in" data-node-tag="off when unset" data-node-context="03 / Startup effect">
-          <title>Auth on · API JWT, Web OIDC sign-in · 03 / Startup effect · off when unset</title>
+        <g id="node-authFx" data-node-id="authFx" data-node-label="Auth on" tabindex="0" role="button" aria-label="Focus Auth on, API JWT, Web OIDC sign-in, 03 / Startup effect" aria-pressed="false" data-node-kind="security" data-node-sublabel="API JWT, Web OIDC sign-in" data-node-tag="unset: no sign-in" data-node-context="03 / Startup effect">
+          <title>Auth on · API JWT, Web OIDC sign-in · 03 / Startup effect · unset: no sign-in</title>
           <rect x="455" y="470" width="150" height="58" rx="6" class="c-mask"/>
           <rect x="455" y="470" width="150" height="58" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(461 476) scale(0.6875)">
@@ -4766,7 +4766,7 @@
           </g>
           <text data-detail-anchor x="530" y="491" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Auth on</text>
           <text data-detail="context" x="530" y="507" class="t-muted" font-size="7" text-anchor="middle">API JWT, Web OIDC sign-in</text>
-        <text data-detail="fine" x="530" y="517" class="t-security" font-size="7" text-anchor="middle">off when unset</text>
+        <text data-detail="fine" x="530" y="517" class="t-security" font-size="7" text-anchor="middle">unset: no sign-in</text>
         </g>
 
         <g id="node-connFx" data-node-id="connFx" data-node-label="Stores + cluster" tabindex="0" role="button" aria-label="Focus Stores + cluster, event store, Redis clustering, 03 / Startup effect" aria-pressed="false" data-node-kind="database" data-node-sublabel="event store, Redis clustering" data-node-tag="fleans required for Postgres" data-node-context="03 / Startup effect">
