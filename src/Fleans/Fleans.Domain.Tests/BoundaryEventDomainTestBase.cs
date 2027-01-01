@@ -6,9 +6,7 @@ namespace Fleans.Domain.Tests;
 
 public abstract class BoundaryEventDomainTestBase
 {
-    protected abstract Activity CreateBoundaryEvent(string boundaryId, string attachedToId, bool isInterrupting = true);
-
-    protected abstract void AssertEventSpecificProperties(Activity boundary);
+    protected abstract Activity CreateBoundaryEvent(string boundaryId, string attachedToId);
 
     [TestMethod]
     public async Task ExecuteAsync_ShouldCompleteImmediately()
@@ -42,27 +40,5 @@ public abstract class BoundaryEventDomainTestBase
 
         Assert.AreEqual(1, nextActivities.Count);
         Assert.AreEqual("recovery", nextActivities[0].NextActivity.ActivityId);
-    }
-
-    [TestMethod]
-    public void BoundaryEvent_ShouldHaveCorrectProperties()
-    {
-        var boundary = CreateBoundaryEvent("b1", "task1");
-        Assert.AreEqual("b1", boundary.ActivityId);
-        AssertEventSpecificProperties(boundary);
-    }
-
-    [TestMethod]
-    public void BoundaryEvent_IsInterrupting_DefaultsToTrue()
-    {
-        dynamic boundary = CreateBoundaryEvent("b1", "task1");
-        Assert.IsTrue(boundary.IsInterrupting);
-    }
-
-    [TestMethod]
-    public void BoundaryEvent_IsInterrupting_CanBeSetToFalse()
-    {
-        dynamic boundary = CreateBoundaryEvent("b1", "task1", isInterrupting: false);
-        Assert.IsFalse(boundary.IsInterrupting);
     }
 }

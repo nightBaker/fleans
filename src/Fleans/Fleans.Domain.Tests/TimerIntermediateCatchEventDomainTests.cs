@@ -14,4 +14,12 @@ public class TimerIntermediateCatchEventDomainTests : CatchEventDomainTestBase
     protected override WorkflowDefinition CreateDefinition(
         List<Activity> activities, List<SequenceFlow> sequenceFlows)
         => ActivityTestHelper.CreateWorkflowDefinition(activities, sequenceFlows);
+
+    protected override void AssertExecuteCommands(List<IExecutionCommand> commands)
+    {
+        var timerCmd = commands.OfType<RegisterTimerCommand>().Single();
+        Assert.AreEqual(CatchEventId, timerCmd.TimerActivityId);
+        Assert.AreEqual(TimeSpan.FromMinutes(5), timerCmd.DueTime);
+        Assert.IsFalse(timerCmd.IsBoundary);
+    }
 }

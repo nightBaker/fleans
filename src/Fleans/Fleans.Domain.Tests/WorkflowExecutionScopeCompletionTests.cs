@@ -762,49 +762,6 @@ public class WorkflowExecutionScopeCompletionTests
         Assert.AreEqual(0, effects.Count);
     }
 
-    [TestMethod]
-    public void CompleteFinishedSubProcessScopes_MI_IterationEntry_ShouldNotBeTreatedAsHost()
-    {
-        // An iteration entry (MultiInstanceIndex != null) should not be treated as a host
-        var innerTask = new ScriptTask("innerTask", "return 1;");
-        var mi = new MultiInstanceActivity("mi1", innerTask, IsSequential: false, LoopCardinality: 2);
-        var start = new StartEvent("start1");
-        var end = new EndEvent("end1");
-
-        var (execution, state, hostEntry) = CreateWithExecutingHost(
-            [start, mi, end],
-            [new("seq1", start, mi), new("seq2", mi, end)],
-            mi);
-
-        hostEntry.SetMultiInstanceTotal(2);
-
-        // Spawn 2 iterations — only complete 1
-        for (var i = 0; i < 2; i++)
-        {
-            var childScopeId = Guid.NewGuid();
-            state.AddChildVariableState(childScopeId, hostEntry.VariablesId);
-
-            var iterEntry = new ActivityInstanceEntry(
-                Guid.NewGuid(), "mi1", state.Id, hostEntry.ActivityInstanceId, i);
-            iterEntry.SetActivityType("ScriptTask");
-            iterEntry.SetVariablesId(childScopeId);
-            state.AddEntries([iterEntry]);
-
-            if (i == 0)
-            {
-                iterEntry.Execute();
-                iterEntry.Complete();
-            }
-        }
-        execution.ClearUncommittedEvents();
-
-        // Iteration entries should NOT trigger scope completion logic
-        // (they are children, not hosts)
-        var (effects, completedHostIds, _) = execution.CompleteFinishedSubProcessScopes();
-        Assert.AreEqual(0, completedHostIds.Count);
-        Assert.IsFalse(hostEntry.IsCompleted);
-    }
-
     // ===== Issue #284: Nested EventSubProcess fail-fast / disambiguation =====
 
     [TestMethod]

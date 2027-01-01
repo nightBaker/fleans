@@ -271,6 +271,85 @@ public class InstanceMigrationTests
         AssertRejected(Validate(run, Linear(V2, Task("review"), Esp("PT2H"))), MigrationRejectionCodes.EventSubProcessChanged);
     }
 
+    [TestMethod]
+    public void Validate_RunningSubProcessEventSubProcessStartChanges_EventSubProcessChanged()
+    {
+        // Only the sub-process's own listeners differ, so the process-level check cannot catch it
+        SubProcess Sub(string duration) => new("sub")
+        {
+            Activities =
+            [
+                Task("review"),
+                new EventSubProcess("esp")
+                {
+                    Activities = [new TimerStartEvent("espStart", new TimerDefinition(TimerType.Duration, duration)), new EndEvent("espEnd")],
+                    IsInterrupting = false,
+                },
+            ],
+        };
+        var run = Start(Linear(V1, Sub("PT1H")));
+        Wait(run, "sub");
+
+        AssertRejected(Validate(run, Linear(V2, Sub("PT2H"))), MigrationRejectionCodes.EventSubProcessChanged, "sub");
+        Assert.IsEmpty(Validate(run, Linear(V2, Sub("PT1H"))));
+    }
+
+    [TestMethod]
+    public void Validate_CompensableActivityMissingInTheTarget_UnmappedActivity()
+    {
+        // "book" has finished and holds no token, but a later compensation would look it up
+        var run = Start(Linear(V1, Task("review"), Task("book")));
+        Wait(run, "review");
+        var booked = Guid.NewGuid();
+        run.State.AddCompensationSnapshot(new CompletedActivitySnapshot(booked, "book", new ExpandoObject(), 0, null));
+        var target = Linear(V2, Task("review"));
+
+        AssertRejected(Validate(run, target), MigrationRejectionCodes.UnmappedActivity, "book");
+
+        // Once compensated it is never looked up again
+        run.State.MarkSnapshotCompensated(booked);
+        Assert.IsEmpty(Validate(run, target));
+    }
+
+    [TestMethod]
+    public void Validate_CallbackNotAppliedYet_InFlightWork()
+    {
+        var run = Start(Linear(V1, Task("review")));
+        var review = Wait(run, "review");
+        run.State.AddPendingOperation("signal:1", new PendingBoundarySignalFiredPayload("sig", review.ActivityInstanceId));
+
+        AssertRejected(Validate(run, Linear(V2, Task("review"))), MigrationRejectionCodes.InFlightWork);
+    }
+
+    [TestMethod]
+    public void Validate_GatewayEvaluatingItsConditions_InFlightWork()
+    {
+        var run = Start(Linear(V1, new ExclusiveGateway("decide")));
+        var gateway = Wait(run, "decide");
+        run.State.AddConditionSequenceStates(gateway.ActivityInstanceId, ["f2"]);
+
+        AssertRejected(Validate(run, Linear(V2, new ExclusiveGateway("decide"))), MigrationRejectionCodes.InFlightWork, "decide");
+    }
+
+    [TestMethod]
+    public void Validate_SingleBecomesMultiInstance_MultiInstanceChanged()
+    {
+        var run = Start(Linear(V1, Task("review")));
+        Wait(run, "review");
+        var target = Linear(V2, new MultiInstanceActivity("review", Task("review"), IsSequential: false, LoopCardinality: 2));
+
+        AssertRejected(Validate(run, target), MigrationRejectionCodes.MultiInstanceChanged, "review");
+    }
+
+    [TestMethod]
+    public void Validate_ElementMappedToTwoTargets_InvalidMapping()
+    {
+        var run = Start(Linear(V1, Task("review")));
+        var plan = Plan(mappings: [new ActivityMapping("review", "first"), new ActivityMapping("review", "second")]);
+
+        AssertRejected(Validate(run, Linear(V2, Task("first"), Task("second")), plan), MigrationRejectionCodes.InvalidMapping, "review");
+    }
+
     // ── Transition, Apply and replay ─────────────────────────────────────────
 
     [TestMethod]

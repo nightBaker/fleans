@@ -170,4 +170,58 @@ public class ExecutionControllerTests
         // Assert
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
     }
+
+    [TestMethod]
+    public async Task SendMessage_Delivered_Returns200_AndPassesTheWholeRequest()
+    {
+        // Arrange
+        var keys = new Dictionary<string, string> { ["signActionId"] = "7" };
+        _commands.SendMessage("paid", null, Arg.Any<ExpandoObject>(), "ORDER-1", "key-1", keys)
+            .Returns(SendMessageResult.CorrelatedTo(InstanceId));
+
+        // Act
+        var result = await _controller.SendMessage(new SendMessageRequest("paid", null, null, "ORDER-1", "key-1", keys));
+
+        // Assert
+        var response = (SendMessageResponse)Assert.IsInstanceOfType<OkObjectResult>(result).Value!;
+        Assert.IsTrue(response.Delivered);
+        Assert.IsTrue(response.Correlated);
+        CollectionAssert.AreEqual(new[] { InstanceId }, response.WorkflowInstanceIds);
+    }
+
+    [TestMethod]
+    public async Task SendMessage_NobodyWaits_Returns404()
+    {
+        // Arrange
+        _commands.SendMessage(default!, default, default!).ReturnsForAnyArgs(new SendMessageResult(Delivered: false));
+
+        // Act
+        var result = await _controller.SendMessage(new SendMessageRequest("paid", "o-1", null));
+
+        // Assert
+        Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+    }
+
+    [TestMethod]
+    [DataRow(2, false, true, DisplayName = "Delivered to waiting instances")]
+    [DataRow(0, true, true, DisplayName = "Only started an instance")]
+    [DataRow(0, false, false, DisplayName = "Nobody waits and nothing starts")]
+    public async Task SendSignal_Returns404_OnlyWhenNothingReceivedIt(int delivered, bool started, bool found)
+    {
+        // Arrange
+        _commands.SendSignal("alarm").Returns(new SendSignalResult(delivered, started ? [InstanceId] : []));
+
+        // Act
+        var result = await _controller.SendSignal(new SendSignalRequest("alarm"));
+
+        // Assert
+        if (!found)
+        {
+            Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+            return;
+        }
+        var response = (SendSignalResponse)Assert.IsInstanceOfType<OkObjectResult>(result).Value!;
+        Assert.AreEqual(delivered, response.DeliveredCount);
+        Assert.HasCount(started ? 1 : 0, response.WorkflowInstanceIds!);
+    }
 }
