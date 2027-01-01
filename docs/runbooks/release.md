@@ -91,6 +91,7 @@ If the org name on ghcr.io ever changes from a user account to an organization, 
 
 Every release that introduces user-visible changes MUST update the version-pinned guides in the same PR per the existing **Documentation rule**. These reference the *current* tag in download URLs/commands — bumping `v0.1.0-beta` → `v0.2.0` requires a docs sweep:
 
+- `README.md` (bundle download in "Run it")
 - `website/src/content/docs/guides/quick-start.mdx`
 - `website/src/content/docs/guides/self-host-docker-compose.md`
 - `website/src/content/docs/guides/self-host-helm.md`
@@ -99,12 +100,12 @@ Every release that introduces user-visible changes MUST update the version-pinne
 - `website/src/content/docs/guides/writing-custom-tasks.mdx` (`Fleans.ExternalTasks.Sdk --version`)
 - `website/src/content/docs/guides/gitops.md` (`Fleans.Cli --version`)
 - `website/src/content/docs/reference/assistant-backend-contract.md` (`fleans.engineVersion` example)
-- `website/src/content/docs/reference/self-hosting.md` (`PackageReference` versions, `dotnet add package --version` and the verify path)
+- `website/src/content/docs/guides/custom-worker-host.md` (`dotnet add package --version` and the verify path)
 - `website/src/content/docs/reference/load-testing.md` (the `tests/load` tarball of the release)
 
 - `website/src/content/docs/roadmap/v1.md` ("The current release is …")
 
-`grep -rn '<previous-version>' website/src/content/docs` (with and without the leading `v`) to catch any
+`grep -rn '<previous-version>' README.md website/src/content/docs` (with and without the leading `v`) to catch any
 that drifted. Leave the hits that name the old release on purpose — `Since v<previous-version>` notes
 and "on v<previous-version> and earlier" workarounds — and drop a workaround once no supported
 release needs it.

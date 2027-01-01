@@ -1,15 +1,10 @@
 ---
 title: Self-host with the Helm chart
-description: Install Fleans on Kubernetes from a release-asset Helm chart tarball. Walks through download, install, what the chart deploys, values reference, production checklist, security defaults, new releases, and troubleshooting.
+description: Install Fleans on Kubernetes with the release's Helm chart — download, install, chart values, production checklist, troubleshooting.
 ---
 
-The Fleans release pipeline publishes a packaged Helm chart (`fleans-<VER>.tgz`)
-on every `v<SemVer>` tag. This guide walks through the install lifecycle
-against a real Kubernetes cluster: acquire the tarball, install with sane
-defaults, harden for production, move to a new release, and recover from
-common failures. The chart is published only as this GitHub Release asset:
-there is no Helm repository to `helm repo add`, and no OCI registry yet. To
-render plain manifests for GitOps instead, see
+Every GitHub Release has a packaged Helm chart, `fleans-<VER>.tgz`. It is published only there: there is no
+Helm repository to add. To render plain manifests for GitOps instead, see
 [Deployment → Kubernetes](/fleans/reference/deployment/#path-2--kubernetes-raw-manifests-via-helm-template).
 
 ## Prerequisites
@@ -40,39 +35,8 @@ Or via curl:
 curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.5-beta/fleans-1.0.5-beta.tgz
 ```
 
-:::note[OCI publishing is deferred]
-Publishing the chart to an OCI registry (`oci://ghcr.io/nightbaker/charts/fleans`)
-is tracked in [#410](https://github.com/nightBaker/fleans/issues/410). Until
-then, the GitHub-Release-asset path is the supported install vector.
-:::
-
-## Verify the chart and images
-
-The release pipeline signs both the chart tarball (as a blob) and every container image (by manifest digest). Run two checks before `helm install`:
-
-**1. Verify the helm chart tarball.** Download `fleans-1.0.5-beta.tgz`, `fleans-1.0.5-beta.tgz.sig`, and `fleans-1.0.5-beta.tgz.crt` from the same GitHub Release, then:
-
-```bash
-cosign verify-blob \
-  --certificate fleans-1.0.5-beta.tgz.crt \
-  --signature   fleans-1.0.5-beta.tgz.sig \
-  --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  fleans-1.0.5-beta.tgz
-```
-
-**2. Verify each container image.** The chart pulls `fleans-api` (for the `core`, `worker` and `api` Deployments), `fleans-web` and `fleans-mcp`, plus `ghcr.io/nightbaker/fleans-plugins` when `plugins.enabled=true` (released from the separate [fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository). The loop also checks `fleans-worker`, which the chart does not use but the Compose bundle does:
-
-```bash
-for SVC in api web worker mcp; do
-  cosign verify \
-    --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
-    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    ghcr.io/nightbaker/fleans-$SVC:1.0.5-beta
-done
-```
-
-For production Kubernetes installs, the recommended enforcement is the Sigstore Policy Controller (`policy.sigstore.dev/v1beta1 ClusterImagePolicy`) or Kyverno's `verifyImages`/`verifyManifests` rules.
+The chart and the images are signed; to check the signatures before you install, see
+[Verify the chart and images](#verify-the-chart-and-images).
 
 ## 2. Quick install
 
@@ -635,6 +599,34 @@ helm rollback fleans <REVISION> -n fleans
 - **HPA fights Orleans placement.** Orleans grains stick to silos; an HPA
   scaling Core or Worker silos in/out can churn placement. Set
   `core.replicas` / `worker.replicas` explicitly for stable workloads.
+
+## Verify the chart and images
+
+The release pipeline signs both the chart tarball (as a blob) and every container image (by manifest digest). Run two checks before `helm install`:
+
+**1. Verify the helm chart tarball.** Download `fleans-1.0.5-beta.tgz`, `fleans-1.0.5-beta.tgz.sig`, and `fleans-1.0.5-beta.tgz.crt` from the same GitHub Release, then:
+
+```bash
+cosign verify-blob \
+  --certificate fleans-1.0.5-beta.tgz.crt \
+  --signature   fleans-1.0.5-beta.tgz.sig \
+  --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  fleans-1.0.5-beta.tgz
+```
+
+**2. Verify each container image.** The chart pulls `fleans-api` (for the `core`, `worker` and `api` Deployments), `fleans-web` and `fleans-mcp`, plus `ghcr.io/nightbaker/fleans-plugins` when `plugins.enabled=true` (released from the separate [fleans-plugins](https://github.com/nightBaker/fleans-plugins) repository). The loop also checks `fleans-worker`, which the chart does not use but the Compose bundle does:
+
+```bash
+for SVC in api web worker mcp; do
+  cosign verify \
+    --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    ghcr.io/nightbaker/fleans-$SVC:1.0.5-beta
+done
+```
+
+For production Kubernetes installs, the recommended enforcement is the Sigstore Policy Controller (`policy.sigstore.dev/v1beta1 ClusterImagePolicy`) or Kyverno's `verifyImages`/`verifyManifests` rules.
 
 ## See also
 
