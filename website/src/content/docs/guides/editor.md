@@ -3,13 +3,33 @@ title: BPMN Editor
 description: Multi-tab BPMN editor in the Admin UI — palette, structure, validation hints, context menus, XML mode, and deploy.
 ---
 
-The Admin UI ships with an embedded BPMN editor (powered by [bpmn-js](https://bpmn.io/toolkit/bpmn-js/))
-that lets you open several diagrams at once, switch between them without losing work,
-and deploy any open diagram as a new process version.
+Draw a process in the browser, try it in a simulation, and deploy it. You can keep several diagrams open in
+tabs.
 
-Open it at `/editor` on the admin UI — <http://localhost:8080/editor> with the
+Open the editor at `/editor` on the admin UI — <http://localhost:8080/editor> with the
 [Compose bundle](/fleans/guides/self-host-docker-compose/). `/editor/{processKey}` opens the latest
 version of a deployed process.
+
+## Draw and deploy a process
+
+1. Click **New Diagram**, or **Import BPMN** to open a `.bpmn` or `.xml` file. To change a deployed process,
+   click **Edit** on its row on the **Workflows** page.
+2. Click the process ID in the toolbar and give it a name. This is the `WorkflowId` you use to start it over
+   REST, and the label of the tab.
+3. Drag elements from **Elements** on the left onto the canvas and connect them. Not sure which one? See
+   [Choosing a task type and gateway](/fleans/guides/choosing-elements/).
+4. Select an element and fill in its properties in the **Inspector** on the right.
+5. Look at **Validation** on the left and fix the errors it lists.
+6. Switch to **Simulation** to try the flow without deploying it.
+7. Click **Deploy**, check the dialog, and click **Deploy** again. Each changed diagram becomes a new version.
+
+To start the process, use **Start** on the [Workflows page](/fleans/guides/instances/#workflows-page) or
+[`POST /Execution/start`](/fleans/reference/api/#post-executionstart).
+
+<figure class="arch-diagram" style="--arch-ratio: 580 / 718; max-width: 620px; margin-inline: auto">
+  <iframe data-arch-src="/fleans/diagrams/editor-deploy.html" src="/fleans/diagrams/editor-deploy.html?embed=1" title="BPMN editor deploy sequence" loading="lazy"></iframe>
+  <figcaption>Open a diagram in a tab, edit it with tabs saved to localStorage, then deploy it to create a new process version and clear the tab's dirty flag. <a href="/fleans/diagrams/editor-deploy.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
+</figure>
 
 ## Layout
 
@@ -225,65 +245,15 @@ unapplied edits, switching tabs, New Diagram, Import and Deploy are disabled so 
 XML doesn't parse, the editor stays in XML mode with the parser's error and the diagram keeps its last
 good state. **Download XML** in XML mode downloads the text exactly as shown.
 
-## Why tabs?
+## Tabs
 
-Most real workflows are built as a family of processes — a parent plus a handful of
-called children, or a set of variants that share conventions. Jumping between them by
-opening and closing the single-diagram editor page forced constant context switches
-and made accidentally losing in-progress edits easy.
-
-Tabs solve that: each diagram you open stays in a tab until you explicitly close it,
-unsaved changes are flagged, and the browser warns you if you try to leave with dirty
-tabs. Tabs also survive a page refresh — they are persisted to the browser's
-`localStorage` (key `fleans.editor.tabs.v1`).
-
-## How to use it
-
-<figure class="arch-diagram" style="--arch-ratio: 580 / 718; max-width: 620px; margin-inline: auto">
-  <iframe data-arch-src="/fleans/diagrams/editor-deploy.html" src="/fleans/diagrams/editor-deploy.html?embed=1" title="BPMN editor deploy sequence" loading="lazy"></iframe>
-  <figcaption>Open a diagram in a tab, edit it with tabs saved to localStorage, then deploy it to create a new process version and clear the tab's dirty flag. <a href="/fleans/diagrams/editor-deploy.html" target="_blank" rel="noopener">Open interactive diagram ↗</a></figcaption>
-</figure>
-
-### Open a diagram
-
-You can open a diagram in a new tab three ways:
-
-1. **New Diagram** — button in the editor toolbar, creates a blank canvas in a fresh tab.
-2. **Import BPMN** — button in the editor toolbar, opens a file picker and imports
-   the selected `.bpmn` / `.xml` file into a new tab.
-3. **From the Workflows list** — clicking **Edit** on a workflow row in `/workflows` opens that
-   version's BPMN XML in a new tab. If the same `(processKey, version)` is already
-   open, the existing tab is activated instead of duplicated.
-
-### Switch, close, and dirty indicator
-
-- **Click a tab** to switch to it. The editor saves the outgoing tab's XML into memory,
-  then loads the incoming tab's XML.
-- **Click the `×`** on a tab to close it. If the tab has unsaved changes (indicated by
-  the `●` dirty dot next to the label), you'll be asked to confirm before discarding.
-- **The editor never shows zero tabs** — closing the last one falls back to a fresh
-  blank diagram.
-- **Deploying a tab** clears its dirty flag, because the deployed XML becomes the
-  new "last saved" snapshot for that tab.
-
-### Limit
-
-You can keep up to **10 tabs** open at once. Attempting to open an 11th shows an
-error bar (*"Tab limit reached (10). Close a tab to open another."*) and is a no-op.
-This cap keeps browser memory use bounded — `bpmn-js` diagrams are cheap in localStorage,
-but each live in-memory tab also carries its most recent XML snapshot.
-
-### Persistence
-
-- Tabs are saved to `localStorage` under `fleans.editor.tabs.v1` after every mutation
-  (open / close / switch / dirty flip / deploy / process-ID rename).
-- On reload, the editor restores every tab with its last-known XML and re-activates
-  whichever tab was active. The URL parameter (`/editor/{processKey}`) still takes
-  precedence — it opens that workflow on top of the restored set (or activates it
-  if already open).
-- Persistence is per-browser, not per-user — tabs do **not** roam across devices.
-- `beforeunload` shows the browser's standard "unsaved changes" warning whenever
-  any tab is dirty.
+- **Click a tab** to switch to it. Opening a version that is already open switches to its tab.
+- **A `●` next to the name** means changes that are not deployed. Closing such a tab asks you to confirm, and
+  the browser warns you before you leave the page. Deploying clears the mark.
+- **Up to 10 tabs** can be open. An 11th shows *Tab limit reached (10). Close a tab to open another.*
+- **Tabs survive a page reload.** They are stored in this browser (`localStorage`, key
+  `fleans.editor.tabs.v1`), not on the server: you don't see them on another device.
+- **Closing the last tab** opens a blank diagram.
 
 ## Diagram style
 
@@ -328,17 +298,11 @@ What the instance page shows next to the diagram is described in [Workflows and 
 Colours set on an element by another modeler (for example Camunda Modeler's colour picker) are kept
 and override the scheme.
 
-## Best practice
+## Tips
 
-- Open a **parent CallActivity process and its child in separate tabs** before
-  wiring `input`/`output` mappings. Swapping between tabs lets you verify both
-  sides of the contract without losing either diagram.
-- **Deploy before closing.** The dirty dot makes an unsaved tab obvious, but it's
-  easier to never produce one — deploy a stable version as soon as you're happy
-  with edits, then keep iterating.
-- **Name your process ID first.** The tab label follows the process ID, so a
-  meaningful ID gives you a recognizable tab without the auto-generated
-  `Untitled-N` label.
+- Open a **parent process and the process it calls in two tabs** before you write `input`/`output` mappings,
+  so you can check both sides.
+- **Deploy before you close a tab.** Undeployed changes live only in this browser.
 
 ## Known limitations
 

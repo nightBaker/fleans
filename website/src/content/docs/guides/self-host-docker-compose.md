@@ -1,14 +1,11 @@
 ---
 title: Self-host with Docker Compose
-description: Install Fleans from a release-asset Docker Compose bundle. Walks through download, run, .env, overrides, persistence, upgrade, and troubleshooting.
+description: Run Fleans on one host with the release's Docker Compose bundle — download, start, change settings, use your own PostgreSQL, fix common problems.
 ---
 
-The Fleans release pipeline publishes a Docker Compose bundle on every
-`v<SemVer>` tag. This guide walks through the full lifecycle of a Compose-based
-deployment: acquire the artifact, run the stack, tune `.env`, back up state,
-and move to a new release. For the ports each process uses, reverse-proxy
-patterns and running the images without the bundle, see
-[Deployment](/fleans/reference/deployment/).
+Every GitHub Release has a Docker Compose bundle that runs the whole stack on one host. First time with
+Fleans? The [Quick Start](/fleans/guides/quick-start/) uses the same bundle and also shows how to deploy and
+start a process.
 
 ## Prerequisites
 
@@ -25,41 +22,21 @@ patterns and running the images without the bundle, see
 
 ## 1. Download the release bundle
 
-The release workflow attaches `docker-compose-v<VER>.zip` to every GitHub
-Release. Download it via the `gh` CLI:
+With the `gh` CLI:
 
 ```bash
 gh release download v1.0.5-beta --repo nightBaker/fleans -p 'docker-compose-*.zip'
 ```
 
-Or, without the `gh` CLI, fetch the asset directly:
+Or with `curl`:
 
 ```bash
 curl -LO https://github.com/nightBaker/fleans/releases/download/v1.0.5-beta/docker-compose-v1.0.5-beta.zip
 ```
 
-:::note[Future-tag references]
-The literal `v1.0.5-beta` above is the release this guide was written for. Substitute the
-current release tag from the [releases page](https://github.com/nightBaker/fleans/releases) when
-you run these commands.
-:::
-
-## Verify the images the bundle pulls
-
-The compose bundle itself is just declarative YAML — its bytes aren't signed. The substantive supply-chain risk lives in the four container images the YAML references; those images ARE signed by the release pipeline using cosign keyless signing (Sigstore Fulcio CA). Verify each image before `docker compose up`:
-
-```bash
-for SVC in api web worker mcp; do
-  cosign verify \
-    --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
-    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    ghcr.io/nightbaker/fleans-$SVC:1.0.5-beta
-done
-```
-
-Each `cosign verify` exits 0 and prints a JSON object containing a `Bundle` block with `tlogEntries` proving the signature was logged to the public Rekor transparency log.
-
-`docker compose pull` does NOT verify signatures, and Docker Content Trust does not check cosign keyless signatures. To enforce them, run `cosign verify` (above) before every `docker compose up`, pin the verified images by digest in `.env` (`FLEANS_CORE_IMAGE=ghcr.io/nightbaker/fleans-api@sha256:…`), or, on Kubernetes, use an admission controller (Kyverno or the Sigstore policy controller).
+For another version, replace `v1.0.5-beta` with a tag from the
+[releases page](https://github.com/nightBaker/fleans/releases). The container images are signed; to check
+the signatures before you start, see [Verify the images](#verify-the-images-optional).
 
 ## 2. Run the stack
 
@@ -76,16 +53,10 @@ docker compose up -d
 docker compose ps
 ```
 
-`init-env.sh` runs once per installation. The bundle is a public download, so it carries no
-passwords: the script writes a random `ORLEANS_REDIS_PASSWORD` and `POSTGRES_PASSWORD` (192 bits
-each) into `.env` on your machine and restricts the file to your user. Without them
-`docker compose up` stops with an error that starts with `required variable` and names
-`ORLEANS_REDIS_PASSWORD` or `POSTGRES_PASSWORD` (whichever Compose checks first), followed by the
-bundle's hint `is not set. Run ./init-env.sh once before the first docker compose up`.
- Running
-the script again keeps the passwords it finds. To choose your own, write them into `.env`
-instead; use letters and digits only, because the same value goes into connection strings and a
-Redis URL.
+Run `init-env.sh` once per installation. It writes random Redis and PostgreSQL passwords into `.env`;
+without them `docker compose up` stops with `required variable … is not set`. Running it again keeps the
+passwords it finds. To choose your own, write `ORLEANS_REDIS_PASSWORD` and `POSTGRES_PASSWORD` into `.env`
+yourself, with letters and digits only.
 
 :::note[Bundles up to v1.0.0-beta]
 The `v1.0.0-beta` bundle and older ones have no `init-env.sh`: their `.env` ships with passwords
@@ -130,6 +101,22 @@ Check health from the host — the images have no `curl` inside:
 curl -fsS http://localhost:8081/health   # fleans-core
 curl -fsS http://localhost:8080/health   # fleans-management
 ```
+
+### Everyday commands
+
+Run them in the bundle's directory.
+
+| To | Run |
+| --- | --- |
+| See what is running | `docker compose ps` |
+| Follow the engine's log | `docker compose logs -f fleans-core` |
+| Apply a change in `.env` or the override file | `docker compose up -d` |
+| Stop, and keep everything | `docker compose stop` |
+| Start again | `docker compose up -d` |
+| Delete everything, including the database | `docker compose down -v` |
+
+Use `stop`, not `down`, for a pause: `down` also drops the Redis data, and with it the waiting timers
+([why](#4-persistence-and-scaling)).
 
 ### The bundled telemetry dashboard
 
@@ -254,8 +241,7 @@ moved with an override alone. There is no stream
 pub-sub state to lose: subscriptions are implicit only.
 **Never** wipe Postgres without a backup.
 
-`docker compose down -v` removes the Postgres volume. Use `docker compose down`
-(without `-v`) to stop the stack while preserving state.
+`docker compose down -v` also removes the Postgres volume.
 
 ### Scaling
 
@@ -346,8 +332,24 @@ recreates only the services whose settings changed.
 - **Linux SELinux permission denied on a bind mount you added.** Add the `:Z`
   suffix to the bind-mount path (e.g. `./backups:/backups:Z`) to relabel it.
 
-For the components and ports each service uses, see
-[Deployment](/fleans/reference/deployment/).
+## Verify the images (optional)
+
+The release pipeline signs the four container images with cosign (keyless, Sigstore). `docker compose pull`
+does not check signatures. To check them, run this before `docker compose up`:
+
+```bash
+for SVC in api web worker mcp; do
+  cosign verify \
+    --certificate-identity-regexp "https://github.com/nightBaker/fleans/.github/workflows/release.yml@refs/tags/v.*" \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    ghcr.io/nightbaker/fleans-$SVC:1.0.5-beta
+done
+```
+
+Each command exits `0` when the signature is valid.
+
+To make sure the verified images are the ones that run, pin them by digest in `.env`
+(`FLEANS_CORE_IMAGE=ghcr.io/nightbaker/fleans-api@sha256:…`). The bundle's zip file itself is not signed.
 
 ## See also
 

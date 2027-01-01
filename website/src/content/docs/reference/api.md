@@ -5,9 +5,42 @@ sidebar:
   order: 1
 ---
 
-All paths below are relative to the API base URL. The examples use `http://localhost:8081`, where the [Quick Start](/fleans/guides/quick-start/) Compose bundle serves the API (the admin UI is on `http://localhost:8080`); on your own deployment, use its API host instead.
+The examples use `http://localhost:8081`, the API address of the [Quick Start](/fleans/guides/quick-start/) bundle.
+On your own deployment, use its API host.
 
-Request bodies are JSON; property names in requests are case-insensitive (`WorkflowId` and `workflowId` both work). Responses use camelCase property names (`workflowInstanceId`), and paginated responses wrap their rows in `items`. Endpoints are grouped by controller: `/Definitions/*` (deploy, disable, enable, list), `/Execution/*` (start, message, signal, complete-activity, fail-activity, evaluate-conditions), `/Instances/*` (state, purge, migrate), `/UserTasks/*`, `/Deployments/*` (deployment requests) and `/custom-tasks/*` (the custom-task catalog). With authentication on, each endpoint also needs a role (`admin`, `operator`, `user` or `deployer`; Next release: also `starter` or `viewer`) — see [Authorization (roles)](/fleans/reference/authorization/#api-endpoints). The old `/Workflow/*` prefix was removed when the controller was split (see [PR #614](https://github.com/nightBaker/fleans/pull/614)) and now returns `404`.
+## The calls you need most
+
+```bash
+# Deploy a process (needs jq to put the file into JSON)
+jq -Rs '{BpmnXml: .}' my-process.bpmn | curl -X POST http://localhost:8081/Definitions/deploy \
+  -H "Content-Type: application/json" -d @-
+
+# Start an instance, with variables
+curl -X POST http://localhost:8081/Execution/start -H "Content-Type: application/json" \
+  -d '{"WorkflowId":"my-process","Variables":{"orderId":"42"}}'
+
+# See where an instance is
+curl http://localhost:8081/Instances/<workflowInstanceId>/state
+
+# Send a message to the instance that waits for it
+curl -X POST http://localhost:8081/Execution/message -H "Content-Type: application/json" \
+  -d '{"MessageName":"payment-received","CorrelationKey":"42"}'
+
+# List the waiting user tasks, then complete one
+curl http://localhost:8081/UserTasks
+curl -X POST http://localhost:8081/UserTasks/<activityInstanceId>/claim -H "Content-Type: application/json" \
+  -d '{"UserId":"alice"}'
+curl -X POST http://localhost:8081/UserTasks/<activityInstanceId>/complete -H "Content-Type: application/json" \
+  -d '{"UserId":"alice","Variables":{"approved":true}}'
+```
+
+With sign-in on, add `-H "Authorization: Bearer <token>"` to each call. Each endpoint also needs a
+[role](/fleans/reference/authorization/#api-endpoints).
+
+## All endpoints
+
+- Requests are JSON. Property names are case-insensitive: `WorkflowId` and `workflowId` both work.
+- Responses use camelCase. Paginated responses put their rows in `items`.
 
 | Endpoint | Method | Body |
 |---|---|---|
@@ -510,7 +543,7 @@ User-task endpoints expose the human-in-the-loop lifecycle of `<bpmn:userTask>` 
 | POST | `/UserTasks/{activityInstanceId}/fail`     | Mutation | `ErrorMessage` (required), `ErrorCode` | `user`; the user holding the claim, or `operator` | `200 OK` |
 | POST | `/UserTasks/{activityInstanceId}/cancel`   | Mutation | `Reason` (optional) | `operator` | `200 OK` |
 
-The role column applies with API-level JWT bearer auth, which is opt-in for the entire API — see [Authentication](/fleans/reference/authentication/#quick-start) and [Authorization (roles)](/fleans/reference/authorization/). With auth disabled every role check allows everyone, and the `UserId` field in claim/complete bodies is trusted as the acting user. With JWT auth enabled, the acting user comes from the token's `Authentication:UserIdClaim` claim. The body `UserId` is then optional, and a value that differs from the token is rejected with `403`.
+The role column applies with API-level JWT bearer auth, which is opt-in for the entire API — see [Authentication](/fleans/reference/authentication/#turn-on-sign-in) and [Authorization (roles)](/fleans/reference/authorization/). With auth disabled every role check allows everyone, and the `UserId` field in claim/complete bodies is trusted as the acting user. With JWT auth enabled, the acting user comes from the token's `Authentication:UserIdClaim` claim. The body `UserId` is then optional, and a value that differs from the token is rejected with `403`.
 
 #### Error response shapes
 
