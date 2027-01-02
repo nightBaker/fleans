@@ -600,7 +600,8 @@ GET /UserTasks?assignee=alice&candidateGroup=approvers&page=1&pageSize=20&sorts=
       "claimedBy": null,
       "taskState": "Created",
       "createdAt": "2026-05-03T10:30:00+00:00",
-      "expectedOutputVariables": ["approved"]
+      "expectedOutputVariables": ["approved"],
+      "processDefinitionKey": "order-process"
     }
   ],
   "totalCount": 1,

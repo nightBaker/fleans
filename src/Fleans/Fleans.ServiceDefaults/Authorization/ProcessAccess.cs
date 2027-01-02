@@ -88,6 +88,20 @@ public sealed partial class ProcessAccess
     /// <summary>Logs at startup whether this host reads process roles.</summary>
     public void LogStartup() => LogProcessRoles(_enabled, _claim);
 
+    /// <summary>
+    /// Logs a <c>403</c>: the caller named a process outside their scope. The response does not say
+    /// whether the process exists.
+    /// </summary>
+    public void LogRefused(ClaimsPrincipal user, string operation, string processDefinitionKey) =>
+        LogProcessRefused(operation, processDefinitionKey, FleansAuthorizationExtensions.ClientOf(user));
+
+    /// <summary>
+    /// Logs a <c>404</c> given to a caller limited to some processes: the id is unknown or belongs to
+    /// another process. The caller cannot tell which, and neither does the log.
+    /// </summary>
+    public void LogNotFound(ClaimsPrincipal user, string operation, Guid id) =>
+        LogIdNotInScope(operation, id, FleansAuthorizationExtensions.ClientOf(user));
+
     private static bool TryParseGrant(
         string value, [NotNullWhen(true)] out string? role, [NotNullWhen(true)] out string? key)
     {
@@ -123,4 +137,12 @@ public sealed partial class ProcessAccess
     [LoggerMessage(EventId = 14802, Level = LogLevel.Warning,
         Message = "Process role '{Grant}' in claim {Claim} grants nothing: expected role:key with a role of admin, operator, viewer, starter, deployer or debugger, and a key that is exact, a prefix ending in '*', or '*'")]
     private partial void LogInvalidGrant(string grant, string claim);
+
+    [LoggerMessage(EventId = 14803, Level = LogLevel.Warning,
+        Message = "{Operation} refused: process '{ProcessDefinitionKey}' is outside the process roles of client {Client}")]
+    private partial void LogProcessRefused(string operation, string processDefinitionKey, string? client);
+
+    [LoggerMessage(EventId = 14804, Level = LogLevel.Information,
+        Message = "{Operation}: {Id} is unknown or outside the process roles of client {Client}")]
+    private partial void LogIdNotInScope(string operation, Guid id, string? client);
 }

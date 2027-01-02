@@ -1,6 +1,6 @@
 # Process-scoped roles: grant a role for some processes only
 
-**Status:** in progress (delivery step 1 of 4 done) · **Date:** 2026-12-25 · **Issue:** [#1269](https://github.com/nightBaker/fleans/issues/1269)
+**Status:** in progress (delivery steps 1 and 2 of 4 done) · **Date:** 2026-12-25 · **Issue:** [#1269](https://github.com/nightBaker/fleans/issues/1269)
 
 ## Problem
 
@@ -140,6 +140,8 @@ An endpoint nobody converted answers `403` to a process role.
 `IWorkflowQueryService`, `IWorkflowCommandService`, `IInstanceMigrationService` and
 `ICompensationLogService` methods that touch a process take a required `ProcessScope` — no default
 value, so a missed call site does not compile. Engine-internal callers pass `ProcessScope.All`.
+The user-task commands are the exception: the controller first reads the task within the scope, and the
+instance id it passes on comes from that row.
 
 `All` returns before any lookup or predicate, so callers with global roles run the same queries as
 today.
@@ -153,8 +155,9 @@ today.
 - **Definition, deploy request, start-event registration:** the row has the key.
 - **Deploy:** the key in the submitted BPMN, checked after parsing.
 
-Lists filter in SQL: equality or `IN` for exact keys, `StartsWith` for prefixes. The predicate is
-built by one helper in `Fleans.Persistence`. There are no grain calls per row.
+Lists filter in SQL: equality or `IN` for exact keys, a substring comparison for prefixes. Not
+`StartsWith`: EF makes it a `LIKE`, which ignores case on SQLite, so `orders-*` would open `Orders-1`.
+The predicate is built by one helper in `Fleans.Persistence`. There are no grain calls per row.
 
 ### User tasks
 
@@ -219,8 +222,9 @@ as not found: the report carries the source definition id, which would otherwise
 ### Logging and storage
 
 - At startup each host logs whether process roles are on, and the claim name.
-- A refusal by scope logs the operation, the process key and the client id at `Warning`. The caller
-  only sees the `403` or `404`.
+- A `403` by scope logs the operation, the process key and the client id at `Warning`. A `404` to a
+  caller with process roles logs the operation, the id and the client id at `Information`: an id that
+  does not exist looks the same, so it is not a sign of misuse.
 - New columns on `UserTasks`, `MessageSubscriptions`, `SignalSubscriptions` and
   `MessageDeduplications`: a Postgres migration, and a fresh database for existing setups (pre-1.0).
 - The journal is unchanged.
@@ -273,7 +277,8 @@ Each PR is safe to merge alone: the switch is off, and what is not converted ref
 
 1. **Foundation** (done): `ProcessScope`, `ProcessAccess`, the policy table, the switch, and process keys on
    subscriptions, user tasks and deduplication records, with the migration.
-2. **Reads and user tasks** in REST, and lifecycle events.
+2. **Reads and user tasks** (done) in REST, and lifecycle events. The Admin UI and MCP pass
+   `ProcessScope.All` until step 4, behind their global policies.
 3. **Writes** in REST: start, messages, signals, conditions, activities, deploy, disable/enable,
    migrate.
 4. **MCP and Admin UI**, then the user documentation.

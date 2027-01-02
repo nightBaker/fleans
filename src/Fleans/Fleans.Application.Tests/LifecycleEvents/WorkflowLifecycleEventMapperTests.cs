@@ -95,10 +95,13 @@ public class WorkflowLifecycleEventMapperTests
         var evt = new WorkflowLifecycleEvent(LifecycleEventType.UserTaskCreated, instanceId, "p", null, null, default, 1);
 
         // Act + Assert
-        Assert.IsTrue(new LifecycleEventFilter([]).Matches(evt));
-        Assert.IsTrue(new LifecycleEventFilter([LifecycleEventType.UserTaskCreated], "p", instanceId).Matches(evt));
-        Assert.IsFalse(new LifecycleEventFilter([LifecycleEventType.WorkflowCompleted]).Matches(evt));
-        Assert.IsFalse(new LifecycleEventFilter([], WorkflowId: "other").Matches(evt));
-        Assert.IsFalse(new LifecycleEventFilter([], WorkflowInstanceId: Guid.NewGuid()).Matches(evt));
+        Assert.IsTrue(new LifecycleEventFilter([], ProcessScope.All).Matches(evt));
+        Assert.IsTrue(new LifecycleEventFilter([LifecycleEventType.UserTaskCreated], ProcessScope.All, "p", instanceId).Matches(evt));
+        Assert.IsFalse(new LifecycleEventFilter([LifecycleEventType.WorkflowCompleted], ProcessScope.All).Matches(evt));
+        Assert.IsFalse(new LifecycleEventFilter([], ProcessScope.All, WorkflowId: "other").Matches(evt));
+        Assert.IsTrue(new LifecycleEventFilter([], new ProcessScope(false, ["p"], [])).Matches(evt));
+        Assert.IsFalse(new LifecycleEventFilter([], new ProcessScope(false, ["other"], ["P"])).Matches(evt));
+        Assert.IsFalse(new LifecycleEventFilter([], new ProcessScope(false, ["other"], []), WorkflowInstanceId: instanceId).Matches(evt));
+        Assert.IsFalse(new LifecycleEventFilter([], ProcessScope.All, WorkflowInstanceId: Guid.NewGuid()).Matches(evt));
     }
 }

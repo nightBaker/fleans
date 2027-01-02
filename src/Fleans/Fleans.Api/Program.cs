@@ -257,8 +257,8 @@ else if (string.IsNullOrWhiteSpace(builder.Configuration["Authentication:UserIdC
     app.Logger.LogUserIdClaimDefault();
 if (authEnabled)
     app.Services.GetRequiredService<ProcessAccess>().LogStartup();
-// Lifecycle-event subscribers see every instance's user tasks and outcomes (#1166).
-app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireViewer);
+// Lifecycle-event subscribers see the user tasks and outcomes of the processes they may view (#1166, #1269).
+app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireViewerOfProcess);
 app.MapDefaultEndpoints();
 
 app.Run();

@@ -109,7 +109,7 @@ public class MultiInstanceCompletionTests : WorkflowTestBase
         var instanceId = instance.GetPrimaryKey();
         var running = await WaitForCondition(instanceId, s => ActiveUserTasks(s).Count == 2);
         var tasks = ActiveUserTasks(running);
-        var pending = await QueryService.GetPendingUserTasks("john", null, new PageRequest(1, 100));
+        var pending = await QueryService.GetPendingUserTasks("john", null, new PageRequest(1, 100), ProcessScope.All);
         Assert.AreEqual(2, pending.Items.Count(t => t.WorkflowInstanceId == instanceId), "both iterations are in john's task list");
 
         // Act — complete the first: the host keeps waiting
@@ -124,7 +124,7 @@ public class MultiInstanceCompletionTests : WorkflowTestBase
         // Assert
         var done = await WaitForCondition(instanceId, s => s.IsCompleted);
         CollectionAssert.Contains(done.CompletedActivityIds, "end");
-        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId)).Count);
+        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId, ProcessScope.All)).Count);
     }
 
     // --- helpers ---

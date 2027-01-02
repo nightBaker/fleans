@@ -54,7 +54,7 @@ public static class WorkflowTools
         try
         {
             var request = new PageRequest(page, pageSize, sorts, filters);
-            var result = await queryService.GetAllProcessDefinitions(request);
+            var result = await queryService.GetAllProcessDefinitions(request, ProcessScope.All);
             return JsonSerializer.Serialize(result, JsonOptions);
         }
         catch (Exception ex)

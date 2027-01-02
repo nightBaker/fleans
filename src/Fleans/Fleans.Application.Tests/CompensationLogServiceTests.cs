@@ -43,7 +43,7 @@ public class CompensationLogServiceTests : WorkflowTestBase
         await WaitForCondition(instanceId, s => s.IsCompleted, timeoutMs: 5000);
 
         // Act
-        var entries = await Service.GetCompensationLog(instanceId);
+        var entries = await Service.GetCompensationLog(instanceId, ProcessScope.All);
 
         // Assert
         Assert.AreEqual(0, entries.Count, "CompensationLog should be empty when no compensable activity ran");
@@ -86,7 +86,7 @@ public class CompensationLogServiceTests : WorkflowTestBase
         await WaitForCondition(instanceId, s => s.IsCompleted, timeoutMs: 10000);
 
         // Act
-        var entries = await Service.GetCompensationLog(instanceId);
+        var entries = await Service.GetCompensationLog(instanceId, ProcessScope.All);
 
         // Assert
         Assert.AreEqual(2, entries.Count, "Both compensable activities should be in the log");
@@ -156,7 +156,7 @@ public class CompensationLogServiceTests : WorkflowTestBase
         await WaitForCondition(instanceId, s => s.IsCompleted, timeoutMs: 10000);
 
         // Act
-        var entries = await Service.GetCompensationLog(instanceId);
+        var entries = await Service.GetCompensationLog(instanceId, ProcessScope.All);
 
         // Assert
         Assert.AreEqual(1, entries.Count, "Exactly one compensable activity ran in the nested scope");

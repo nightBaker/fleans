@@ -1,3 +1,4 @@
+using Fleans.Application.LifecycleEvents.Grpc;
 using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Authorization;
 
@@ -15,6 +16,7 @@ public static class ApiAuthorizationExtensions
         this IServiceCollection services, IConfiguration configuration, bool authEnabled)
     {
         var builder = services.AddFleansRolePolicies(configuration, authEnabled);
+        services.AddSingleton<ILifecycleEventAccess, LifecycleEventAccess>();
         if (authEnabled)
         {
             builder.SetFallbackPolicy(new AuthorizationPolicyBuilder()

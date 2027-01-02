@@ -34,7 +34,7 @@ public class BusinessIdTests : WorkflowTestBase
 
         await WaitForProjection(instanceId);
         var filtered = await QueryService.GetInstancesByKey(
-            "biz-simple", new PageRequest(Filters: "BusinessId==ORDER-1"));
+            "biz-simple", new PageRequest(Filters: "BusinessId==ORDER-1"), ProcessScope.All);
         Assert.HasCount(1, filtered.Items);
         Assert.AreEqual(instanceId, filtered.Items[0].InstanceId);
         Assert.AreEqual("ORDER-1", filtered.Items[0].BusinessId);
@@ -191,8 +191,8 @@ public class BusinessIdTests : WorkflowTestBase
         await WaitForProjection(match, other);
 
         // Act
-        var byKey = await QueryService.GetInstancesByKey("biz-meta", new PageRequest(), "ACME, Inc|42");
-        var byVersion = await QueryService.GetInstancesByKeyAndVersion("biz-meta", 1, new PageRequest(), "ACME, Inc|42");
+        var byKey = await QueryService.GetInstancesByKey("biz-meta", new PageRequest(), ProcessScope.All, "ACME, Inc|42");
+        var byVersion = await QueryService.GetInstancesByKeyAndVersion("biz-meta", 1, new PageRequest(), ProcessScope.All, "ACME, Inc|42");
 
         // Assert
         Assert.AreEqual(match, byKey.Items.Single().InstanceId);
@@ -209,7 +209,7 @@ public class BusinessIdTests : WorkflowTestBase
 
         // Act + Assert — a 400 at the API instead of an empty page
         await Assert.ThrowsAsync<ArgumentException>(
-            () => QueryService.GetInstancesByKey("biz-filter-invalid", new PageRequest(), businessId));
+            () => QueryService.GetInstancesByKey("biz-filter-invalid", new PageRequest(), ProcessScope.All, businessId));
     }
 
     [TestMethod]
@@ -225,7 +225,7 @@ public class BusinessIdTests : WorkflowTestBase
         // Assert
         Assert.AreNotEqual(first, second);
         await WaitForProjection(first, second);
-        var page = await QueryService.GetInstancesByKey("biz-dup", new PageRequest(Filters: "BusinessId==ORDER-DUP"));
+        var page = await QueryService.GetInstancesByKey("biz-dup", new PageRequest(Filters: "BusinessId==ORDER-DUP"), ProcessScope.All);
         Assert.AreEqual(2, page.TotalCount);
     }
 

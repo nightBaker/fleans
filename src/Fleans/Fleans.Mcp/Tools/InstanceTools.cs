@@ -25,7 +25,7 @@ public static class InstanceTools
 
         try
         {
-            var snapshot = await queryService.GetStateSnapshot(id);
+            var snapshot = await queryService.GetStateSnapshot(id, ProcessScope.All);
             if (snapshot is null)
                 throw new McpException($"Workflow instance not found: {instanceId}");
 
@@ -56,7 +56,7 @@ public static class InstanceTools
         try
         {
             var request = new PageRequest(page, pageSize, sorts, filters);
-            var result = await queryService.GetInstancesByKey(processDefinitionKey, request, businessId);
+            var result = await queryService.GetInstancesByKey(processDefinitionKey, request, ProcessScope.All, businessId);
             return JsonSerializer.Serialize(result, JsonOptions);
         }
         catch (Exception ex)

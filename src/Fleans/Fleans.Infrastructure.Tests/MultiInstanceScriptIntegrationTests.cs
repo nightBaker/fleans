@@ -308,12 +308,12 @@ public class MultiInstanceScriptIntegrationTests
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)
         {
-            var snapshot = await _queryService.GetStateSnapshot(instanceId);
+            var snapshot = await _queryService.GetStateSnapshot(instanceId, ProcessScope.All);
             if (snapshot is not null && snapshot.IsCompleted)
                 return snapshot;
             await Task.Delay(100);
         }
-        return await _queryService.GetStateSnapshot(instanceId);
+        return await _queryService.GetStateSnapshot(instanceId, ProcessScope.All);
     }
 
     private async Task<Application.QueryModels.InstanceStateSnapshot?> PollForNoActiveActivities(
@@ -322,12 +322,12 @@ public class MultiInstanceScriptIntegrationTests
         var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
         while (DateTime.UtcNow < deadline)
         {
-            var snapshot = await _queryService.GetStateSnapshot(instanceId);
+            var snapshot = await _queryService.GetStateSnapshot(instanceId, ProcessScope.All);
             if (snapshot is not null && snapshot.ActiveActivities.Count == 0)
                 return snapshot;
             await Task.Delay(100);
         }
-        return await _queryService.GetStateSnapshot(instanceId);
+        return await _queryService.GetStateSnapshot(instanceId, ProcessScope.All);
     }
 
     private class SiloConfigurator : ISiloConfigurator

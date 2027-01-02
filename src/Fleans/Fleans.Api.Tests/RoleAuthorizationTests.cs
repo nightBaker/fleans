@@ -61,61 +61,72 @@ public class RoleAuthorizationTests
     private static readonly string[] AllRoles =
         [FleansRoles.User, FleansRoles.Operator, FleansRoles.Admin, FleansRoles.Deployer, FleansRoles.Debugger, FleansRoles.Worker, FleansRoles.Starter, FleansRoles.Viewer];
 
+    /// <summary>What an endpoint does with a role granted for some processes only (#1269).</summary>
+    private enum ProcessRoles
+    {
+        /// <summary>Refuses it: the endpoint needs the global role.</summary>
+        None,
+        /// <summary>The request names process <c>k</c>: <c>403</c> unless the role covers it.</summary>
+        ByKey,
+        /// <summary>Names an id or nothing: lets the role in, and shows only its processes.</summary>
+        Filtered,
+    }
+
     /// <summary>Every API endpoint and the roles that may call it.</summary>
-    private static readonly (string Method, string Path, string[] Allowed)[] Matrix =
+    private static readonly (string Method, string Path, string[] Allowed, ProcessRoles Process)[] Matrix =
     [
         // Tasklist — user and above.
-        ("GET", "/UserTasks", UserUp),
-        ("GET", $"/UserTasks/{Id}", UserUp),
-        ("POST", $"/UserTasks/{Id}/claim", UserUp),
-        ("POST", $"/UserTasks/{Id}/unclaim", UserUp),
-        ("POST", $"/UserTasks/{Id}/complete", UserUp),
-        ("POST", $"/UserTasks/{Id}/fail", UserUp),
-        ("POST", $"/UserTasks/{Id}/cancel", OperatorUp),
+        ("GET", "/UserTasks", UserUp, ProcessRoles.Filtered),
+        ("GET", $"/UserTasks/{Id}", UserUp, ProcessRoles.Filtered),
+        ("POST", $"/UserTasks/{Id}/claim", UserUp, ProcessRoles.Filtered),
+        ("POST", $"/UserTasks/{Id}/unclaim", UserUp, ProcessRoles.Filtered),
+        ("POST", $"/UserTasks/{Id}/complete", UserUp, ProcessRoles.Filtered),
+        ("POST", $"/UserTasks/{Id}/fail", UserUp, ProcessRoles.Filtered),
+        ("POST", $"/UserTasks/{Id}/cancel", OperatorUp, ProcessRoles.Filtered),
 
         // Starting work (#1268) — starter, operator or admin; nothing else is open to starter.
-        ("POST", "/Execution/start", StarterUp),
-        ("POST", "/Execution/message", StarterUp),
-        ("POST", "/Execution/signal", StarterUp),
+        ("POST", "/Execution/start", StarterUp, ProcessRoles.None),
+        ("POST", "/Execution/message", StarterUp, ProcessRoles.None),
+        ("POST", "/Execution/signal", StarterUp, ProcessRoles.None),
 
         // Instance lifecycle — operator and above.
-        ("POST", "/Execution/evaluate-conditions", OperatorUp),
-        ("POST", "/Execution/complete-activity", OperatorUp),
-        ("POST", "/Execution/fail-activity", OperatorUp),
+        ("POST", "/Execution/evaluate-conditions", OperatorUp, ProcessRoles.None),
+        ("POST", "/Execution/complete-activity", OperatorUp, ProcessRoles.None),
+        ("POST", "/Execution/fail-activity", OperatorUp, ProcessRoles.None),
 
         // Read access (#1267) — viewer, operator or admin; nothing else is open to viewer.
-        ("GET", $"/Execution/{Id}/activities/{Id}/variables", ViewerUp),
-        ("GET", $"/Instances/{Id}/state", ViewerUp),
-        ("GET", "/Definitions", ViewerUp),
-        ("GET", "/Definitions/latest?keys=k", ViewerUp),
-        ("GET", "/Definitions/k/instances", ViewerUp),
-        ("GET", "/Definitions/k/1/instances", ViewerUp),
-        ("GET", "/Definitions/k/versions/1/migration-preview", ViewerUp),
-        ("GET", "/custom-tasks", ViewerUp),
-        ("GET", "/custom-tasks/t", ViewerUp),
-        ("GET", "/Deployments/requests", ViewerUp),
-        ("GET", $"/Deployments/requests/{Id}", ViewerUp),
-        ("GET", $"/Deployments/requests/{Id}/bpmn", ViewerUp),
+        ("GET", $"/Execution/{Id}/activities/{Id}/variables", ViewerUp, ProcessRoles.Filtered),
+        ("GET", $"/Instances/{Id}/state", ViewerUp, ProcessRoles.Filtered),
+        ("GET", "/Definitions", ViewerUp, ProcessRoles.Filtered),
+        ("GET", "/Definitions/latest?keys=k", ViewerUp, ProcessRoles.ByKey),
+        ("GET", "/Definitions/k/instances", ViewerUp, ProcessRoles.ByKey),
+        ("GET", "/Definitions/k/1/instances", ViewerUp, ProcessRoles.ByKey),
+        ("GET", "/Definitions/k/versions/1/migration-preview", ViewerUp, ProcessRoles.ByKey),
+        ("GET", "/custom-tasks", ViewerUp, ProcessRoles.None),
+        ("GET", "/custom-tasks/t", ViewerUp, ProcessRoles.None),
+        ("GET", "/Deployments/requests", ViewerUp, ProcessRoles.Filtered),
+        ("GET", $"/Deployments/requests/{Id}", ViewerUp, ProcessRoles.Filtered),
+        ("GET", $"/Deployments/requests/{Id}/bpmn", ViewerUp, ProcessRoles.Filtered),
 
-        ("GRPC", GrpcLifecycleSubscribe, ViewerUp),
+        ("GRPC", GrpcLifecycleSubscribe, ViewerUp, ProcessRoles.Filtered),
 
         // External-task workers (#1168) — worker, operator or admin; nothing else is open to worker.
-        ("GRPC", GrpcCompleteTask, WorkerUp),
+        ("GRPC", GrpcCompleteTask, WorkerUp, ProcessRoles.None),
 
         // Deploy — deployer or admin; the rest of definition and cluster management — admin only.
-        ("POST", "/Definitions/deploy", Deploy),
-        ("POST", "/Definitions/disable", AdminOnly),
-        ("POST", "/Definitions/enable", AdminOnly),
-        ("POST", "/Instances/purge", AdminOnly),
-        ("POST", $"/Instances/{Id}/migrate", AdminOnly),
-        ("POST", "/Instances/migrate", AdminOnly),
-        ("PUT", "/custom-tasks/t/allowed-processes", AdminOnly),
+        ("POST", "/Definitions/deploy", Deploy, ProcessRoles.None),
+        ("POST", "/Definitions/disable", AdminOnly, ProcessRoles.None),
+        ("POST", "/Definitions/enable", AdminOnly, ProcessRoles.None),
+        ("POST", "/Instances/purge", AdminOnly, ProcessRoles.None),
+        ("POST", $"/Instances/{Id}/migrate", AdminOnly, ProcessRoles.None),
+        ("POST", "/Instances/migrate", AdminOnly, ProcessRoles.None),
+        ("PUT", "/custom-tasks/t/allowed-processes", AdminOnly, ProcessRoles.None),
         // Submitting deploys at once when no approvals are required, so it is a deploy.
-        ("POST", "/Deployments/requests", Deploy),
-        ("POST", $"/Deployments/requests/{Id}/withdraw", Deploy),
-        ("POST", $"/Deployments/requests/{Id}/approve", AdminOnly),
-        ("POST", $"/Deployments/requests/{Id}/reject", AdminOnly),
-        ("POST", $"/Deployments/requests/{Id}/retry", AdminOnly),
+        ("POST", "/Deployments/requests", Deploy, ProcessRoles.None),
+        ("POST", $"/Deployments/requests/{Id}/withdraw", Deploy, ProcessRoles.None),
+        ("POST", $"/Deployments/requests/{Id}/approve", AdminOnly, ProcessRoles.None),
+        ("POST", $"/Deployments/requests/{Id}/reject", AdminOnly, ProcessRoles.None),
+        ("POST", $"/Deployments/requests/{Id}/retry", AdminOnly, ProcessRoles.None),
     ];
 
     private WebApplication? _app;
@@ -144,7 +155,7 @@ public class RoleAuthorizationTests
         var failures = new List<string>();
 
         // Act
-        foreach (var (method, path, allowedRoles) in Matrix)
+        foreach (var (method, path, allowedRoles, _) in Matrix)
         {
             using var response = await SendAsync(client, method, path, token);
             var allowed = allowedRoles.Contains(role);
@@ -158,6 +169,74 @@ public class RoleAuthorizationTests
     }
 
     [TestMethod]
+    [DataRow(FleansRoles.Admin)]
+    [DataRow(FleansRoles.Operator)]
+    [DataRow(FleansRoles.Viewer)]
+    [DataRow(FleansRoles.Starter)]
+    [DataRow(FleansRoles.Deployer)]
+    [DataRow(FleansRoles.Debugger)]
+    public async Task EachProcessRole_OpensOnlyTheEndpointsThatCheckTheProcess(string role)
+    {
+        // Arrange — one grant that covers process `k` of the paths, one that does not
+        var client = await StartAsync(authEnabled: true, processRoles: true);
+        var failures = new List<string>();
+
+        // Act
+        foreach (var (grant, coversKey) in new[] { ($"{role}:k", true), ($"{role}:K*", false) })
+        {
+            var token = Token((ProcessAccess.DefaultClaim, grant));
+            foreach (var (method, path, allowedRoles, process) in Matrix)
+            {
+                using var response = await SendAsync(client, method, path, token);
+                var allowed = process != ProcessRoles.None && allowedRoles.Contains(role)
+                    && (coversKey || process != ProcessRoles.ByKey);
+                var forbidden = response.StatusCode == HttpStatusCode.Forbidden;
+                if (response.StatusCode == HttpStatusCode.Unauthorized || allowed == forbidden)
+                    failures.Add($"{method} {path} as {grant}: {(int)response.StatusCode} (expected {(allowed ? "allowed" : "403")})");
+            }
+        }
+
+        // Assert
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
+    }
+
+    [TestMethod]
+    public async Task ProcessRolesOff_GrantNothing()
+    {
+        // Arrange
+        var client = await StartAsync(authEnabled: true);
+        var token = Token((ProcessAccess.DefaultClaim, "admin:*"));
+
+        // Act + Assert
+        foreach (var (method, path, _, _) in Matrix)
+        {
+            using var response = await SendAsync(client, method, path, token);
+            Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode, $"{method} {path}");
+        }
+    }
+
+    [TestMethod]
+    public async Task Subscribe_ToAProcessOutsideTheGrants_IsPermissionDenied()
+    {
+        // Arrange — workflow_id = "k"
+        var client = await StartAsync(authEnabled: true, processRoles: true);
+        using var request = new HttpRequestMessage(HttpMethod.Post, GrpcLifecycleSubscribe)
+        {
+            Content = new ByteArrayContent([0, 0, 0, 0, 3, 0x1A, 1, (byte)'k']) { Headers = { ContentType = new MediaTypeHeaderValue("application/grpc-web") } },
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token((ProcessAccess.DefaultClaim, "viewer:other")));
+
+        // Act
+        using var response = await client.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+
+        // Assert — PermissionDenied is 7; a refusal before the first message may come in headers or trailers
+        var status = response.Headers.TryGetValues("grpc-status", out var values) ? values.Single() : body;
+        StringAssert.Contains(status, "7");
+        Assert.DoesNotContain("grpc-status: 0", body);
+    }
+
+    [TestMethod]
     public async Task DeployerPlusOperator_GetsTheUnionOfBoth()
     {
         // Arrange — capability roles add to the hierarchy rather than replace it.
@@ -165,7 +244,7 @@ public class RoleAuthorizationTests
         var token = Token(("roles", FleansRoles.Operator), ("roles", FleansRoles.Deployer));
 
         // Act + Assert
-        foreach (var (method, path, allowedRoles) in Matrix)
+        foreach (var (method, path, allowedRoles, _) in Matrix)
         {
             using var response = await SendAsync(client, method, path, token);
             var allowed = allowedRoles.Contains(FleansRoles.Operator) || allowedRoles.Contains(FleansRoles.Deployer);
@@ -187,7 +266,7 @@ public class RoleAuthorizationTests
         var token = Token(("roles", "guest"), ("groups", "managers"));
 
         // Act + Assert
-        foreach (var (method, path, _) in Matrix)
+        foreach (var (method, path, _, _) in Matrix)
         {
             using var response = await SendAsync(client, method, path, token);
             Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode, $"{method} {path}");
@@ -201,7 +280,7 @@ public class RoleAuthorizationTests
         var client = await StartAsync(authEnabled: true);
 
         // Act + Assert
-        foreach (var (method, path, _) in Matrix)
+        foreach (var (method, path, _, _) in Matrix)
         {
             using var response = await SendAsync(client, method, path, token: null);
             Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode, $"{method} {path}");
@@ -243,7 +322,7 @@ public class RoleAuthorizationTests
         var client = await StartAsync(authEnabled: false);
 
         // Act + Assert
-        foreach (var (method, path, _) in Matrix)
+        foreach (var (method, path, _, _) in Matrix)
         {
             using var response = await SendAsync(client, method, path, token: null);
             Assert.IsFalse(response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
@@ -273,13 +352,14 @@ public class RoleAuthorizationTests
             "every controller action must have a row in the matrix (and the docs' role matrix)");
     }
 
-    private async Task<HttpClient> StartAsync(bool authEnabled, string? roleClaim = null)
+    private async Task<HttpClient> StartAsync(bool authEnabled, string? roleClaim = null, bool processRoles = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Authentication:RoleClaim"] = roleClaim,
+            [ProcessAccess.EnabledKey] = processRoles.ToString(),
         });
 
         if (authEnabled)
@@ -330,7 +410,7 @@ public class RoleAuthorizationTests
         _app.UseGrpcWeb(new GrpcWebOptions { DefaultEnabled = true });
         _app.MapControllers();
         _app.MapGrpcService<ExternalTaskWorkerGrpcService>().RequireAuthorization(FleansPolicies.RequireWorker);
-        _app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireViewer);
+        _app.MapGrpcService<WorkflowLifecycleEventsGrpcService>().RequireAuthorization(FleansPolicies.RequireViewerOfProcess);
         await _app.StartAsync();
         return _app.GetTestClient();
     }

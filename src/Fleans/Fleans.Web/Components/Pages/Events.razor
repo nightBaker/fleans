@@ -341,12 +341,12 @@
     }
 
     private GridItemsProvider<T> Provider<T>(
-        Func<PageRequest, string?, CancellationToken, Task<PagedResult<T>>> query) => async request =>
+        Func<PageRequest, ProcessScope, string?, CancellationToken, Task<PagedResult<T>>> query) => async request =>
     {
         try
         {
             var page = new PageRequest(Page: request.StartIndex / PageSize + 1, PageSize: PageSize);
-            var result = await query(page, search, request.CancellationToken);
+            var result = await query(page, ProcessScope.All, search, request.CancellationToken);
             return GridItemsProviderResult.From(result.Items.ToList(), result.TotalCount);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

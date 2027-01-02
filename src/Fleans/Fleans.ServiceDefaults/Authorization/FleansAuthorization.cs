@@ -170,6 +170,16 @@ public static class FleansAuthorizationExtensions
             && roles.Contains(c.Value, StringComparer.Ordinal));
     }
 
+    /// <summary>The caller's client id, or its subject when the token names no client; <c>null</c> for neither.</summary>
+    public static string? ClientOf(ClaimsPrincipal user) =>
+        FirstClaim(user, "client_id", "azp", "appid") ?? SubjectOf(user);
+
+    /// <summary>The caller's subject (<c>sub</c>), or <c>null</c>.</summary>
+    public static string? SubjectOf(ClaimsPrincipal user) => FirstClaim(user, "sub", ClaimTypes.NameIdentifier);
+
+    private static string? FirstClaim(ClaimsPrincipal user, params string[] types) =>
+        types.Select(type => user.FindFirst(type)?.Value).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
     /// <summary>Opt-out of <see cref="EnsureAuthenticationOrOptOut"/>: run without authentication on purpose.</summary>
     public const string AllowAnonymousKey = "Authentication:AllowAnonymous";
 

@@ -11,7 +11,9 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Fleans.Api.Controllers
 {
-    [Authorize(Policy = FleansPolicies.RequireUser)]
+    // The caller's own work — tasks assigned or offered to them — is not limited by process: it needs
+    // the global `user` role. A process operator (#1269) handles every task of their processes instead.
+    [Authorize(Policy = FleansPolicies.RequireUserOfProcess)]
     [ApiController]
     [Route("[controller]")]
     public partial class UserTasksController : ControllerBase
@@ -21,7 +23,7 @@ namespace Fleans.Api.Controllers
         private readonly IWorkflowQueryService _workflowQueryService;
         private readonly IUserGroupResolver _userGroupResolver;
         private readonly IUserIdResolver _userIdResolver;
-        private readonly IAuthorizationService _authorization;
+        private readonly ProcessAccess _access;
 
         public UserTasksController(
             ILogger<UserTasksController> logger,
@@ -29,9 +31,9 @@ namespace Fleans.Api.Controllers
             IWorkflowQueryService workflowQueryService,
             IUserGroupResolver userGroupResolver,
             IUserIdResolver userIdResolver,
-            IAuthorizationService authorization)
+            ProcessAccess access)
         {
-            _authorization = authorization;
+            _access = access;
             _logger = logger;
             _commandService = commandService;
             _workflowQueryService = workflowQueryService;
@@ -50,8 +52,11 @@ namespace Fleans.Api.Controllers
             [FromQuery] string? filters = null)
         {
             // A caller without the operator role sees only their own work: tasks assigned or
-            // offered to them, or offered to one of their groups.
-            if (!await IsOperator())
+            // offered to them, or offered to one of their groups. An operator of some processes sees
+            // those processes' tasks, and their own work in any process when they ask for it: one
+            // path per request, because an OR of the two would miss the task indexes (#1222).
+            var scope = OperatorScope;
+            if (scope.IsNone)
             {
                 if (!TryResolveUserId(Guid.Empty, assignee, out var userId, out var rejection))
                     return rejection;
@@ -60,10 +65,15 @@ namespace Fleans.Api.Controllers
                     assignee = userId;
                 else if (!_userGroupResolver.Resolve(HttpContext, null).Contains(candidateGroup, StringComparer.Ordinal))
                     return Forbidden("candidateGroup must be one of the caller's groups");
+                scope = ProcessScope.All;
+            }
+            else if (!scope.IsAll && UserScope.IsAll && IsOwnWork(assignee, candidateGroup))
+            {
+                scope = ProcessScope.All;
             }
 
             var request = new PageRequest(page, pageSize, sorts, filters);
-            var result = await _workflowQueryService.GetPendingUserTasks(assignee, candidateGroup, request);
+            var result = await _workflowQueryService.GetPendingUserTasks(assignee, candidateGroup, request, scope);
             return Ok(result);
         }
 
@@ -71,12 +81,13 @@ namespace Fleans.Api.Controllers
         [HttpGet("{activityInstanceId:guid}", Name = "GetTask")]
         public async Task<IActionResult> GetTask(Guid activityInstanceId)
         {
-            var task = await _workflowQueryService.GetUserTask(activityInstanceId);
+            var scope = UserScope;
+            var task = await _workflowQueryService.GetUserTask(activityInstanceId, scope);
             if (task == null)
-                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+                return TaskNotFound(scope, nameof(GetTask), activityInstanceId);
 
-            if (!await IsOperator() && !CanSee(task))
-                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+            if (!IsOperatorOf(task) && !CanSee(task))
+                return TaskNotFound(scope, nameof(GetTask), activityInstanceId);
 
             return Ok(task);
         }
@@ -89,9 +100,10 @@ namespace Fleans.Api.Controllers
             if (!TryResolveUserId(activityInstanceId, request.UserId, out var userId, out var rejection))
                 return rejection;
 
-            var task = await _workflowQueryService.GetUserTask(activityInstanceId);
+            var scope = UserScope;
+            var task = await _workflowQueryService.GetUserTask(activityInstanceId, scope);
             if (task == null)
-                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+                return TaskNotFound(scope, nameof(ClaimTask), activityInstanceId);
 
             try
             {
@@ -110,11 +122,12 @@ namespace Fleans.Api.Controllers
         [HttpPost("{activityInstanceId:guid}/unclaim", Name = "UnclaimTask")]
         public async Task<IActionResult> UnclaimTask(Guid activityInstanceId)
         {
-            var task = await _workflowQueryService.GetUserTask(activityInstanceId);
+            var scope = UserScope;
+            var task = await _workflowQueryService.GetUserTask(activityInstanceId, scope);
             if (task == null)
-                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+                return TaskNotFound(scope, nameof(UnclaimTask), activityInstanceId);
 
-            if (!await HoldsClaimOrIsOperator(task))
+            if (!HoldsClaimOrIsOperator(task))
                 return Forbidden("Only the user holding the claim or an operator can release this task");
 
             LogUserTaskUnclaim(activityInstanceId);
@@ -129,9 +142,10 @@ namespace Fleans.Api.Controllers
             if (!TryResolveUserId(activityInstanceId, request?.UserId, out var userId, out var rejection))
                 return rejection;
 
-            var task = await _workflowQueryService.GetUserTask(activityInstanceId);
+            var scope = UserScope;
+            var task = await _workflowQueryService.GetUserTask(activityInstanceId, scope);
             if (task == null)
-                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+                return TaskNotFound(scope, nameof(CompleteTask), activityInstanceId);
 
             var variables = VariableConverter.ToExpandoObject(request?.Variables);
 
@@ -155,15 +169,16 @@ namespace Fleans.Api.Controllers
             if (request == null || string.IsNullOrWhiteSpace(request.ErrorMessage))
                 return BadRequest(new ErrorResponse("ErrorMessage is required"));
 
-            var task = await _workflowQueryService.GetUserTask(activityInstanceId);
+            var scope = UserScope;
+            var task = await _workflowQueryService.GetUserTask(activityInstanceId, scope);
             if (task == null)
             {
-                if (await _workflowQueryService.UserTaskExists(activityInstanceId))
+                if (await _workflowQueryService.UserTaskExists(activityInstanceId, scope))
                     return Ok();
-                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+                return TaskNotFound(scope, nameof(FailTask), activityInstanceId);
             }
 
-            if (!await HoldsClaimOrIsOperator(task))
+            if (!HoldsClaimOrIsOperator(task))
                 return Forbidden("Only the user holding the claim or an operator can fail this task");
 
             LogUserTaskFail(activityInstanceId, request.ErrorCode);
@@ -172,17 +187,18 @@ namespace Fleans.Api.Controllers
             return Ok();
         }
 
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireOperatorOfProcess)]
         [EnableRateLimiting("task-operation")]
         [HttpPost("{activityInstanceId:guid}/cancel", Name = "CancelTask")]
         public async Task<IActionResult> CancelTask(Guid activityInstanceId, [FromBody] CancelTaskRequest? request)
         {
-            var task = await _workflowQueryService.GetUserTask(activityInstanceId);
+            var scope = OperatorScope;
+            var task = await _workflowQueryService.GetUserTask(activityInstanceId, scope);
             if (task == null)
             {
-                if (await _workflowQueryService.UserTaskExists(activityInstanceId))
+                if (await _workflowQueryService.UserTaskExists(activityInstanceId, scope))
                     return Ok();
-                return NotFound(new ErrorResponse($"User task '{activityInstanceId}' not found"));
+                return TaskNotFound(scope, nameof(CancelTask), activityInstanceId);
             }
 
             LogUserTaskCancel(activityInstanceId);
@@ -191,12 +207,31 @@ namespace Fleans.Api.Controllers
         }
 
         // With authentication off every policy allows everyone, so nothing below restricts a caller.
-        private async Task<bool> IsOperator() =>
-            (await _authorization.AuthorizeAsync(User, FleansPolicies.RequireOperator)).Succeeded;
+        private ProcessScope OperatorScope => _access.ScopeOf(User, FleansPolicies.RequireOperator);
 
-        private async Task<bool> HoldsClaimOrIsOperator(UserTaskResponse task)
+        /// <summary>All processes with the global <c>user</c> role, else those the caller is an operator of.</summary>
+        private ProcessScope UserScope => _access.ScopeOf(User, FleansPolicies.RequireUser);
+
+        private bool IsOperatorOf(UserTaskResponse task) => OperatorScope.Contains(task.ProcessDefinitionKey);
+
+        // A task of another process answers as an unknown id does.
+        private IActionResult TaskNotFound(ProcessScope scope, string operation, Guid activityInstanceId) =>
+            this.NotFoundIn(_access, scope, operation, activityInstanceId, $"User task '{activityInstanceId}' not found");
+
+        private bool IsOwnWork(string? assignee, string? candidateGroup)
         {
-            if (await IsOperator())
+            if (assignee is null)
+                return candidateGroup is not null
+                    && _userGroupResolver.Resolve(HttpContext, null).Contains(candidateGroup, StringComparer.Ordinal);
+
+            var caller = _userIdResolver.Resolve(HttpContext, null);
+            return caller.Status == UserIdResolutionStatus.Resolved
+                && string.Equals(assignee, caller.UserId, StringComparison.Ordinal);
+        }
+
+        private bool HoldsClaimOrIsOperator(UserTaskResponse task)
+        {
+            if (IsOperatorOf(task))
                 return true;
 
             var caller = _userIdResolver.Resolve(HttpContext, null);

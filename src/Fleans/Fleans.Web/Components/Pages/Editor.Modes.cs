@@ -1,3 +1,4 @@
+using Fleans.Application;
 using Fleans.Application.QueryModels;
 using Microsoft.JSInterop;
 
@@ -161,7 +162,7 @@ public partial class Editor
         try
         {
             var page = await QueryService.GetProcessDefinitionGroups(
-                new PageRequest(Page: 1, PageSize: 1, Filters: $"ProcessDefinitionKey=={key}"));
+                new PageRequest(Page: 1, PageSize: 1, Filters: $"ProcessDefinitionKey=={key}"), ProcessScope.All);
             historyVersions = page.Items.FirstOrDefault()?.Versions
                 .OrderByDescending(v => v.Version)
                 .ToList() ?? [];
@@ -190,7 +191,7 @@ public partial class Editor
         historyError = null;
         try
         {
-            var xml = await QueryService.GetBpmnXmlByKeyAndVersion(key, version);
+            var xml = await QueryService.GetBpmnXmlByKeyAndVersion(key, version, ProcessScope.All);
             if (string.IsNullOrEmpty(xml))
             {
                 historyError = $"v{version} has no stored BPMN.";

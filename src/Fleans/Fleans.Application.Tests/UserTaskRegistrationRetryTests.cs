@@ -39,7 +39,7 @@ public abstract class UserTaskRegistrationFaultTestBase : WorkflowTestBase
         Assert.IsFalse(waiting.IsCompleted);
         var taskId = waiting.ActiveActivities.Single(a => a.ActivityId == "approval").ActivityInstanceId;
         Assert.AreEqual(expectedWrites, FaultyUserTaskStorage.WriteAttemptsFor(Cluster, taskId));
-        var registered = await QueryService.GetUserTask(taskId);
+        var registered = await QueryService.GetUserTask(taskId, ProcessScope.All);
         Assert.IsNotNull(registered, "The task must be persisted despite the injected failures.");
         Assert.AreEqual("alice", registered.Assignee);
 

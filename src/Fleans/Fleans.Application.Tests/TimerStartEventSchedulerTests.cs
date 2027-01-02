@@ -126,7 +126,7 @@ public class TimerStartEventSchedulerTests : WorkflowTestBase
         while (DateTime.UtcNow < deadline)
         {
             var page = await QueryService.GetInstancesByKey(
-                "sub-minute-cycle", new Fleans.Application.QueryModels.PageRequest(1, 20, null, null));
+                "sub-minute-cycle", new Fleans.Application.QueryModels.PageRequest(1, 20, null, null), ProcessScope.All);
             count = page.TotalCount;
             if (count >= 2) break;
             await Task.Delay(200);

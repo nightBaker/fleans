@@ -23,7 +23,7 @@ public class InstancesControllerTests
     {
         _purge = Substitute.For<IWorkflowInstancePurgeService>();
         _migration = Substitute.For<IInstanceMigrationService>();
-        _controller = new InstancesController(Substitute.For<IWorkflowQueryService>(), _purge, _migration);
+        _controller = new InstancesController(Substitute.For<IWorkflowQueryService>(), _purge, _migration, TestProcessAccess.AuthOff);
     }
 
     [TestMethod]

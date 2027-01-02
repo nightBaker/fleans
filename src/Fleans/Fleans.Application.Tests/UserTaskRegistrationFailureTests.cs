@@ -48,7 +48,7 @@ public class UserTaskRegistrationFailureTests : WorkflowTestBase
         StringAssert.Contains(failed.ErrorState.Message, "user task storage unavailable");
         Assert.IsFalse(snapshot.CompletedActivities.Any(a => a.ActivityId == "end"));
         Assert.AreEqual(hasErrorBoundary, snapshot.CompletedActivities.Any(a => a.ActivityId == "recovered"));
-        Assert.IsNull(await QueryService.GetUserTask(failed.ActivityInstanceId));
+        Assert.IsNull(await QueryService.GetUserTask(failed.ActivityInstanceId, ProcessScope.All));
     }
 
     private sealed class RegistrationFailureFilter : IIncomingGrainCallFilter

@@ -28,19 +28,22 @@ namespace Fleans.Api.Controllers
         private readonly IWorkflowQueryService _queryService;
         private readonly IUserIdResolver _userIdResolver;
         private readonly IUserGroupResolver _userGroupResolver;
+        private readonly ProcessAccess _access;
 
         public DeploymentsController(
             ILogger<DeploymentsController> logger,
             IWorkflowCommandService commandService,
             IWorkflowQueryService queryService,
             IUserIdResolver userIdResolver,
-            IUserGroupResolver userGroupResolver)
+            IUserGroupResolver userGroupResolver,
+            ProcessAccess access)
         {
             _logger = logger;
             _commandService = commandService;
             _queryService = queryService;
             _userIdResolver = userIdResolver;
             _userGroupResolver = userGroupResolver;
+            _access = access;
         }
 
         [EnableRateLimiting("workflow-mutation")]
@@ -62,34 +65,37 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("requests", Name = "ListDeploymentRequests")]
         public async Task<IActionResult> List([FromQuery] DeploymentRequestStatus? status = null, [FromQuery] int limit = 100)
         {
-            var requests = await _queryService.GetDeploymentRequests(status, Math.Clamp(limit, 1, 500));
+            var requests = await _queryService.GetDeploymentRequests(
+                _access.ScopeOf(User, FleansPolicies.RequireViewer), status, Math.Clamp(limit, 1, 500));
             return Ok(requests.Select(ToDto).ToList());
         }
 
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("requests/{requestId:guid}", Name = "GetDeploymentRequest")]
         public async Task<IActionResult> Get(Guid requestId)
         {
-            var request = await _queryService.GetDeploymentRequest(requestId);
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            var request = await _queryService.GetDeploymentRequest(requestId, scope);
             if (request is null)
-                return NotFound(new ErrorResponse($"Deployment request '{requestId}' not found"));
+                return this.NotFoundIn(_access, scope, nameof(Get), requestId, $"Deployment request '{requestId}' not found");
             return Ok(ToDto(request));
         }
 
         /// <summary>The submitted BPMN XML, for reviewing what will be deployed.</summary>
         [EnableRateLimiting("read")]
-        [Authorize(Policy = FleansPolicies.RequireViewer)]
+        [Authorize(Policy = FleansPolicies.RequireViewerOfProcess)]
         [HttpGet("requests/{requestId:guid}/bpmn", Name = "GetDeploymentRequestBpmn")]
         public async Task<IActionResult> GetBpmn(Guid requestId)
         {
-            var request = await _queryService.GetDeploymentRequest(requestId);
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
+            var request = await _queryService.GetDeploymentRequest(requestId, scope);
             if (request is null)
-                return NotFound(new ErrorResponse($"Deployment request '{requestId}' not found"));
+                return this.NotFoundIn(_access, scope, nameof(GetBpmn), requestId, $"Deployment request '{requestId}' not found");
             return Content(request.BpmnXml, "application/xml");
         }
 

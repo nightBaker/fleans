@@ -1226,7 +1226,7 @@
             pendingWorkflow = workflow;
             deployProcessKey = workflow.WorkflowId;
 
-            var maxVersion = await QueryService.GetMaxVersionByKeyAsync(deployProcessKey);
+            var maxVersion = await QueryService.GetMaxVersionByKeyAsync(deployProcessKey, ProcessScope.All);
             deployNextVersion = $"v{maxVersion + 1}";
             DetectDeployConflict(maxVersion);
             deployedResult = null;
@@ -1403,8 +1403,8 @@
         try
         {
             string bpmnXml = (version.HasValue
-                ? await QueryService.GetBpmnXmlByKeyAndVersion(processKey, version.Value)
-                : await QueryService.GetBpmnXmlByKey(processKey)) ?? "";
+                ? await QueryService.GetBpmnXmlByKeyAndVersion(processKey, version.Value, ProcessScope.All)
+                : await QueryService.GetBpmnXmlByKey(processKey, ProcessScope.All)) ?? "";
 
             await SaveActiveTabXml();
 

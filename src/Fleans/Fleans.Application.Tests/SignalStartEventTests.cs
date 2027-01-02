@@ -262,7 +262,7 @@ public class SignalStartEventTests : WorkflowTestBase
         var started = 0;
         while (DateTime.UtcNow < deadline)
         {
-            started = (await QueryService.GetInstancesByKey("signal-thrown-listener", new Fleans.Application.QueryModels.PageRequest())).TotalCount;
+            started = (await QueryService.GetInstancesByKey("signal-thrown-listener", new Fleans.Application.QueryModels.PageRequest(), ProcessScope.All)).TotalCount;
             if (started > 0)
                 break;
             await Task.Delay(100);

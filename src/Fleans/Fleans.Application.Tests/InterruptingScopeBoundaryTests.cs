@@ -113,7 +113,7 @@ public class InterruptingScopeBoundaryTests : WorkflowTestBase
         var (instance, instanceId) = await Start(workflow, "unused");
         var running = await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("approve"));
         var userTaskId = running.ActiveActivities.Single(a => a.ActivityId == "approve").ActivityInstanceId;
-        Assert.AreEqual(1, (await QueryService.GetActiveUserTasksForWorkflow(instanceId)).Count);
+        Assert.AreEqual(1, (await QueryService.GetActiveUserTasksForWorkflow(instanceId, ProcessScope.All)).Count);
 
         // Act
         await instance.HandleTimerFired("timeout", userTaskId);
@@ -121,9 +121,9 @@ public class InterruptingScopeBoundaryTests : WorkflowTestBase
         // Assert
         var escalating = await WaitForCondition(instanceId, s => s.ActiveActivityIds.Contains("escalated"));
         Assert.IsTrue(escalating.CompletedActivities.Single(a => a.ActivityId == "approve").IsCancelled);
-        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId)).Count,
+        Assert.AreEqual(0, (await QueryService.GetActiveUserTasksForWorkflow(instanceId, ProcessScope.All)).Count,
             "the interrupted user task is not in the instance's task list");
-        var pending = await QueryService.GetPendingUserTasks("john", null, new PageRequest(1, 100));
+        var pending = await QueryService.GetPendingUserTasks("john", null, new PageRequest(1, 100), ProcessScope.All);
         Assert.IsFalse(pending.Items.Any(t => t.ActivityInstanceId == userTaskId), "the interrupted user task is not pending");
         await instance.CompleteActivity("escalated", new ExpandoObject());
         var done = await WaitForCondition(instanceId, s => s.IsCompleted);

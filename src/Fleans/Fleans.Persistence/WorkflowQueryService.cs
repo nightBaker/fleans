@@ -47,7 +47,27 @@ public class WorkflowQueryService : IWorkflowQueryService
         _eventStore = eventStore;
     }
 
-    public async Task<InstanceStateSnapshot?> GetStateSnapshot(Guid workflowInstanceId)
+    public async Task<bool> IsInstanceInScope(Guid workflowInstanceId, ProcessScope scope)
+    {
+        if (scope.IsAll)
+            return true;
+        await using var db = await _dbContextFactory.CreateDbContextAsync();
+        return IsInScope(await ProcessDefinitionIdOf(db, workflowInstanceId), scope);
+    }
+
+    private static bool IsInScope(string? processDefinitionId, ProcessScope scope) =>
+        scope.IsAll
+        || (processDefinitionId is not null && scope.Contains(ProcessDefinition.ExtractKeyFromId(processDefinitionId)));
+
+    // The row may not be projected yet (#861); the grain knows its definition.
+    private async Task<string?> ProcessDefinitionIdOf(FleanQueryDbContext db, Guid instanceId) =>
+        await db.WorkflowInstances
+            .Where(w => w.Id == instanceId)
+            .Select(w => w.ProcessDefinitionId)
+            .FirstOrDefaultAsync()
+        ?? (await _grainFactory.GetGrain<IWorkflowInstanceGrain>(instanceId).GetStateSnapshot())?.ProcessDefinitionId;
+
+    public async Task<InstanceStateSnapshot?> GetStateSnapshot(Guid workflowInstanceId, ProcessScope scope)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
@@ -61,7 +81,7 @@ public class WorkflowQueryService : IWorkflowQueryService
         {
             var live = await _grainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId).GetStateSnapshot();
             // An id that was never started has no creation time: not found.
-            if (live?.CreatedAt is null)
+            if (live?.CreatedAt is null || !IsInScope(live.ProcessDefinitionId, scope))
                 return null;
             if (!live.HistoryPruned)
                 return live;
@@ -71,6 +91,9 @@ public class WorkflowQueryService : IWorkflowQueryService
             return await InstanceStateSnapshots.FromJournalAsync(_eventStore, workflowInstanceId,
                 await LoadWorkflowDefinition(db, live.ProcessDefinitionId));
         }
+
+        if (!IsInScope(state.ProcessDefinitionId, scope))
+            return null;
 
         var entry = db.Entry(state);
         await entry.Collection(s => s.Entries).LoadAsync();
@@ -95,8 +118,10 @@ public class WorkflowQueryService : IWorkflowQueryService
             .FirstOrDefaultAsync();
     }
 
-    public async Task<int> GetMaxVersionByKeyAsync(string processDefinitionKey)
+    public async Task<int> GetMaxVersionByKeyAsync(string processDefinitionKey, ProcessScope scope)
     {
+        if (!scope.Contains(processDefinitionKey))
+            return 0;
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         return await db.ProcessDefinitions
@@ -105,7 +130,7 @@ public class WorkflowQueryService : IWorkflowQueryService
             .MaxAsync() ?? 0;
     }
 
-    public async Task<PagedResult<ProcessDefinitionSummary>> GetAllProcessDefinitions(PageRequest page)
+    public async Task<PagedResult<ProcessDefinitionSummary>> GetAllProcessDefinitions(PageRequest page, ProcessScope scope)
     {
         page = page.Normalize();
         await using var db = await _dbContextFactory.CreateDbContextAsync();
@@ -118,7 +143,7 @@ public class WorkflowQueryService : IWorkflowQueryService
             PageSize = page.PageSize
         };
 
-        var baseQuery = db.ProcessDefinitions.AsQueryable();
+        var baseQuery = db.ProcessDefinitions.InScope(scope, d => d.ProcessDefinitionKey);
         var filteredQuery = _sieveProcessor.Apply(sieveModel, baseQuery, applyPagination: false);
         var totalCount = await filteredQuery.CountAsync();
 
@@ -131,7 +156,7 @@ public class WorkflowQueryService : IWorkflowQueryService
             items, totalCount, page.Page, page.PageSize);
     }
 
-    public async Task<PagedResult<ProcessDefinitionGroup>> GetProcessDefinitionGroups(PageRequest page)
+    public async Task<PagedResult<ProcessDefinitionGroup>> GetProcessDefinitionGroups(PageRequest page, ProcessScope scope)
     {
         page = page.Normalize();
         await using var db = await _dbContextFactory.CreateDbContextAsync();
@@ -141,7 +166,7 @@ public class WorkflowQueryService : IWorkflowQueryService
         {
             Filters = page.Filters
         };
-        var filteredQuery = _sieveProcessor.Apply(sieveModel, db.ProcessDefinitions.AsQueryable(),
+        var filteredQuery = _sieveProcessor.Apply(sieveModel, db.ProcessDefinitions.InScope(scope, d => d.ProcessDefinitionKey),
             applyPagination: false, applySorting: false);
 
         // Step 2: Get distinct keys with explicit group-level ordering
@@ -203,9 +228,11 @@ public class WorkflowQueryService : IWorkflowQueryService
             d.IsActive, null, false));
 
     public async Task<PagedResult<WorkflowInstanceInfo>> GetInstancesByKey(
-        string processDefinitionKey, PageRequest page, string? businessId = null)
+        string processDefinitionKey, PageRequest page, ProcessScope scope, string? businessId = null)
     {
         page = page.Normalize();
+        if (!scope.Contains(processDefinitionKey))
+            return new PagedResult<WorkflowInstanceInfo>([], 0, page.Page, page.PageSize);
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         var definitionIds = await db.ProcessDefinitions
@@ -218,9 +245,11 @@ public class WorkflowQueryService : IWorkflowQueryService
     }
 
     public async Task<PagedResult<WorkflowInstanceInfo>> GetInstancesByKeyAndVersion(
-        string key, int version, PageRequest page, string? businessId = null)
+        string key, int version, PageRequest page, ProcessScope scope, string? businessId = null)
     {
         page = page.Normalize();
+        if (!scope.Contains(key))
+            return new PagedResult<WorkflowInstanceInfo>([], 0, page.Page, page.PageSize);
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         var definitionIds = await db.ProcessDefinitions
@@ -302,18 +331,12 @@ public class WorkflowQueryService : IWorkflowQueryService
             items, totalCount, page.Page, page.PageSize, isCapped);
     }
 
-    public async Task<string?> GetBpmnXml(Guid instanceId)
+    public async Task<string?> GetBpmnXml(Guid instanceId, ProcessScope scope)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
-        // The row may not be projected yet (#861); the grain knows its definition.
-        var processDefinitionId = await db.WorkflowInstances
-            .Where(w => w.Id == instanceId)
-            .Select(w => w.ProcessDefinitionId)
-            .FirstOrDefaultAsync()
-            ?? (await _grainFactory.GetGrain<IWorkflowInstanceGrain>(instanceId).GetStateSnapshot())?.ProcessDefinitionId;
-
-        if (processDefinitionId is null)
+        var processDefinitionId = await ProcessDefinitionIdOf(db, instanceId);
+        if (processDefinitionId is null || !IsInScope(processDefinitionId, scope))
             return null;
 
         return await db.ProcessDefinitions
@@ -322,8 +345,10 @@ public class WorkflowQueryService : IWorkflowQueryService
             .FirstOrDefaultAsync();
     }
 
-    public async Task<string?> GetBpmnXmlByKey(string processDefinitionKey)
+    public async Task<string?> GetBpmnXmlByKey(string processDefinitionKey, ProcessScope scope)
     {
+        if (!scope.Contains(processDefinitionKey))
+            return null;
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         return await db.ProcessDefinitions
@@ -333,8 +358,10 @@ public class WorkflowQueryService : IWorkflowQueryService
             .FirstOrDefaultAsync();
     }
 
-    public async Task<string?> GetBpmnXmlByKeyAndVersion(string key, int version)
+    public async Task<string?> GetBpmnXmlByKeyAndVersion(string key, int version, ProcessScope scope)
     {
+        if (!scope.Contains(key))
+            return null;
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         return await db.ProcessDefinitions
@@ -343,8 +370,10 @@ public class WorkflowQueryService : IWorkflowQueryService
             .FirstOrDefaultAsync();
     }
 
-    public async Task<string?> GetProcessDefinitionId(string key, int version)
+    public async Task<string?> GetProcessDefinitionId(string key, int version, ProcessScope scope)
     {
+        if (!scope.Contains(key))
+            return null;
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         return await db.ProcessDefinitions
@@ -353,9 +382,11 @@ public class WorkflowQueryService : IWorkflowQueryService
             .FirstOrDefaultAsync();
     }
 
-    public async Task<IReadOnlyList<Guid>> GetRunningInstanceIds(string processDefinitionId, Guid? afterId, int limit)
+    public async Task<IReadOnlyList<Guid>> GetRunningInstanceIds(string processDefinitionId, Guid? afterId, int limit, ProcessScope scope)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        if (!IsInScope(processDefinitionId, scope))
+            return [];
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         var query = RunningInstances(db, processDefinitionId);
@@ -365,8 +396,10 @@ public class WorkflowQueryService : IWorkflowQueryService
         return await query.OrderBy(w => w.Id).Select(w => w.Id).Take(limit).ToListAsync();
     }
 
-    public async Task<int> CountRunningInstances(string processDefinitionId)
+    public async Task<int> CountRunningInstances(string processDefinitionId, ProcessScope scope)
     {
+        if (!IsInScope(processDefinitionId, scope))
+            return 0;
         await using var db = await _dbContextFactory.CreateDbContextAsync();
         return await RunningInstances(db, processDefinitionId).CountAsync();
     }
@@ -375,7 +408,7 @@ public class WorkflowQueryService : IWorkflowQueryService
         => db.WorkflowInstances.Where(w => w.ProcessDefinitionId == processDefinitionId && w.IsStarted && !w.IsCompleted);
 
     public async Task<PagedResult<UserTaskResponse>> GetPendingUserTasks(
-        string? assignee, string? candidateGroup, PageRequest page)
+        string? assignee, string? candidateGroup, PageRequest page, ProcessScope scope)
     {
         page = page.Normalize();
         await using var db = await _dbContextFactory.CreateDbContextAsync();
@@ -388,7 +421,8 @@ public class WorkflowQueryService : IWorkflowQueryService
         // must not surface here (matches GetUserTask).
         // Composes on top of the PG FromSqlInterpolated base as a WHERE clause.
         var baseQuery = _userTaskFilter.GetFilteredBase(db, assignee, candidateGroup)
-            .Where(t => (t.TaskState == UserTaskLifecycleState.Created || t.TaskState == UserTaskLifecycleState.Claimed));
+            .Where(t => (t.TaskState == UserTaskLifecycleState.Created || t.TaskState == UserTaskLifecycleState.Claimed))
+            .InScope(scope, t => t.ProcessDefinitionKey);
 
         // Layer 2: Sieve for sort + any caller-supplied filters (e.g. TaskState).
         var sieveModel = new SieveModel
@@ -450,30 +484,32 @@ public class WorkflowQueryService : IWorkflowQueryService
         return tasks;
     }
 
-    public async Task<UserTaskResponse?> GetUserTask(Guid activityInstanceId)
+    public async Task<UserTaskResponse?> GetUserTask(Guid activityInstanceId, ProcessScope scope)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         // Completed tasks are retained in storage for audit/history but are not
         // returned from active-task lookups — callers receive null (→ 404).
         var task = await db.UserTasks
+            .InScope(scope, t => t.ProcessDefinitionKey)
             .FirstOrDefaultAsync(t => t.ActivityInstanceId == activityInstanceId
                 && (t.TaskState == UserTaskLifecycleState.Created || t.TaskState == UserTaskLifecycleState.Claimed));
 
         return task is null ? null : ToUserTaskDto(task);
     }
 
-    public async Task<bool> UserTaskExists(Guid activityInstanceId)
+    public async Task<bool> UserTaskExists(Guid activityInstanceId, ProcessScope scope)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync();
-        return await db.UserTasks.AnyAsync(t => t.ActivityInstanceId == activityInstanceId);
+        return await db.UserTasks.InScope(scope, t => t.ProcessDefinitionKey).AnyAsync(t => t.ActivityInstanceId == activityInstanceId);
     }
 
-    public async Task<IReadOnlyList<UserTaskState>> GetActiveUserTasksForWorkflow(Guid workflowInstanceId)
+    public async Task<IReadOnlyList<UserTaskState>> GetActiveUserTasksForWorkflow(Guid workflowInstanceId, ProcessScope scope)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
         return await db.UserTasks
+            .InScope(scope, t => t.ProcessDefinitionKey)
             .Where(t => t.WorkflowInstanceId == workflowInstanceId
                         && (t.TaskState == UserTaskLifecycleState.Created || t.TaskState == UserTaskLifecycleState.Claimed))
             .ToListAsync();
@@ -483,14 +519,14 @@ public class WorkflowQueryService : IWorkflowQueryService
         new(t.WorkflowInstanceId, t.ActivityInstanceId, t.ActivityId,
             t.Assignee, t.CandidateGroups, t.CandidateUsers,
             t.ClaimedBy, t.TaskState.ToString(), t.CreatedAt,
-            t.ExpectedOutputVariables);
+            t.ExpectedOutputVariables, t.ProcessDefinitionKey);
 
     public async Task<IReadOnlyList<DeploymentRequestSummary>> GetDeploymentRequests(
-        DeploymentRequestStatus? status = null, int limit = 100)
+        ProcessScope scope, DeploymentRequestStatus? status = null, int limit = 100)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync();
 
-        var query = db.DeploymentRequests.AsQueryable();
+        var query = db.DeploymentRequests.InScope(scope, r => r.ProcessDefinitionKey);
         if (status is { } s)
             query = query.Where(r => r.Status == s);
 
@@ -505,8 +541,10 @@ public class WorkflowQueryService : IWorkflowQueryService
     }
 
     public async Task<IReadOnlyList<ProcessVersionFingerprint>> GetVersionFingerprints(
-        IReadOnlyCollection<string> processDefinitionKeys, bool latestOnly)
+        IReadOnlyCollection<string> processDefinitionKeys, bool latestOnly, ProcessScope scope)
     {
+        if (!scope.IsAll)
+            processDefinitionKeys = processDefinitionKeys.Where(scope.Contains).ToList();
         if (processDefinitionKeys.Count == 0)
             return [];
         await using var db = await _dbContextFactory.CreateDbContextAsync();
@@ -529,10 +567,10 @@ public class WorkflowQueryService : IWorkflowQueryService
             .ToList();
     }
 
-    public async Task<DeploymentRequestState?> GetDeploymentRequest(Guid requestId)
+    public async Task<DeploymentRequestState?> GetDeploymentRequest(Guid requestId, ProcessScope scope)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync();
-        return await db.DeploymentRequests.FirstOrDefaultAsync(r => r.Id == requestId);
+        return await db.DeploymentRequests.InScope(scope, r => r.ProcessDefinitionKey).FirstOrDefaultAsync(r => r.Id == requestId);
     }
 
     public async Task<DeploymentRequestState?> FindOpenDeploymentRequest(string bpmnXml, bool deployDisabled)
@@ -553,10 +591,11 @@ public class WorkflowQueryService : IWorkflowQueryService
     // The query context exposes the registration/subscription tables with NoTracking.
 
     public async Task<PagedResult<MessageStartEventRow>> GetMessageStartEvents(
-        PageRequest page, string? search = null, CancellationToken ct = default)
+        PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        var query = db.MessageStartEventRegistrations.AsNoTracking();
+        var query = db.MessageStartEventRegistrations.AsNoTracking()
+            .InScope(scope, r => r.ProcessDefinitionKey);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(r => r.MessageName.Contains(search) || r.ProcessDefinitionKey.Contains(search));
 
@@ -567,10 +606,11 @@ public class WorkflowQueryService : IWorkflowQueryService
     }
 
     public async Task<PagedResult<SignalStartEventRow>> GetSignalStartEvents(
-        PageRequest page, string? search = null, CancellationToken ct = default)
+        PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct);
-        var query = db.SignalStartEventRegistrations.AsNoTracking();
+        var query = db.SignalStartEventRegistrations.AsNoTracking()
+            .InScope(scope, r => r.ProcessDefinitionKey);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(r => r.SignalName.Contains(search) || r.ProcessDefinitionKey.Contains(search));
 
@@ -581,11 +621,12 @@ public class WorkflowQueryService : IWorkflowQueryService
     }
 
     public async Task<PagedResult<ConditionalStartEventRow>> GetConditionalStartEvents(
-        PageRequest page, string? search = null, CancellationToken ct = default)
+        PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         // A listener row may persist with IsRegistered=false after un-deploy, before the row is deleted.
-        var query = db.ConditionalStartEventListeners.AsNoTracking().Where(l => l.IsRegistered);
+        var query = db.ConditionalStartEventListeners.AsNoTracking().Where(l => l.IsRegistered)
+            .InScope(scope, l => l.ProcessDefinitionKey);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(l => l.ProcessDefinitionKey.Contains(search));
 
@@ -596,12 +637,13 @@ public class WorkflowQueryService : IWorkflowQueryService
     }
 
     public async Task<PagedResult<MessageSubscriptionRow>> GetActiveMessageSubscriptions(
-        PageRequest page, string? search = null, CancellationToken ct = default)
+        PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         // Delete-on-completion: every row present is an active subscription. MessageName is the
         // row key — the "name/escaped-key" composite — so search also matches the escaped key.
-        var query = db.MessageSubscriptions.AsNoTracking();
+        var query = db.MessageSubscriptions.AsNoTracking()
+            .InScope(scope, s => s.ProcessDefinitionKey);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(s => s.MessageName.Contains(search));
 
@@ -625,11 +667,12 @@ public class WorkflowQueryService : IWorkflowQueryService
     }
 
     public async Task<PagedResult<SignalSubscriptionRow>> GetActiveSignalSubscriptions(
-        PageRequest page, string? search = null, CancellationToken ct = default)
+        PageRequest page, ProcessScope scope, string? search = null, CancellationToken ct = default)
     {
         await using var db = await _dbContextFactory.CreateDbContextAsync(ct);
         // Delete-on-completion: every row present is an active subscription.
-        var query = db.SignalSubscriptions.AsNoTracking();
+        var query = db.SignalSubscriptions.AsNoTracking()
+            .InScope(scope, s => s.ProcessDefinitionKey);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(s => s.SignalName.Contains(search));
 

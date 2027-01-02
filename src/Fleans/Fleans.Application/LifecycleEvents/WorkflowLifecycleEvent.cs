@@ -52,16 +52,19 @@ public sealed record WorkflowLifecycleEvent(
 
 /// <summary>
 /// What one subscriber receives. An empty <see cref="Types"/> takes every type; a <c>null</c>
-/// <see cref="WorkflowId"/> / <see cref="WorkflowInstanceId"/> every process / instance.
+/// <see cref="WorkflowId"/> / <see cref="WorkflowInstanceId"/> every process / instance. Always limited
+/// to the processes of <see cref="Scope"/>, the subscriber's grants (#1269).
 /// </summary>
 [GenerateSerializer]
 public sealed record LifecycleEventFilter(
     [property: Id(0)] List<LifecycleEventType> Types,
-    [property: Id(1)] string? WorkflowId = null,
-    [property: Id(2)] Guid? WorkflowInstanceId = null)
+    [property: Id(1)] ProcessScope Scope,
+    [property: Id(2)] string? WorkflowId = null,
+    [property: Id(3)] Guid? WorkflowInstanceId = null)
 {
     public bool Matches(WorkflowLifecycleEvent evt) =>
         (Types.Count == 0 || Types.Contains(evt.Type))
+        && Scope.Contains(evt.WorkflowId)
         && (WorkflowId is null || string.Equals(WorkflowId, evt.WorkflowId, StringComparison.Ordinal))
         && (WorkflowInstanceId is null || WorkflowInstanceId == evt.WorkflowInstanceId);
 }

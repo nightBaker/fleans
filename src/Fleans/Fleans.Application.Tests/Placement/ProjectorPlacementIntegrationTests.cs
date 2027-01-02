@@ -48,7 +48,7 @@ public class ProjectorPlacementIntegrationTests : WorkflowTestBase
         Assert.AreEqual(Cluster.Primary.SiloAddress, instanceSilo,
             "The instance grain must stay on the core silo.");
 
-        var rows = await QueryService.GetInstancesByKey("projector-placement", new PageRequest());
+        var rows = await QueryService.GetInstancesByKey("projector-placement", new PageRequest(), ProcessScope.All);
         Assert.AreEqual(instanceId, rows.Items.Single().InstanceId);
     }
 

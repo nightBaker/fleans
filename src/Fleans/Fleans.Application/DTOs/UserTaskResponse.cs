@@ -10,4 +10,5 @@ public record UserTaskResponse(
     string? ClaimedBy,
     string TaskState,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<string>? ExpectedOutputVariables);
+    IReadOnlyList<string>? ExpectedOutputVariables,
+    string ProcessDefinitionKey);

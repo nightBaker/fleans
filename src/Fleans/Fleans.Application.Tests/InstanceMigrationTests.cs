@@ -120,7 +120,7 @@ public class InstanceMigrationTests : WorkflowTestBase
 
         await Instance(id).Migrate("m1", new MigrationPlan(v2, [new ActivityMapping("review", "approve")]), dryRun: false);
 
-        var row = await QueryService.GetUserTask(task.ActivityInstanceId);
+        var row = await QueryService.GetUserTask(task.ActivityInstanceId, ProcessScope.All);
         Assert.IsNotNull(row);
         Assert.AreEqual("approve", row.ActivityId);
     }
