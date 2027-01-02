@@ -27,7 +27,14 @@ public sealed record InstanceMigrationBatchResult(
     string RequestId,
     bool DryRun,
     IReadOnlyList<InstanceMigrationResult> Results,
-    string? ContinuationToken);
+    string? ContinuationToken)
+{
+    /// <summary>
+    /// The instances reported as not found because they are unknown or outside the caller's scope
+    /// (#1269), for the endpoint to log with the caller; empty for a caller with a global role.
+    /// </summary>
+    public IReadOnlyList<Guid> NotInScope { get; init; } = [];
+}
 
 /// <summary>The default (identity) mapping between two versions of a process, for the mapping grid.</summary>
 public sealed record InstanceMigrationPreview(

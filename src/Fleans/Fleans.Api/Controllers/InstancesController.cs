@@ -108,6 +108,9 @@ namespace Fleans.Api.Controllers
                 request.RequestId, request.ContinuationToken),
                 _access.ScopeOf(User, FleansPolicies.RequireAdmin), cancellationToken);
 
+            foreach (var instanceId in batch.NotInScope)
+                _access.LogNotFound(User, nameof(MigrateInstances), instanceId);
+
             var results = batch.Results.Select(ToDto).ToList();
             return Ok(new MigrateInstancesResponse(
                 batch.RequestId,

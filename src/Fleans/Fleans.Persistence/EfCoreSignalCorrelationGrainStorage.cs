@@ -7,6 +7,8 @@ namespace Fleans.Persistence;
 
 public class EfCoreSignalCorrelationGrainStorage : IGrainStorage
 {
+    private const int DeleteChunkSize = 1000;
+
     private readonly IDbContextFactory<FleanCommandDbContext> _dbContextFactory;
 
     public EfCoreSignalCorrelationGrainStorage(IDbContextFactory<FleanCommandDbContext> dbContextFactory)
@@ -43,7 +45,7 @@ public class EfCoreSignalCorrelationGrainStorage : IGrainStorage
     /// Writes only the change set recorded on <see cref="SignalCorrelationState"/> for one bucket
     /// of a signal name: the parent row is loaded alone for the ETag check, then the broadcast
     /// clear is one set-based delete of the bucket's rows,
-    /// removed keys are deleted by key and added subscriptions are inserted. Cost is independent
+    /// removed keys are deleted by key in chunks (a scoped broadcast removes many, #1269) and added subscriptions are inserted. Cost is independent
     /// of how many subscriptions the signal already has (#859). The first write for a signal
     /// (no parent row) inserts every subscription in the state.
     /// </summary>
@@ -77,14 +79,21 @@ public class EfCoreSignalCorrelationGrainStorage : IGrainStorage
                     .Where(s => s.SignalName == name && s.Bucket == bucket)
                     .ExecuteDeleteAsync();
 
-            foreach (var (workflowInstanceId, activityId, hostActivityInstanceId) in state.RemovedSubscriptionKeys)
+            // An activity instance belongs to one workflow instance, so within one activity id the two
+            // lists match exactly the removed keys.
+            foreach (var chunk in state.RemovedSubscriptionKeys
+                         .GroupBy(key => key.ActivityId)
+                         .SelectMany(keys => keys.Chunk(DeleteChunkSize)))
             {
+                var activityId = chunk[0].ActivityId;
+                var workflowInstanceIds = chunk.Select(key => key.WorkflowInstanceId).Distinct().ToList();
+                var hostActivityInstanceIds = chunk.Select(key => key.HostActivityInstanceId).ToList();
                 await db.SignalSubscriptions
                     .Where(s => s.SignalName == name
                         && s.Bucket == bucket
-                        && s.WorkflowInstanceId == workflowInstanceId
+                        && workflowInstanceIds.Contains(s.WorkflowInstanceId)
                         && s.ActivityId == activityId
-                        && s.HostActivityInstanceId == hostActivityInstanceId)
+                        && hostActivityInstanceIds.Contains(s.HostActivityInstanceId))
                     .ExecuteDeleteAsync();
             }
 

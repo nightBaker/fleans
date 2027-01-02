@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Fleans.Application.Grains;
 using Fleans.Application.Observability;
 using Fleans.Application.QueryModels;
@@ -50,16 +51,20 @@ public sealed partial class InstanceMigrationService : IInstanceMigrationService
 
         var plan = ToPlan(request);
         var results = new InstanceMigrationResult[instanceIds.Count];
+        var notInScope = new ConcurrentBag<Guid>();
         await Parallel.ForEachAsync(
             Enumerable.Range(0, instanceIds.Count),
             new ParallelOptions { MaxDegreeOfParallelism = _options.MaxParallelism, CancellationToken = cancellationToken },
-            async (i, _) => results[i] = await MigrateOne(instanceIds[i], requestId, plan, request.DryRun, scope));
+            async (i, _) => results[i] = await MigrateOne(instanceIds[i], requestId, plan, request.DryRun, scope, notInScope));
 
         LogBatchFinished(requestId, results.Length,
             results.Count(r => r.Outcome is InstanceMigrationOutcome.Migrated or InstanceMigrationOutcome.Migratable),
             results.Count(r => r.Outcome == InstanceMigrationOutcome.Rejected),
             results.Count(r => r.Outcome == InstanceMigrationOutcome.Failed));
-        return new InstanceMigrationBatchResult(requestId, request.DryRun, results, continuationToken);
+        return new InstanceMigrationBatchResult(requestId, request.DryRun, results, continuationToken)
+        {
+            NotInScope = notInScope.ToList(),
+        };
     }
 
     public async Task<InstanceMigrationResult> MigrateInstanceAsync(Guid instanceId, InstanceMigrationRequest request, ProcessScope scope)
@@ -141,7 +146,8 @@ public sealed partial class InstanceMigrationService : IInstanceMigrationService
     }
 
     private async Task<InstanceMigrationResult> MigrateOne(
-        Guid instanceId, string requestId, MigrationPlan plan, bool dryRun, ProcessScope scope)
+        Guid instanceId, string requestId, MigrationPlan plan, bool dryRun, ProcessScope scope,
+        ConcurrentBag<Guid> notInScope)
     {
         try
         {
@@ -149,7 +155,11 @@ public sealed partial class InstanceMigrationService : IInstanceMigrationService
         }
         catch (Exception ex)
         {
-            LogInstanceFailed(ex, requestId, instanceId);
+            // The endpoint logs a refusal, with the caller (#1269).
+            if (ex is IdOutsideScopeException)
+                notInScope.Add(instanceId);
+            else
+                LogInstanceFailed(ex, requestId, instanceId);
             if (!dryRun)
                 FleansDiagnostics.OnInstanceMigration("failed", null);
             var error = ex is KeyNotFoundException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}";

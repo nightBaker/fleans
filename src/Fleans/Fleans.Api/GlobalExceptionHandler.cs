@@ -22,7 +22,7 @@ public partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logg
         else if (detail != exception.Message && exception is not BadRequestActivityException)
             LogHiddenExceptionDetail(exception, statusCode);
 
-        // A write that named something outside the caller's process roles (#1269).
+        // The request named something outside the caller's process roles (#1269).
         if (exception is ProcessOutsideScopeException refused)
             access.LogRefused(httpContext.User, OperationOf(httpContext), refused.ProcessDefinitionKey);
         else if (exception is IdOutsideScopeException notFound)

@@ -289,6 +289,7 @@ public class ProcessScopeWriteTests : WorkflowTestBase
             byId[foreign].ToString().Replace(foreign.ToString(), "id"));
         Assert.IsNull(byId[foreign].SourceProcessDefinitionId);
         Assert.AreEqual(byId[foreign].Error, single);
+        CollectionAssert.AreEquivalent(new[] { foreign, unknown }, batch.NotInScope.ToList());
         Assert.AreEqual(Billing, target);
         Assert.AreEqual(Billing, singleTarget);
         Assert.AreEqual(Billing, source);

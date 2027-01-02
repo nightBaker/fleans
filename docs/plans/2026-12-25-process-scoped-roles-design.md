@@ -145,7 +145,8 @@ instance id it passes on comes from that row.
 
 A write refuses in the service, not in the endpoint, so that REST, MCP and the Admin UI share the
 check: `ProcessOutsideScopeException` for a key and `IdOutsideScopeException` for an id, which the
-API's `GlobalExceptionHandler` turns into the `403` and `404` above and logs.
+API's `GlobalExceptionHandler` turns into the `403` and `404` above and logs. A read refuses a key with
+the same exception, from the controller, so every `403` has one body.
 
 `All` returns before any lookup or predicate, so callers with global roles run the same queries as
 today.
@@ -229,7 +230,9 @@ as not found: the report carries the source definition id, which would otherwise
 - At startup each host logs whether process roles are on, and the claim name.
 - A `403` by scope logs the operation, the process key and the client id at `Warning`. A `404` to a
   caller with process roles logs the operation, the id and the client id at `Information`: an id that
-  does not exist looks the same, so it is not a sign of misuse.
+  does not exist looks the same, so it is not a sign of misuse. An instance of a batch migration is
+  logged the same way. The API and Admin UI set this category to `Information` in `appsettings.json`,
+  because their default level is `Warning`.
 - New columns on `UserTasks`, `MessageSubscriptions`, `SignalSubscriptions` and
   `MessageDeduplications`: a Postgres migration, and a fresh database for existing setups (pre-1.0).
 - The journal is unchanged.

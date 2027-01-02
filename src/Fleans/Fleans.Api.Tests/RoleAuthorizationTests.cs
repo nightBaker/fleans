@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
@@ -24,6 +25,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using NSubstitute;
@@ -145,6 +147,7 @@ public class RoleAuthorizationTests
         }
         """;
 
+    private readonly CapturingLoggerProvider _logs = new();
     private WebApplication? _app;
 
     [TestCleanup]
@@ -214,6 +217,58 @@ public class RoleAuthorizationTests
 
         // Assert
         Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
+    }
+
+    [TestMethod]
+    public async Task OutsideTheProcessRoles_EveryRefusalIsLogged_AndEvery403HasOneBody()
+    {
+        // Arrange — the log levels are those of the API's own appsettings.json
+        var client = await StartAsync(authEnabled: true, processRoles: true);
+        var token = Token((ProcessAccess.DefaultClaim, "admin:other"), (ProcessAccess.DefaultClaim, "user:other"), ("client_id", "app-1"));
+        var failures = new List<string>();
+        var notFound = 0;
+
+        // Act
+        foreach (var (method, path, _, process) in Matrix.Where(m => m.Method != "GRPC" && m.Process != ProcessRoles.None))
+        {
+            _logs.Entries.Clear();
+            using var response = await SendAsync(client, method, path, token);
+            var body = await response.Content.ReadAsStringAsync();
+            var logged = _logs.Entries.Where(e => e.Id is 14803 or 14804).ToList();
+
+            // A signal names no id, so its 404 is not a refusal.
+            var expected = process == ProcessRoles.ByKey ? 14803
+                : response.StatusCode == HttpStatusCode.NotFound && path != "/Execution/signal" ? 14804 : (int?)null;
+            if (expected == 14804)
+                notFound++;
+            if (expected == 14803 && (response.StatusCode != HttpStatusCode.Forbidden || !body.Contains("\"detail\":\"The caller has no role for process 'k'\"")))
+                failures.Add($"{method} {path}: {(int)response.StatusCode} {body}");
+            // The operation is the action's name; the path is only the fallback.
+            if (expected is null ? logged.Count != 0
+                : logged.Count != 1 || logged[0].Id != expected || !logged[0].Message.EndsWith("client app-1") || logged[0].Message.StartsWith('/'))
+                failures.Add($"{method} {path}: logged {string.Join("; ", logged)}");
+        }
+
+        // Assert
+        Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
+        Assert.IsGreaterThan(10, notFound);
+    }
+
+    [TestMethod]
+    public async Task BatchMigration_LogsAnInstanceOutsideTheProcessRoles()
+    {
+        // Arrange — the target version is in scope; the substituted read model finds no instance
+        var client = await StartAsync(authEnabled: true, processRoles: true);
+        var token = Token((ProcessAccess.DefaultClaim, "admin:k"), ("client_id", "app-1"));
+
+        // Act
+        using var response = await SendAsync(client, "POST", "/Instances/migrate", token);
+
+        // Assert
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+        Assert.AreEqual($"MigrateInstances: {Id} is unknown or outside the process roles of client app-1",
+            _logs.Entries.Single(e => e.Id == 14804).Message);
+        Assert.IsFalse(_logs.Entries.Any(e => e.Id == 14602));
     }
 
     [TestMethod]
@@ -372,6 +427,7 @@ public class RoleAuthorizationTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
+        builder.Logging.AddProvider(_logs);
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Authentication:RoleClaim"] = roleClaim,
@@ -463,5 +519,17 @@ public class RoleAuthorizationTests
         if (token is not null)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client.SendAsync(request);
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<(int Id, string Message)> Entries { get; } = [];
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Dispose() { }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entries.Enqueue((eventId.Id, formatter(state, exception)));
     }
 }
