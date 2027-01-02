@@ -30,9 +30,9 @@ public class DeploymentsControllerTests
     {
         _commands = Substitute.For<IWorkflowCommandService>();
         _queries = Substitute.For<IWorkflowQueryService>();
-        _commands.SubmitDeployment(default!, default!, default, default)
+        _commands.SubmitDeployment(default!, default!, default, default, default!)
             .ReturnsForAnyArgs(ci => new DeploymentSubmission(Request(requestedBy: ci.ArgAt<string>(1)), AlreadyOpen: false));
-        _commands.ApproveDeployment(default, default!, default!, default)
+        _commands.ApproveDeployment(default, default!, default!, default, default!)
             .ReturnsForAnyArgs(_ => Request());
     }
 
@@ -47,14 +47,14 @@ public class DeploymentsControllerTests
         var dto = Assert.IsInstanceOfType<DeploymentRequestDto>(created.Value);
         Assert.AreEqual("alice", dto.RequestedBy);
         Assert.AreEqual("Pending", dto.Status);
-        await _commands.Received(1).SubmitDeployment("<bpmn/>", "alice", "adds a timer", false);
+        await _commands.Received(1).SubmitDeployment("<bpmn/>", "alice", "adds a timer", false, ProcessScope.All);
     }
 
     [TestMethod]
     public async Task Submit_WhenAnOpenRequestHoldsTheSameXml_Returns200WithThatRequest()
     {
         // Configure(): re-stubbing through a plain call would run Setup's callback with null arguments.
-        _commands.Configure().SubmitDeployment(default!, default!, default, default)
+        _commands.Configure().SubmitDeployment(default!, default!, default, default, default!)
             .ReturnsForAnyArgs(_ => new DeploymentSubmission(Request(requestedBy: "ci-bot"), AlreadyOpen: true));
         var controller = JwtController(tokenUser: "alice");
 
@@ -75,7 +75,7 @@ public class DeploymentsControllerTests
 
         var forbidden = Assert.IsInstanceOfType<ObjectResult>(result);
         Assert.AreEqual(StatusCodes.Status403Forbidden, forbidden.StatusCode);
-        await _commands.DidNotReceiveWithAnyArgs().SubmitDeployment(default!, default!, default, default);
+        await _commands.DidNotReceiveWithAnyArgs().SubmitDeployment(default!, default!, default, default, default!);
     }
 
     [TestMethod]
@@ -86,7 +86,7 @@ public class DeploymentsControllerTests
         var result = await controller.Submit(new SubmitDeploymentRequest("<bpmn/>"));
 
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
-        await _commands.DidNotReceiveWithAnyArgs().SubmitDeployment(default!, default!, default, default);
+        await _commands.DidNotReceiveWithAnyArgs().SubmitDeployment(default!, default!, default, default, default!);
     }
 
     [TestMethod]
@@ -100,7 +100,7 @@ public class DeploymentsControllerTests
 
         Assert.IsInstanceOfType<OkObjectResult>(result);
         await _commands.Received(1).ApproveDeployment(RequestId, "bob",
-            Arg.Is<IReadOnlyList<string>>(g => g.SequenceEqual(new[] { "release-managers" })), "ok");
+            Arg.Is<IReadOnlyList<string>>(g => g.SequenceEqual(new[] { "release-managers" })), "ok", ProcessScope.All);
     }
 
     [TestMethod]
@@ -111,7 +111,7 @@ public class DeploymentsControllerTests
         var result = await controller.Reject(RequestId, new RejectDeploymentRequest(" ", UserId: "bob"));
 
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
-        await _commands.DidNotReceiveWithAnyArgs().RejectDeployment(default, default!, default!, default!);
+        await _commands.DidNotReceiveWithAnyArgs().RejectDeployment(default, default!, default!, default!, default!);
     }
 
     [TestMethod]
@@ -131,7 +131,7 @@ public class DeploymentsControllerTests
         var converter = Substitute.For<IBpmnConverter>();
         converter.ConvertFromXmlAsync("<bpmn/>")
             .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
-        _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new DeploymentApprovalRequiredException(2));
+        _commands.DeployWorkflow(default!, default!, default!).ThrowsAsyncForAnyArgs(new DeploymentApprovalRequiredException(2));
         var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         var result = await controller.DeployWorkflow(new DeployBpmnRequest("<bpmn/>"));
@@ -151,7 +151,7 @@ public class DeploymentsControllerTests
         converter.ConvertFromXmlAsync("<bad/>").ThrowsAsync(new System.Xml.XmlException("no process"));
         converter.ConvertFromXmlAsync("<bpmn/>")
             .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
-        _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("no start event"));
+        _commands.DeployWorkflow(default!, default!, default!).ThrowsAsyncForAnyArgs(new InvalidOperationException("no start event"));
         var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         // Act
@@ -173,7 +173,7 @@ public class DeploymentsControllerTests
         var converter = Substitute.For<IBpmnConverter>();
         converter.ConvertFromXmlAsync("<bpmn/>")
             .Returns(new WorkflowDefinition { WorkflowId = "p", Activities = [], SequenceFlows = [] });
-        _commands.DeployWorkflow(default!, default!).ThrowsAsyncForAnyArgs(new ObjectDisposedException("db-host-1"));
+        _commands.DeployWorkflow(default!, default!, default!).ThrowsAsyncForAnyArgs(new ObjectDisposedException("db-host-1"));
         var controller = new DefinitionsController(_commands, _queries, converter, Substitute.For<Fleans.Application.InstanceMigration.IInstanceMigrationService>(), TestProcessAccess.AuthOff);
 
         // Act & Assert — left to GlobalExceptionHandler, which hides its text

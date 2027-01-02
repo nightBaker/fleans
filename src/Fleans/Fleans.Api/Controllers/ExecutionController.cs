@@ -25,7 +25,7 @@ namespace Fleans.Api.Controllers
             _access = access;
         }
 
-        [Authorize(Policy = FleansPolicies.RequireStart)]
+        [Authorize(Policy = FleansPolicies.RequireStartOfProcess)]
         [EnableRateLimiting("workflow-mutation")]
         [HttpPost("start", Name = "StartWorkflow")]
         public async Task<IActionResult> StartWorkflow([FromBody] StartWorkflowRequest request)
@@ -45,12 +45,13 @@ namespace Fleans.Api.Controllers
 
             try
             {
+                var scope = _access.ScopeOf(User, FleansPolicies.RequireStart);
                 // ProcessDefinitionId pins one version (#1239): a malformed id is a 400, an unknown
                 // one a 404 and a disabled process a 409, through GlobalExceptionHandler.
                 var instanceId = byDefinitionId
                     ? await _commandService.StartWorkflowByProcessDefinitionId(
-                        request.ProcessDefinitionId!, request.BusinessId, initialVariables)
-                    : await _commandService.StartWorkflow(request.WorkflowId!, initialVariables, request.BusinessId);
+                        request.ProcessDefinitionId!, scope, request.BusinessId, initialVariables)
+                    : await _commandService.StartWorkflow(request.WorkflowId!, scope, initialVariables, request.BusinessId);
                 return Ok(new StartWorkflowResponse(instanceId));
             }
             catch (StartOutcomeUnknownException ex)
@@ -61,7 +62,7 @@ namespace Fleans.Api.Controllers
             }
         }
 
-        [Authorize(Policy = FleansPolicies.RequireStart)]
+        [Authorize(Policy = FleansPolicies.RequireStartOfProcess)]
         [EnableRateLimiting("workflow-mutation")]
         [HttpPost("message", Name = "SendMessage")]
         public async Task<IActionResult> SendMessage([FromBody] SendMessageRequest request)
@@ -72,8 +73,8 @@ namespace Fleans.Api.Controllers
             var variables = VariableConverter.ToExpandoObject(request.Variables);
 
             var result = await _commandService.SendMessage(
-                request.MessageName, request.CorrelationKey, variables, request.BusinessId, request.IdempotencyKey,
-                request.CorrelationKeys);
+                request.MessageName, request.CorrelationKey, variables, _access.ScopeOf(User, FleansPolicies.RequireStart),
+                request.BusinessId, request.IdempotencyKey, request.CorrelationKeys);
 
             if (!result.Delivered)
                 return NotFound(new ErrorResponse(
@@ -82,7 +83,7 @@ namespace Fleans.Api.Controllers
             return Ok(new SendMessageResponse(result.Delivered, result.WorkflowInstanceIds, result.Correlated));
         }
 
-        [Authorize(Policy = FleansPolicies.RequireStart)]
+        [Authorize(Policy = FleansPolicies.RequireStartOfProcess)]
         [EnableRateLimiting("workflow-mutation")]
         [HttpPost("signal", Name = "SendSignal")]
         public async Task<IActionResult> SendSignal([FromBody] SendSignalRequest request)
@@ -90,7 +91,7 @@ namespace Fleans.Api.Controllers
             if (request == null || string.IsNullOrWhiteSpace(request.SignalName))
                 return BadRequest(new ErrorResponse("SignalName is required"));
 
-            var result = await _commandService.SendSignal(request.SignalName);
+            var result = await _commandService.SendSignal(request.SignalName, _access.ScopeOf(User, FleansPolicies.RequireStart));
 
             if (result.DeliveredCount == 0 && (result.WorkflowInstanceIds == null || result.WorkflowInstanceIds.Count == 0))
                 return NotFound(new ErrorResponse(
@@ -99,7 +100,7 @@ namespace Fleans.Api.Controllers
             return Ok(new SendSignalResponse(result.DeliveredCount, result.WorkflowInstanceIds));
         }
 
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireOperatorOfProcess)]
         [EnableRateLimiting("workflow-mutation")]
         [HttpPost("evaluate-conditions", Name = "EvaluateConditions")]
         public async Task<IActionResult> EvaluateConditions([FromBody] EvaluateConditionsRequest request)
@@ -111,11 +112,12 @@ namespace Fleans.Api.Controllers
                 return BadRequest(new ErrorResponse("Variables are required for condition evaluation"));
 
             var variables = VariableConverter.ToExpandoObject(request.Variables);
-            var result = await _commandService.EvaluateConditions(request.WorkflowId, variables);
+            var result = await _commandService.EvaluateConditions(
+                request.WorkflowId, variables, _access.ScopeOf(User, FleansPolicies.RequireOperator));
             return Ok(new EvaluateConditionsResponse(result.StartedInstanceIds, result.Errors));
         }
 
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireOperatorOfProcess)]
         [EnableRateLimiting("task-operation")]
         [HttpPost("complete-activity", Name = "CompleteActivity")]
         public async Task<IActionResult> CompleteActivity([FromBody] CompleteActivityRequest request)
@@ -127,14 +129,15 @@ namespace Fleans.Api.Controllers
 
             var variables = VariableConverter.ToExpandoObject(request.Variables);
 
+            var scope = _access.ScopeOf(User, FleansPolicies.RequireOperator);
             if (request.ActivityInstanceId is { } activityInstanceId && activityInstanceId != Guid.Empty)
-                await _commandService.CompleteActivity(request.WorkflowInstanceId, request.ActivityId, activityInstanceId, variables);
+                await _commandService.CompleteActivity(request.WorkflowInstanceId, request.ActivityId, activityInstanceId, variables, scope);
             else
-                await _commandService.CompleteActivity(request.WorkflowInstanceId, request.ActivityId, variables);
+                await _commandService.CompleteActivity(request.WorkflowInstanceId, request.ActivityId, variables, scope);
             return Ok();
         }
 
-        [Authorize(Policy = FleansPolicies.RequireOperator)]
+        [Authorize(Policy = FleansPolicies.RequireOperatorOfProcess)]
         [EnableRateLimiting("task-operation")]
         [HttpPost("fail-activity", Name = "FailActivity")]
         public async Task<IActionResult> FailActivity([FromBody] FailActivityRequest request)
@@ -151,7 +154,8 @@ namespace Fleans.Api.Controllers
             var variables = request.Variables is null ? null : VariableConverter.ToExpandoObject(request.Variables);
 
             await _commandService.FailActivity(request.WorkflowInstanceId, request.ActivityId,
-                request.ActivityInstanceId, request.ErrorCode, request.ErrorMessage ?? request.ErrorCode, variables);
+                request.ActivityInstanceId, request.ErrorCode, request.ErrorMessage ?? request.ErrorCode, variables,
+                _access.ScopeOf(User, FleansPolicies.RequireOperator));
             return Ok();
         }
 

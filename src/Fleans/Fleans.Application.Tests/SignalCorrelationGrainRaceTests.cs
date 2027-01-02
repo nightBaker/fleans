@@ -35,7 +35,7 @@ public class SignalCorrelationGrainRaceTests : WorkflowTestBase
             // Final state: either 1 subscriber (activity2) or 2 subscribers (if unsubscribe
             // ran before subscribe added activity2, then both are present). Both are valid —
             // the invariant is no data corruption or lost writes. Verify by broadcasting.
-            var delivered = await grain.BroadcastSignal();
+            var delivered = await grain.BroadcastSignal(ProcessScope.All);
             // delivered count should be 0 (no real workflow) or throw on missing workflow.
             // The key assertion is that broadcast doesn't crash due to corrupted state.
         }
@@ -46,7 +46,7 @@ public class SignalCorrelationGrainRaceTests : WorkflowTestBase
     {
         var grain = Bucket("sig-empty-broadcast");
 
-        var result = await grain.BroadcastSignal();
+        var result = await grain.BroadcastSignal(ProcessScope.All);
 
         Assert.AreEqual(0, result);
     }
@@ -65,7 +65,7 @@ public class SignalCorrelationGrainRaceTests : WorkflowTestBase
         }
 
         // After all subscribe/unsubscribe cycles, the list should be empty
-        var result = await grain.BroadcastSignal();
+        var result = await grain.BroadcastSignal(ProcessScope.All);
         Assert.AreEqual(0, result);
     }
 }

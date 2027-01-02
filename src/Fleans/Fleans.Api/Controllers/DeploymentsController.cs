@@ -47,7 +47,7 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("workflow-mutation")]
-        [Authorize(Policy = FleansPolicies.RequireDeploy)]
+        [Authorize(Policy = FleansPolicies.RequireDeployOfProcess)]
         [HttpPost("requests", Name = "SubmitDeploymentRequest")]
         public async Task<IActionResult> Submit([FromBody] SubmitDeploymentRequest request)
         {
@@ -57,7 +57,8 @@ namespace Fleans.Api.Controllers
                 return rejection;
 
             var submitted = await _commandService.SubmitDeployment(
-                request.BpmnXml, requestedBy, request.Comment, request.DeployDisabled);
+                request.BpmnXml, requestedBy, request.Comment, request.DeployDisabled,
+                _access.ScopeOf(User, FleansPolicies.RequireDeploy));
             // 200 with the open request that already holds this XML (#1230); 201 for a new one.
             if (submitted.AlreadyOpen)
                 return Ok(ToDto(submitted.Request));
@@ -100,7 +101,7 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("requests/{requestId:guid}/approve", Name = "ApproveDeploymentRequest")]
         public async Task<IActionResult> Approve(Guid requestId, [FromBody] ApproveDeploymentRequest? request)
         {
@@ -108,12 +109,13 @@ namespace Fleans.Api.Controllers
                 return rejection;
 
             var userGroups = _userGroupResolver.Resolve(HttpContext, request?.UserGroups);
-            var approved = await _commandService.ApproveDeployment(requestId, userId, userGroups, request?.Comment);
+            var approved = await _commandService.ApproveDeployment(requestId, userId, userGroups, request?.Comment,
+                _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             return Ok(ToDto(approved));
         }
 
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("requests/{requestId:guid}/reject", Name = "RejectDeploymentRequest")]
         public async Task<IActionResult> Reject(Guid requestId, [FromBody] RejectDeploymentRequest request)
         {
@@ -123,29 +125,31 @@ namespace Fleans.Api.Controllers
                 return rejection;
 
             var userGroups = _userGroupResolver.Resolve(HttpContext, request.UserGroups);
-            var rejected = await _commandService.RejectDeployment(requestId, userId, userGroups, request.Reason);
+            var rejected = await _commandService.RejectDeployment(requestId, userId, userGroups, request.Reason,
+                _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             return Ok(ToDto(rejected));
         }
 
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireDeploy)]
+        [Authorize(Policy = FleansPolicies.RequireDeployOfProcess)]
         [HttpPost("requests/{requestId:guid}/withdraw", Name = "WithdrawDeploymentRequest")]
         public async Task<IActionResult> Withdraw(Guid requestId, [FromBody] WithdrawDeploymentRequest? request)
         {
             if (!TryResolveUserId(request?.UserId, out var userId, out var rejection))
                 return rejection;
 
-            var withdrawn = await _commandService.WithdrawDeployment(requestId, userId);
+            var withdrawn = await _commandService.WithdrawDeployment(
+                requestId, userId, _access.ScopeOf(User, FleansPolicies.RequireDeploy));
             return Ok(ToDto(withdrawn));
         }
 
         /// <summary>Deploys an approved request whose last deploy attempt failed.</summary>
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("requests/{requestId:guid}/retry", Name = "RetryDeploymentRequest")]
         public async Task<IActionResult> Retry(Guid requestId)
         {
-            var retried = await _commandService.RetryDeployment(requestId);
+            var retried = await _commandService.RetryDeployment(requestId, _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             return Ok(ToDto(retried));
         }
 

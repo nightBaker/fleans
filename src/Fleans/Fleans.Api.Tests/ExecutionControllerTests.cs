@@ -28,7 +28,7 @@ public class ExecutionControllerTests
     public async Task StartWorkflow_WhenTheStartTimesOut_Answers202WithTheInstanceId()
     {
         // Arrange — the first turn outlasts the grain-call timeout (#1040)
-        _commands.StartWorkflow("wide", Arg.Any<ExpandoObject?>(), Arg.Any<string?>())
+        _commands.StartWorkflow("wide", ProcessScope.All, Arg.Any<ExpandoObject?>(), Arg.Any<string?>())
             .Returns<Guid>(_ => throw new StartOutcomeUnknownException(InstanceId, new TimeoutException()));
 
         // Act
@@ -44,7 +44,7 @@ public class ExecutionControllerTests
     {
         // Arrange — the client pins the version it resolved earlier (#1239)
         const string v1 = "order:1:20260101T000000.0000000Z";
-        _commands.StartWorkflowByProcessDefinitionId(v1, "ORDER-1", Arg.Any<ExpandoObject?>())
+        _commands.StartWorkflowByProcessDefinitionId(v1, ProcessScope.All, "ORDER-1", Arg.Any<ExpandoObject?>())
             .Returns(InstanceId);
 
         // Act
@@ -54,9 +54,9 @@ public class ExecutionControllerTests
         // Assert
         var ok = Assert.IsInstanceOfType<OkObjectResult>(result);
         Assert.AreEqual(InstanceId, ((StartWorkflowResponse)ok.Value!).WorkflowInstanceId);
-        await _commands.Received(1).StartWorkflowByProcessDefinitionId(v1, "ORDER-1",
+        await _commands.Received(1).StartWorkflowByProcessDefinitionId(v1, ProcessScope.All, "ORDER-1",
             Arg.Is<ExpandoObject?>(v => Equals(((IDictionary<string, object?>)v!)["product"], "loan")));
-        await _commands.DidNotReceiveWithAnyArgs().StartWorkflow(default!, default, default);
+        await _commands.DidNotReceiveWithAnyArgs().StartWorkflow(default!, default!, default, default);
     }
 
     [TestMethod]
@@ -64,7 +64,7 @@ public class ExecutionControllerTests
     {
         // Arrange
         const string v1 = "order:1:20260101T000000.0000000Z";
-        _commands.StartWorkflowByProcessDefinitionId(v1, Arg.Any<string?>(), Arg.Any<ExpandoObject?>())
+        _commands.StartWorkflowByProcessDefinitionId(v1, ProcessScope.All, Arg.Any<string?>(), Arg.Any<ExpandoObject?>())
             .Returns<Guid>(_ => throw new StartOutcomeUnknownException(InstanceId, new TimeoutException()));
 
         // Act
@@ -89,7 +89,7 @@ public class ExecutionControllerTests
         // Assert
         var badRequest = Assert.IsInstanceOfType<BadRequestObjectResult>(result);
         StringAssert.Contains(((ErrorResponse)badRequest.Value!).Error, expectedError);
-        await _commands.DidNotReceiveWithAnyArgs().StartWorkflow(default!, default, default);
+        await _commands.DidNotReceiveWithAnyArgs().StartWorkflow(default!, default!, default, default);
         await _commands.DidNotReceiveWithAnyArgs().StartWorkflowByProcessDefinitionId(default!, default, default);
     }
 
@@ -103,8 +103,8 @@ public class ExecutionControllerTests
         // Assert
         Assert.IsInstanceOfType<OkResult>(result);
         await _commands.Received(1).CompleteActivity(InstanceId, "charge", ActivityInstanceId,
-            Arg.Is<ExpandoObject>(v => Equals(((IDictionary<string, object?>)v)["paymentRef"], "ch_1")));
-        await _commands.DidNotReceiveWithAnyArgs().CompleteActivity(default, default!, default(ExpandoObject)!);
+            Arg.Is<ExpandoObject>(v => Equals(((IDictionary<string, object?>)v)["paymentRef"], "ch_1")), ProcessScope.All);
+        await _commands.DidNotReceiveWithAnyArgs().CompleteActivity(default, default!, default(ExpandoObject)!, default!);
     }
 
     [TestMethod]
@@ -120,7 +120,7 @@ public class ExecutionControllerTests
 
         // Assert
         await _commands.Received(1).CompleteActivity(InstanceId, "charge", Arg.Is<ExpandoObject>(v =>
-            Equals(((IDictionary<string, object?>)v)["paidAt"], new DateTime(9999, 12, 31, 23, 59, 59))));
+            Equals(((IDictionary<string, object?>)v)["paidAt"], new DateTime(9999, 12, 31, 23, 59, 59))), ProcessScope.All);
     }
 
     [TestMethod]
@@ -130,7 +130,7 @@ public class ExecutionControllerTests
         await _controller.CompleteActivity(new CompleteActivityRequest(InstanceId, "charge"));
 
         // Assert
-        await _commands.Received(1).CompleteActivity(InstanceId, "charge", Arg.Any<ExpandoObject>());
+        await _commands.Received(1).CompleteActivity(InstanceId, "charge", Arg.Any<ExpandoObject>(), ProcessScope.All);
     }
 
     [TestMethod]
@@ -145,7 +145,7 @@ public class ExecutionControllerTests
         Assert.IsInstanceOfType<OkResult>(result);
         await _commands.Received(1).FailActivity(InstanceId, "charge", ActivityInstanceId,
             "PAYMENT_DECLINED", "card declined",
-            Arg.Is<ExpandoObject?>(v => Equals(((IDictionary<string, object?>)v!)["reason"], "insufficient-funds")));
+            Arg.Is<ExpandoObject?>(v => Equals(((IDictionary<string, object?>)v!)["reason"], "insufficient-funds")), ProcessScope.All);
     }
 
     [TestMethod]
@@ -157,7 +157,7 @@ public class ExecutionControllerTests
 
         // Assert
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
-        await _commands.DidNotReceiveWithAnyArgs().FailActivity(default, default!, default, default!, default!, default);
+        await _commands.DidNotReceiveWithAnyArgs().FailActivity(default, default!, default, default!, default!, default, default!);
     }
 
     [TestMethod]
@@ -176,7 +176,7 @@ public class ExecutionControllerTests
     {
         // Arrange
         var keys = new Dictionary<string, string> { ["signActionId"] = "7" };
-        _commands.SendMessage("paid", null, Arg.Any<ExpandoObject>(), "ORDER-1", "key-1", keys)
+        _commands.SendMessage("paid", null, Arg.Any<ExpandoObject>(), ProcessScope.All, "ORDER-1", "key-1", keys)
             .Returns(SendMessageResult.CorrelatedTo(InstanceId));
 
         // Act
@@ -193,7 +193,7 @@ public class ExecutionControllerTests
     public async Task SendMessage_NobodyWaits_Returns404()
     {
         // Arrange
-        _commands.SendMessage(default!, default, default!).ReturnsForAnyArgs(new SendMessageResult(Delivered: false));
+        _commands.SendMessage(default!, default, default!, default!).ReturnsForAnyArgs(new SendMessageResult(Delivered: false));
 
         // Act
         var result = await _controller.SendMessage(new SendMessageRequest("paid", "o-1", null));
@@ -209,7 +209,7 @@ public class ExecutionControllerTests
     public async Task SendSignal_Returns404_OnlyWhenNothingReceivedIt(int delivered, bool started, bool found)
     {
         // Arrange
-        _commands.SendSignal("alarm").Returns(new SendSignalResult(delivered, started ? [InstanceId] : []));
+        _commands.SendSignal("alarm", ProcessScope.All).Returns(new SendSignalResult(delivered, started ? [InstanceId] : []));
 
         // Act
         var result = await _controller.SendSignal(new SendSignalRequest("alarm"));

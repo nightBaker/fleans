@@ -282,14 +282,14 @@
         {
             if (delivery.IsSignal)
             {
-                var result = await CommandService.SendSignal(delivery.Name);
+                var result = await CommandService.SendSignal(delivery.Name, ProcessScope.All);
                 ShowDeliveryResult(delivery, result.DeliveredCount > 0 || result.WorkflowInstanceIds?.Count > 0,
                     L["Delivery.Signal", result.DeliveredCount], result.WorkflowInstanceIds,
                     result.Errors);
             }
             else
             {
-                var result = await CommandService.SendMessage(delivery.Name, delivery.SendCorrelationKey, variables,
+                var result = await CommandService.SendMessage(delivery.Name, delivery.SendCorrelationKey, variables, ProcessScope.All,
                     delivery.BusinessId, correlationKeys: delivery.CorrelationKeys);
                 ShowDeliveryResult(delivery, result.Delivered, L["Delivery.Message"], result.WorkflowInstanceIds,
                     receivedByWaitingInstance: result.Correlated);

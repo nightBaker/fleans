@@ -561,4 +561,27 @@ public class EfCoreSignalCorrelationGrainStorageTests : PersistenceTestBase
         {
             State = new SignalCorrelationState()
         };
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task TakeSubscriptionsOfOneProcess_DeletesOnlyItsRows(PersistenceProvider provider)
+    {
+        // Arrange
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var storage = new EfCoreSignalCorrelationGrainStorage(fixture.CommandFactory);
+        var grainId = NewGrainId("scopedBroadcast");
+        var state = CreateGrainState(
+            new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "orders" },
+            new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "billing" });
+        await WriteAsync(storage, grainId, state);
+
+        // Act
+        state.State.TakeSubscriptions(s => s.ProcessDefinitionKey == "orders");
+        await WriteAsync(storage, grainId, state);
+
+        // Assert
+        var read = await ReadAsync(storage, grainId);
+        Assert.AreEqual("billing", read.State.Subscriptions.Single().ProcessDefinitionKey);
+    }
 }

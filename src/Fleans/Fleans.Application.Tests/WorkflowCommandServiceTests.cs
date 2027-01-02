@@ -1,4 +1,5 @@
 using Fleans.Application;
+using Fleans.Application.Bpmn;
 using Fleans.Application.Deployments;
 using Fleans.Application.Grains;
 using Fleans.Application.StartEvents;
@@ -22,6 +23,7 @@ namespace Fleans.Application.Tests
         private IGrainFactory _grainFactory = null!;
         private IProcessDefinitionGrain _processGrain = null!;
         private IWorkflowQueryService _queries = null!;
+        private readonly IBpmnConverter _converter = Substitute.For<IBpmnConverter>();
 
         private static StartEventLauncher NewLauncher(IGrainFactory grainFactory) =>
             new(grainFactory,
@@ -37,7 +39,7 @@ namespace Fleans.Application.Tests
             _queries = Substitute.For<IWorkflowQueryService>();
             _commandService = new WorkflowCommandService(_grainFactory, NullLogger<WorkflowCommandService>.Instance,
                 Options.Create(new DeploymentApprovalOptions()), Options.Create(new SignalCorrelationOptions()),
-                NewLauncher(_grainFactory), _queries);
+                NewLauncher(_grainFactory), _queries, _converter);
         }
 
         [TestMethod]
@@ -119,12 +121,12 @@ namespace Fleans.Application.Tests
             // Arrange
             var service = new WorkflowCommandService(_grainFactory, NullLogger<WorkflowCommandService>.Instance,
                 Options.Create(new DeploymentApprovalOptions { RequiredApprovals = 2 }), Options.Create(new SignalCorrelationOptions()),
-                NewLauncher(_grainFactory), _queries);
+                NewLauncher(_grainFactory), _queries, _converter);
             var workflow = new WorkflowDefinition { WorkflowId = "guarded", Activities = [], SequenceFlows = [] };
 
             // Act & Assert — an InvalidOperationException: the API answers 409
             await Assert.ThrowsExactlyAsync<DeploymentApprovalRequiredException>(
-                () => service.DeployWorkflow(workflow, "<bpmn/>"));
+                () => service.DeployWorkflow(workflow, "<bpmn/>", ProcessScope.All));
             _grainFactory.DidNotReceive().GetGrain<IProcessDefinitionGrain>(Arg.Any<string>(), Arg.Any<string?>());
         }
 
@@ -134,12 +136,12 @@ namespace Fleans.Application.Tests
             // Arrange
             var service = new WorkflowCommandService(_grainFactory, NullLogger<WorkflowCommandService>.Instance,
                 Options.Create(new DeploymentApprovalOptions { RequiredApprovals = 2, ReviewerGroups = ["release-managers"] }), Options.Create(new SignalCorrelationOptions()),
-                NewLauncher(_grainFactory), _queries);
+                NewLauncher(_grainFactory), _queries, _converter);
             var requestGrain = Substitute.For<IDeploymentRequestGrain>();
             _grainFactory.GetGrain<IDeploymentRequestGrain>(Arg.Any<Guid>(), Arg.Any<string?>()).Returns(requestGrain);
 
             // Act
-            await service.SubmitDeployment("<bpmn/>", "alice", "note", deployDisabled: true);
+            await service.SubmitDeployment("<bpmn/>", "alice", "note", deployDisabled: true, ProcessScope.All);
 
             // Assert
             await requestGrain.Received(1).Submit("<bpmn/>", "alice", "note", 2, true,
@@ -155,7 +157,7 @@ namespace Fleans.Application.Tests
             _queries.FindOpenDeploymentRequest("<bpmn/>", false).Returns(open);
 
             // Act
-            var submission = await _commandService.SubmitDeployment("<bpmn/>", "ci-bot", "commit abc", deployDisabled: false);
+            var submission = await _commandService.SubmitDeployment("<bpmn/>", "ci-bot", "commit abc", deployDisabled: false, ProcessScope.All);
 
             // Assert
             Assert.IsTrue(submission.AlreadyOpen);
@@ -173,12 +175,79 @@ namespace Fleans.Application.Tests
             _grainFactory.GetGrain<IDeploymentRequestGrain>(Arg.Any<Guid>(), Arg.Any<string?>()).Returns(requestGrain);
 
             // Act
-            var submission = await _commandService.SubmitDeployment("<bpmn/>", "ci-bot", null, deployDisabled: false);
+            var submission = await _commandService.SubmitDeployment("<bpmn/>", "ci-bot", null, deployDisabled: false, ProcessScope.All);
 
             // Assert
             Assert.IsFalse(submission.AlreadyOpen);
             Assert.AreSame(created, submission.Request);
             await _queries.Received(1).FindOpenDeploymentRequest("<bpmn/>", false);
+        }
+
+        private static readonly ProcessScope OrdersOnly = new(false, ["order"], []);
+
+        [TestMethod]
+        public async Task SubmitDeployment_ForAProcessOutsideTheScope_IsRefusedBeforeLookingForAnOpenRequest()
+        {
+            // Arrange
+            _converter.ConvertFromXmlAsync("<bpmn/>")
+                .Returns(new WorkflowDefinition { WorkflowId = "billing", Activities = [], SequenceFlows = [] });
+
+            // Act & Assert
+            var refused = await Assert.ThrowsExactlyAsync<ProcessOutsideScopeException>(
+                () => _commandService.SubmitDeployment("<bpmn/>", "ci-bot", null, deployDisabled: false, OrdersOnly));
+            Assert.AreEqual("billing", refused.ProcessDefinitionKey);
+            Assert.IsEmpty(_queries.ReceivedCalls());
+            Assert.IsEmpty(_grainFactory.ReceivedCalls());
+        }
+
+        [TestMethod]
+        public async Task SubmitDeployment_OfInvalidXml_WithAScope_IsAnArgumentException()
+        {
+            // Arrange
+            _converter.ConvertFromXmlAsync("<bad/>").Returns<WorkflowDefinition>(_ => throw new System.Xml.XmlException("no process"));
+
+            // Act & Assert — 400, as the request grain answers a caller with a global role
+            var invalid = await Assert.ThrowsExactlyAsync<ArgumentException>(
+                () => _commandService.SubmitDeployment("<bad/>", "ci-bot", null, deployDisabled: false, OrdersOnly));
+            StringAssert.Contains(invalid.Message, "no process");
+        }
+
+        [TestMethod]
+        public async Task DeploymentDecisions_OnARequestOutsideTheScope_AnswerNotFound_WithoutReachingIt()
+        {
+            // Arrange — the read model shows nothing within the scope
+            var requestId = Guid.NewGuid();
+            _queries.GetDeploymentRequest(requestId, OrdersOnly).Returns((DeploymentRequestState?)null);
+
+            // Act & Assert
+            foreach (var decide in new Func<Task>[]
+            {
+                () => _commandService.ApproveDeployment(requestId, "bob", [], null, OrdersOnly),
+                () => _commandService.RejectDeployment(requestId, "bob", [], "no", OrdersOnly),
+                () => _commandService.WithdrawDeployment(requestId, "bob", OrdersOnly),
+                () => _commandService.RetryDeployment(requestId, OrdersOnly),
+            })
+            {
+                var notFound = await Assert.ThrowsExactlyAsync<IdOutsideScopeException>(decide);
+                Assert.AreEqual("Deployment request not found.", notFound.Message);
+            }
+            Assert.IsEmpty(_grainFactory.ReceivedCalls());
+        }
+
+        [TestMethod]
+        public async Task DeploymentDecision_OnARequestInsideTheScope_ReachesIt()
+        {
+            // Arrange
+            var requestId = Guid.NewGuid();
+            _queries.GetDeploymentRequest(requestId, OrdersOnly).Returns(new DeploymentRequestState());
+            var requestGrain = Substitute.For<IDeploymentRequestGrain>();
+            _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId).Returns(requestGrain);
+
+            // Act
+            await _commandService.WithdrawDeployment(requestId, "bob", OrdersOnly);
+
+            // Assert
+            await requestGrain.Received(1).Withdraw("bob");
         }
     }
 }

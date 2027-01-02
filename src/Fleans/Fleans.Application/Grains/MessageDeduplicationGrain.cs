@@ -39,7 +39,8 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
 
     private MessageDeduplicationState Record => _state.State;
 
-    public async Task<SendMessageResult> Send(List<string> correlationValues, ExpandoObject variables, string? businessId)
+    public async Task<SendMessageResult> Send(
+        List<string> correlationValues, ExpandoObject variables, string? businessId, ProcessScope scope)
     {
         var key = this.GetPrimaryKeyString();
         var messageName = MessageDeduplicationKey.MessageNameOf(key);
@@ -47,6 +48,13 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
 
         if (Record.IsRecorded(now))
         {
+            // Not "not delivered", which would invite a retry that can never succeed (#1269).
+            if (!Record.RecordedProcessDefinitionKeys.All(scope.Contains))
+            {
+                LogKeyInUseOutsideScope(key);
+                throw new InvalidOperationException("The idempotency key is already in use.");
+            }
+
             switch (Record.Status)
             {
                 case MessageDeduplicationStatus.Correlated:
@@ -71,7 +79,7 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
         try
         {
             receiver = await MessageDelivery.TryCorrelate(
-                _grainFactory, messageName, correlationValues, businessId, variables,
+                _grainFactory, messageName, correlationValues, businessId, variables, scope,
                 operationId: $"message-send:{key}:{sentAt.UtcTicks}");
         }
         catch
@@ -88,7 +96,7 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
             return SendMessageResult.CorrelatedTo(receiver.WorkflowInstanceId);
         }
 
-        var plan = await _startEvents.PlanMessageStarts(messageName);
+        var plan = await _startEvents.PlanMessageStarts(messageName, scope);
         if (plan.Count == 0)
             return new SendMessageResult(Delivered: false); // nothing happened, nothing to record
 
@@ -158,6 +166,10 @@ public partial class MessageDeduplicationGrain : Grain, IMessageDeduplicationGra
     [LoggerMessage(EventId = 14406, Level = LogLevel.Warning,
         Message = "Message {DeduplicationKey}: delivery failed and its attempt could not be recorded; a repeat is delivered as a new message")]
     private partial void LogFailedDeliveryNotRemembered(string deduplicationKey, Exception exception);
+
+    [LoggerMessage(EventId = 14407, Level = LogLevel.Information,
+        Message = "Message {DeduplicationKey} refused: its idempotency key recorded a send to a process the sender may not reach")]
+    private partial void LogKeyInUseOutsideScope(string deduplicationKey);
 
     [LoggerMessage(EventId = 14405, Level = LogLevel.Debug,
         Message = "Message {DeduplicationKey} started no instance; record dropped, so a retry sends it again")]

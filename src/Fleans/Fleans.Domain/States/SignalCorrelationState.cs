@@ -77,6 +77,26 @@ public class SignalCorrelationState
         return true;
     }
 
+    /// <summary>
+    /// Removes and returns the subscriptions that match; the rest keep waiting. When all match, it is
+    /// one set-based delete in storage (<see cref="TakeAllSubscriptions"/>).
+    /// </summary>
+    public List<SignalSubscription> TakeSubscriptions(Predicate<SignalSubscription> match)
+    {
+        var taken = _subscriptions.FindAll(match);
+        if (taken.Count == _subscriptions.Count)
+            return TakeAllSubscriptions();
+
+        _subscriptions.RemoveAll(match);
+        foreach (var sub in taken)
+        {
+            var key = (sub.WorkflowInstanceId, sub.ActivityId, sub.HostActivityInstanceId);
+            Added.Remove(key);
+            Removed.Add(key);
+        }
+        return taken;
+    }
+
     /// <summary>Removes and returns every subscription.</summary>
     public List<SignalSubscription> TakeAllSubscriptions()
     {

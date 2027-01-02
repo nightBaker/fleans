@@ -1,11 +1,14 @@
+using Fleans.Application;
 using Fleans.Application.Grains;
 using Fleans.Domain.Errors;
+using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 
 namespace Fleans.Api;
 
-public partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
+public partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger, ProcessAccess access) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
@@ -19,6 +22,12 @@ public partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logg
         else if (detail != exception.Message && exception is not BadRequestActivityException)
             LogHiddenExceptionDetail(exception, statusCode);
 
+        // A write that named something outside the caller's process roles (#1269).
+        if (exception is ProcessOutsideScopeException refused)
+            access.LogRefused(httpContext.User, OperationOf(httpContext), refused.ProcessDefinitionKey);
+        else if (exception is IdOutsideScopeException notFound)
+            access.LogNotFound(httpContext.User, OperationOf(httpContext), notFound.Id);
+
         httpContext.Response.StatusCode = statusCode;
         await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
         {
@@ -31,9 +40,15 @@ public partial class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logg
         return true;
     }
 
+    // The exception handler middleware clears the request's endpoint and keeps it in this feature.
+    private static string OperationOf(HttpContext httpContext) =>
+        httpContext.Features.Get<IExceptionHandlerFeature>()?.Endpoint?.Metadata
+            .GetMetadata<ControllerActionDescriptor>()?.ActionName ?? httpContext.Request.Path;
+
     private static (int StatusCode, string Title, string Detail) MapException(Exception exception) =>
         exception switch
         {
+            ProcessOutsideScopeException ex => (403, "Forbidden", ex.Message),
             BadRequestActivityException ex => (400, "Bad Request", ex.GetActivityErrorState().Message),
             ArgumentException ex           => (400, "Bad Request", Detail(ex, "The request is not valid.")),
             KeyNotFoundException ex        => (404, "Not Found", Detail(ex, "The requested resource was not found.")),

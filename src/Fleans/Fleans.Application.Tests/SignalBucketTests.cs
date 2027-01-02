@@ -27,7 +27,7 @@ public class SignalBucketTests : WorkflowTestBase
         var deliveredPerBucket = new int[Signals.BucketCount];
         for (var bucket = 0; bucket < Signals.BucketCount; bucket++)
             deliveredPerBucket[bucket] = await Cluster.GrainFactory
-                .GetGrain<ISignalCorrelationGrain>(bucket, signalName).BroadcastSignal();
+                .GetGrain<ISignalCorrelationGrain>(bucket, signalName).BroadcastSignal(ProcessScope.All);
 
         // Assert — each bucket held exactly the instances that hash to it
         for (var bucket = 0; bucket < Signals.BucketCount; bucket++)

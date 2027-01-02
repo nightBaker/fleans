@@ -46,11 +46,16 @@ public sealed record MigrationTargetElement(string ActivityId, string ActivityTy
 /// <summary>Moves running instances to another version of their process, one instance or a batch (#1069).</summary>
 public interface IInstanceMigrationService
 {
-    /// <summary>Migrates (or, with <see cref="InstanceMigrationRequest.DryRun"/>, validates) each instance and reports per instance.</summary>
-    Task<InstanceMigrationBatchResult> MigrateAsync(InstanceMigrationRequest request, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Migrates (or, with <see cref="InstanceMigrationRequest.DryRun"/>, validates) each instance and
+    /// reports per instance. An instance outside <paramref name="scope"/> is reported like an unknown
+    /// one; a source or target version outside it throws <see cref="ProcessOutsideScopeException"/> (#1269).
+    /// </summary>
+    Task<InstanceMigrationBatchResult> MigrateAsync(InstanceMigrationRequest request, ProcessScope scope, CancellationToken cancellationToken = default);
 
-    /// <summary>Migrates one instance; the result says whether it moved and why not.</summary>
-    Task<InstanceMigrationResult> MigrateInstanceAsync(Guid instanceId, InstanceMigrationRequest request);
+    /// <summary>Migrates one instance; the result says whether it moved and why not. Scoped as <see cref="MigrateAsync"/>, except that
+    /// an instance outside <paramref name="scope"/> throws <see cref="IdOutsideScopeException"/>.</summary>
+    Task<InstanceMigrationResult> MigrateInstanceAsync(Guid instanceId, InstanceMigrationRequest request, ProcessScope scope);
 
     /// <summary>The identity mapping from <paramref name="fromVersion"/> to <paramref name="toVersion"/>; null when either is not deployed or the process is outside <paramref name="scope"/>.</summary>
     Task<InstanceMigrationPreview?> PreviewAsync(string processDefinitionKey, int fromVersion, int toVersion, ProcessScope scope);

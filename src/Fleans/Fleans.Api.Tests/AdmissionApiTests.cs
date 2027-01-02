@@ -32,7 +32,7 @@ public class AdmissionApiTests
     {
         _startGate = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
         _commands = Substitute.For<IWorkflowCommandService>();
-        _commands.StartWorkflow(Arg.Any<string>(), Arg.Any<ExpandoObject?>(), Arg.Any<string?>())
+        _commands.StartWorkflow(Arg.Any<string>(), Arg.Any<ProcessScope>(), Arg.Any<ExpandoObject?>(), Arg.Any<string?>())
             .Returns(_ =>
             {
                 Interlocked.Increment(ref _startsReceived);

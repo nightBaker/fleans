@@ -73,7 +73,7 @@ namespace Fleans.Api.Controllers
         /// 409 with its codes; a dry run answers 200 with the same report and changes nothing.
         /// </summary>
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("{instanceId:guid}/migrate", Name = "MigrateInstance")]
         public async Task<IActionResult> MigrateInstance(Guid instanceId, [FromBody] MigrateInstanceRequest request)
         {
@@ -83,7 +83,8 @@ namespace Fleans.Api.Controllers
             // Unknown instance or target version → KeyNotFoundException → 404 (GlobalExceptionHandler).
             var result = await _migrationService.MigrateInstanceAsync(instanceId, new InstanceMigrationRequest(
                 [instanceId], null, request.TargetProcessDefinitionId, ToMappings(request.Mappings),
-                request.UpdateEventTriggers, request.DryRun, request.RequestId));
+                request.UpdateEventTriggers, request.DryRun, request.RequestId),
+                _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             var dto = ToDto(result);
             return result.Outcome == InstanceMigrationOutcome.Rejected && !request.DryRun ? Conflict(dto) : Ok(dto);
         }
@@ -93,7 +94,7 @@ namespace Fleans.Api.Controllers
         /// a version a page at a time. Always 200 with a per-instance report.
         /// </summary>
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("migrate", Name = "MigrateInstances")]
         public async Task<IActionResult> MigrateInstances([FromBody] MigrateInstancesRequest request, CancellationToken cancellationToken)
         {
@@ -104,7 +105,8 @@ namespace Fleans.Api.Controllers
             var batch = await _migrationService.MigrateAsync(new InstanceMigrationRequest(
                 request.InstanceIds, request.SourceProcessDefinitionId, request.TargetProcessDefinitionId,
                 ToMappings(request.Mappings), request.UpdateEventTriggers, request.DryRun,
-                request.RequestId, request.ContinuationToken), cancellationToken);
+                request.RequestId, request.ContinuationToken),
+                _access.ScopeOf(User, FleansPolicies.RequireAdmin), cancellationToken);
 
             var results = batch.Results.Select(ToDto).ToList();
             return Ok(new MigrateInstancesResponse(

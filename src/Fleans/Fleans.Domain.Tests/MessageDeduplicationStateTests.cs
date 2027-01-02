@@ -119,4 +119,22 @@ public class MessageDeduplicationStateTests
     {
         Assert.ThrowsExactly<InvalidOperationException>(() => new MessageDeduplicationState().CompleteStarts([Guid.NewGuid()]));
     }
+
+    [TestMethod]
+    public void RecordedProcesses_AreTheReceiver_OrEveryPlannedStart()
+    {
+        // Arrange
+        var correlated = new MessageDeduplicationState();
+        var started = new MessageDeduplicationState();
+        var orders = new PlannedStart("orders", Guid.NewGuid());
+
+        // Act — billing was planned but did not start
+        correlated.RecordCorrelated(At, Guid.NewGuid(), "billing");
+        started.PlanStarts([orders, new PlannedStart("billing", Guid.NewGuid())], At);
+        started.CompleteStarts([orders.InstanceId]);
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { "billing" }, correlated.RecordedProcessDefinitionKeys.ToList());
+        CollectionAssert.AreEqual(new[] { "orders", "billing" }, started.RecordedProcessDefinitionKeys.ToList());
+    }
 }

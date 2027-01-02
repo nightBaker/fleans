@@ -55,7 +55,7 @@ public partial class SignalEffectHandler : IEffectHandler
                 // time we dispatch this effect; failing the workflow on a missed broadcast
                 // delivery doesn't sensibly attribute back to a single activity. Log only —
                 // BroadcastSignal never throws; a failed bucket is reported in its result.
-                var broadcast = await context.GrainFactory.BroadcastSignal(throwSig.SignalName, _signals);
+                var broadcast = await context.GrainFactory.BroadcastSignal(throwSig.SignalName, _signals, ProcessScope.All);
                 if (broadcast.Failure is not null)
                     LogSignalThrowFailed(throwSig.SignalName, broadcast.FailedBucketCount, broadcast.Failure);
                 LogSignalThrown(throwSig.SignalName, broadcast.DeliveredCount);
@@ -100,7 +100,7 @@ public partial class SignalEffectHandler : IEffectHandler
         {
             try
             {
-                var started = await startEvents.StartBySignal(signalName);
+                var started = await startEvents.StartBySignal(signalName, ProcessScope.All);
                 if (started.Count > 0)
                     LogSignalStartEventsFired(signalName, started.Count);
             }

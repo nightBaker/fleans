@@ -34,6 +34,15 @@ public class MessageDeduplicationState
     /// <summary>The process of <see cref="CorrelatedInstanceId"/> (#1269); planned starts carry their own.</summary>
     [Id(7)] public string? CorrelatedProcessDefinitionKey { get; set; }
 
+    /// <summary>
+    /// The processes the recorded send reached or planned to start (#1269), including a planned one
+    /// that did not start.
+    /// </summary>
+    public IEnumerable<string> RecordedProcessDefinitionKeys
+        => Status == MessageDeduplicationStatus.Correlated
+            ? [CorrelatedProcessDefinitionKey ?? ""]
+            : PlannedStarts.Select(start => start.ProcessDefinitionKey);
+
     /// <summary>Whether a send within the last <see cref="Window"/> left an outcome to return.</summary>
     public bool IsRecorded(DateTimeOffset now)
         => Status != MessageDeduplicationStatus.None && now - ReceivedAt < Window;

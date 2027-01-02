@@ -359,6 +359,7 @@ public class MultiInstanceScriptIntegrationTests
                     services.AddSingleton<EfCoreEventStore>();
                     services.AddSingleton<IEventStore>(sp => sp.GetRequiredService<EfCoreEventStore>());
                     services.AddApplication();
+                    services.AddSingleton<Fleans.Application.Bpmn.IBpmnConverter, Fleans.Infrastructure.Bpmn.BpmnConverter>();
 
                     services.AddKeyedSingleton<IGrainStorage>(GrainStorageNames.TimerSchedulers,
                         (sp, _) => new EfCoreTimerSchedulerGrainStorage(

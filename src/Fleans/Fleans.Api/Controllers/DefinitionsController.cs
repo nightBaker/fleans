@@ -66,7 +66,7 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("workflow-mutation")]
-        [Authorize(Policy = FleansPolicies.RequireDeploy)]
+        [Authorize(Policy = FleansPolicies.RequireDeployOfProcess)]
         [HttpPost("deploy", Name = "DeployWorkflow")]
         public async Task<IActionResult> DeployWorkflow([FromBody] DeployBpmnRequest request)
         {
@@ -86,7 +86,8 @@ namespace Fleans.Api.Controllers
 
             try
             {
-                var summary = await _commandService.DeployWorkflow(workflow, request.BpmnXml);
+                var summary = await _commandService.DeployWorkflow(
+                    workflow, request.BpmnXml, _access.ScopeOf(User, FleansPolicies.RequireDeploy));
                 return Ok(new DeployBpmnResponse(summary.ProcessDefinitionKey, summary.Version, summary.Warnings, summary.Unchanged));
             }
             catch (DeploymentApprovalRequiredException ex)
@@ -181,26 +182,28 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("disable", Name = "DisableProcess")]
         public async Task<IActionResult> DisableProcess([FromBody] ProcessDefinitionKeyRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.ProcessDefinitionKey))
                 return BadRequest(new ErrorResponse("ProcessDefinitionKey is required"));
 
-            var summary = await _commandService.DisableProcess(request.ProcessDefinitionKey);
+            var summary = await _commandService.DisableProcess(
+                request.ProcessDefinitionKey, _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             return Ok(summary);
         }
 
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("enable", Name = "EnableProcess")]
         public async Task<IActionResult> EnableProcess([FromBody] ProcessDefinitionKeyRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.ProcessDefinitionKey))
                 return BadRequest(new ErrorResponse("ProcessDefinitionKey is required"));
 
-            var summary = await _commandService.EnableProcess(request.ProcessDefinitionKey);
+            var summary = await _commandService.EnableProcess(
+                request.ProcessDefinitionKey, _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             return Ok(summary);
         }
     }

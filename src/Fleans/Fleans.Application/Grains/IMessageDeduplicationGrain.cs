@@ -15,5 +15,8 @@ public interface IMessageDeduplicationGrain : IGrainWithStringKey
     /// </summary>
     /// <param name="correlationValues">The canonical values the send can correlate by, most specific
     /// first (<c>MessageDelivery.CorrelationValues</c>, #1238).</param>
-    Task<SendMessageResult> Send(List<string> correlationValues, ExpandoObject variables, string? businessId);
+    /// <param name="scope">The processes the sender may reach (#1269). When the recorded send touched
+    /// one outside them, this throws <see cref="InvalidOperationException"/> (HTTP 409) instead of
+    /// returning its instance ids.</param>
+    Task<SendMessageResult> Send(List<string> correlationValues, ExpandoObject variables, string? businessId, ProcessScope scope);
 }

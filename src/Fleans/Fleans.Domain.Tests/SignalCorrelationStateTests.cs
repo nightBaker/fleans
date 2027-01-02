@@ -124,4 +124,45 @@ public class SignalCorrelationStateTests
         Assert.AreEqual(0, state.RemovedSubscriptionKeys.Count);
         Assert.IsFalse(state.SubscriptionsCleared);
     }
+
+    [TestMethod]
+    public void TakeSubscriptions_TakesTheMatches_AndRecordsOnlyTheirKeys()
+    {
+        // Arrange — one stored subscription of each process, and one not yet stored
+        var state = new SignalCorrelationState();
+        var orders = new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "orders" };
+        var billing = new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "billing" };
+        state.AddSubscription(orders);
+        state.AddSubscription(billing);
+        state.AcceptChanges();
+        var pending = new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "orders" };
+        state.AddSubscription(pending);
+
+        // Act
+        var taken = state.TakeSubscriptions(s => s.ProcessDefinitionKey == "orders");
+
+        // Assert
+        CollectionAssert.AreEqual(new[] { orders, pending }, taken);
+        Assert.AreSame(billing, state.Subscriptions.Single());
+        Assert.HasCount(2, state.RemovedSubscriptionKeys);
+        Assert.IsEmpty(state.AddedSubscriptions);
+        Assert.IsFalse(state.SubscriptionsCleared);
+    }
+
+    [TestMethod]
+    public void TakeSubscriptions_WhenAllMatch_IsRecordedAsAClear()
+    {
+        // Arrange
+        var state = new SignalCorrelationState();
+        state.AddSubscription(new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()));
+        state.AcceptChanges();
+
+        // Act
+        var taken = state.TakeSubscriptions(_ => true);
+
+        // Assert
+        Assert.HasCount(1, taken);
+        Assert.IsTrue(state.SubscriptionsCleared);
+        Assert.IsEmpty(state.RemovedSubscriptionKeys);
+    }
 }

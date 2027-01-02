@@ -79,7 +79,7 @@ public class InstancesControllerTests
     public async Task MigrateInstance_PassesThePlan_ReturnsTheResult()
     {
         // Arrange
-        _migration.MigrateInstanceAsync(InstanceId, Arg.Any<InstanceMigrationRequest>())
+        _migration.MigrateInstanceAsync(InstanceId, Arg.Any<InstanceMigrationRequest>(), ProcessScope.All)
             .Returns(Result(InstanceMigrationOutcome.Migrated));
 
         // Act
@@ -92,13 +92,13 @@ public class InstancesControllerTests
         await _migration.Received(1).MigrateInstanceAsync(InstanceId, Arg.Is<InstanceMigrationRequest>(r =>
             r.TargetProcessDefinitionId == "p:2:20260102T000000.0000000Z"
             && r.Mappings!.Single() == new ActivityMapping("review", "approve")
-            && r.UpdateEventTriggers && !r.DryRun && r.RequestId == "r1"));
+            && r.UpdateEventTriggers && !r.DryRun && r.RequestId == "r1"), ProcessScope.All);
     }
 
     [TestMethod]
     public async Task MigrateInstance_Rejected_Returns409WithTheCodes()
     {
-        _migration.MigrateInstanceAsync(InstanceId, Arg.Any<InstanceMigrationRequest>())
+        _migration.MigrateInstanceAsync(InstanceId, Arg.Any<InstanceMigrationRequest>(), ProcessScope.All)
             .Returns(Result(InstanceMigrationOutcome.Rejected, new MigrationRejection("unmapped-activity", "review", "no element")));
 
         var result = await _controller.MigrateInstance(InstanceId, new MigrateInstanceRequest("p:2:20260102T000000.0000000Z"));
@@ -110,14 +110,14 @@ public class InstancesControllerTests
     [TestMethod]
     public async Task MigrateInstance_RejectedDryRun_Returns200WithTheReport()
     {
-        _migration.MigrateInstanceAsync(InstanceId, Arg.Any<InstanceMigrationRequest>())
+        _migration.MigrateInstanceAsync(InstanceId, Arg.Any<InstanceMigrationRequest>(), ProcessScope.All)
             .Returns(Result(InstanceMigrationOutcome.Rejected, new MigrationRejection("type-changed", "review", "type")));
 
         var result = await _controller.MigrateInstance(InstanceId, new MigrateInstanceRequest("p:2:20260102T000000.0000000Z", DryRun: true));
 
         var ok = Assert.IsInstanceOfType<OkObjectResult>(result);
         Assert.AreEqual("type-changed", ((InstanceMigrationResultDto)ok.Value!).Rejections.Single().Code);
-        await _migration.Received(1).MigrateInstanceAsync(InstanceId, Arg.Is<InstanceMigrationRequest>(r => r.DryRun));
+        await _migration.Received(1).MigrateInstanceAsync(InstanceId, Arg.Is<InstanceMigrationRequest>(r => r.DryRun), ProcessScope.All);
     }
 
     [TestMethod]
@@ -126,7 +126,7 @@ public class InstancesControllerTests
         var result = await _controller.MigrateInstance(InstanceId, new MigrateInstanceRequest(null));
 
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
-        await _migration.DidNotReceiveWithAnyArgs().MigrateInstanceAsync(default, default!);
+        await _migration.DidNotReceiveWithAnyArgs().MigrateInstanceAsync(default, default!, default!);
     }
 
     [TestMethod]
@@ -134,7 +134,7 @@ public class InstancesControllerTests
     {
         // Arrange
         var rejected = new MigrationRejection("in-flight-work", "script", "running");
-        _migration.MigrateAsync(Arg.Any<InstanceMigrationRequest>(), Arg.Any<CancellationToken>()).Returns(
+        _migration.MigrateAsync(Arg.Any<InstanceMigrationRequest>(), ProcessScope.All, Arg.Any<CancellationToken>()).Returns(
             new InstanceMigrationBatchResult("r1", DryRun: true,
                 [Result(InstanceMigrationOutcome.Migratable), Result(InstanceMigrationOutcome.Rejected, rejected, rejected)],
                 ContinuationToken: "next"));
@@ -150,6 +150,6 @@ public class InstancesControllerTests
         Assert.AreEqual(1, response.RejectionCodes["in-flight-work"], "an instance counts once per code");
         Assert.AreEqual("next", response.ContinuationToken);
         await _migration.Received(1).MigrateAsync(Arg.Is<InstanceMigrationRequest>(r =>
-            r.SourceProcessDefinitionId == "p:1:20260101T000000.0000000Z" && r.DryRun), Arg.Any<CancellationToken>());
+            r.SourceProcessDefinitionId == "p:1:20260101T000000.0000000Z" && r.DryRun), ProcessScope.All, Arg.Any<CancellationToken>());
     }
 }

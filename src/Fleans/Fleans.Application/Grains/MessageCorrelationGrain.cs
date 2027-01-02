@@ -151,13 +151,19 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
         }
     }
 
-    public async ValueTask<MessageReceiver?> DeliverMessage(ExpandoObject variables, string? operationId = null,
+    public async ValueTask<MessageReceiver?> DeliverMessage(ExpandoObject variables, ProcessScope scope, string? operationId = null,
         string? businessId = null)
     {
         var grainKey = this.GetPrimaryKeyString();
         operationId ??= $"message:{Guid.NewGuid()}";
         MessageSubscription subscription;
         bool attemptedBefore;
+
+        // A receiver this send may not reach, by business id (#1238) or by process (#1269), is the
+        // same outcome as no subscription: the caller cannot tell that a foreign instance waits.
+        bool MayReceive(MessageSubscription candidate) =>
+            (businessId is null || candidate.BusinessId == businessId)
+            && scope.Contains(candidate.ProcessDefinitionKey);
 
         await _mutex.WaitAsync();
         try
@@ -168,12 +174,9 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                     LogDeliveryNoMatch(grainKey);
                     return null;
 
-                // Scoped to another business object (#1238): the same outcome as no subscription, so a
-                // caller cannot tell that a foreign instance waits on the key. Checked before the repeat
-                // below, which names the instance (#1250).
-                case MessageSubscriptionStatus.Subscribed
-                    when businessId is not null && _state.State.Subscription!.BusinessId != businessId:
-                    LogDeliveryBusinessIdMismatch(grainKey);
+                // Checked before the repeat below, which names the instance (#1250).
+                case MessageSubscriptionStatus.Subscribed when !MayReceive(_state.State.Subscription!):
+                    LogDeliveryForeignSubscriber(grainKey);
                     return null;
 
                 // A repeat of the delivery that failed after its instance applied it and moved on to
@@ -196,9 +199,9 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
                 // for the subscriber buffered meanwhile is not foreign: it is refused, so the caller
                 // retries it once that subscriber takes the key.
                 case MessageSubscriptionStatus.Delivering
-                    when businessId is not null && _state.State.Subscription!.BusinessId != businessId
-                         && _state.State.Pending?.Subscription.BusinessId != businessId:
-                    LogDeliveryBusinessIdMismatch(grainKey);
+                    when !MayReceive(_state.State.Subscription!)
+                         && !(_state.State.Pending is { } buffered && MayReceive(buffered.Subscription)):
+                    LogDeliveryForeignSubscriber(grainKey);
                     return null;
 
                 case MessageSubscriptionStatus.Delivering:
@@ -377,8 +380,8 @@ public partial class MessageCorrelationGrain : Grain, IMessageCorrelationGrain
     private partial void LogRepeatAcknowledged(string grainKey, string operationId);
 
     [LoggerMessage(EventId = 9031, Level = LogLevel.Debug,
-        Message = "Message correlation '{GrainKey}' delivery failed: the subscriber has another business id")]
-    private partial void LogDeliveryBusinessIdMismatch(string grainKey);
+        Message = "Message correlation '{GrainKey}' delivery failed: the subscriber has another business id or a process the sender may not reach")]
+    private partial void LogDeliveryForeignSubscriber(string grainKey);
 
     [LoggerMessage(EventId = 9032, Level = LogLevel.Information,
         Message = "Message correlation '{GrainKey}': unsubscribe of workflowInstanceId={WorkflowInstanceId}, hostActivityInstanceId={HostActivityInstanceId} ignored — the key holds another subscriber's subscription")]

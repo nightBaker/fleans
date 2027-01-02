@@ -11,6 +11,8 @@ using Fleans.Application.ExternalTasks.Grpc;
 using Fleans.Application.InstanceMigration;
 using Fleans.Application.LifecycleEvents;
 using Fleans.Application.LifecycleEvents.Grpc;
+using Fleans.Application.StartEvents;
+using Fleans.Domain;
 using Fleans.ServiceDefaults.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -85,14 +87,14 @@ public class RoleAuthorizationTests
         ("POST", $"/UserTasks/{Id}/cancel", OperatorUp, ProcessRoles.Filtered),
 
         // Starting work (#1268) — starter, operator or admin; nothing else is open to starter.
-        ("POST", "/Execution/start", StarterUp, ProcessRoles.None),
-        ("POST", "/Execution/message", StarterUp, ProcessRoles.None),
-        ("POST", "/Execution/signal", StarterUp, ProcessRoles.None),
+        ("POST", "/Execution/start", StarterUp, ProcessRoles.ByKey),
+        ("POST", "/Execution/message", StarterUp, ProcessRoles.Filtered),
+        ("POST", "/Execution/signal", StarterUp, ProcessRoles.Filtered),
 
         // Instance lifecycle — operator and above.
-        ("POST", "/Execution/evaluate-conditions", OperatorUp, ProcessRoles.None),
-        ("POST", "/Execution/complete-activity", OperatorUp, ProcessRoles.None),
-        ("POST", "/Execution/fail-activity", OperatorUp, ProcessRoles.None),
+        ("POST", "/Execution/evaluate-conditions", OperatorUp, ProcessRoles.ByKey),
+        ("POST", "/Execution/complete-activity", OperatorUp, ProcessRoles.Filtered),
+        ("POST", "/Execution/fail-activity", OperatorUp, ProcessRoles.Filtered),
 
         // Read access (#1267) — viewer, operator or admin; nothing else is open to viewer.
         ("GET", $"/Execution/{Id}/activities/{Id}/variables", ViewerUp, ProcessRoles.Filtered),
@@ -114,20 +116,34 @@ public class RoleAuthorizationTests
         ("GRPC", GrpcCompleteTask, WorkerUp, ProcessRoles.None),
 
         // Deploy — deployer or admin; the rest of definition and cluster management — admin only.
-        ("POST", "/Definitions/deploy", Deploy, ProcessRoles.None),
-        ("POST", "/Definitions/disable", AdminOnly, ProcessRoles.None),
-        ("POST", "/Definitions/enable", AdminOnly, ProcessRoles.None),
+        ("POST", "/Definitions/deploy", Deploy, ProcessRoles.ByKey),
+        ("POST", "/Definitions/disable", AdminOnly, ProcessRoles.ByKey),
+        ("POST", "/Definitions/enable", AdminOnly, ProcessRoles.ByKey),
         ("POST", "/Instances/purge", AdminOnly, ProcessRoles.None),
-        ("POST", $"/Instances/{Id}/migrate", AdminOnly, ProcessRoles.None),
-        ("POST", "/Instances/migrate", AdminOnly, ProcessRoles.None),
+        ("POST", $"/Instances/{Id}/migrate", AdminOnly, ProcessRoles.ByKey),
+        ("POST", "/Instances/migrate", AdminOnly, ProcessRoles.ByKey),
         ("PUT", "/custom-tasks/t/allowed-processes", AdminOnly, ProcessRoles.None),
         // Submitting deploys at once when no approvals are required, so it is a deploy.
-        ("POST", "/Deployments/requests", Deploy, ProcessRoles.None),
-        ("POST", $"/Deployments/requests/{Id}/withdraw", Deploy, ProcessRoles.None),
-        ("POST", $"/Deployments/requests/{Id}/approve", AdminOnly, ProcessRoles.None),
-        ("POST", $"/Deployments/requests/{Id}/reject", AdminOnly, ProcessRoles.None),
-        ("POST", $"/Deployments/requests/{Id}/retry", AdminOnly, ProcessRoles.None),
+        ("POST", "/Deployments/requests", Deploy, ProcessRoles.ByKey),
+        ("POST", $"/Deployments/requests/{Id}/withdraw", Deploy, ProcessRoles.Filtered),
+        ("POST", $"/Deployments/requests/{Id}/approve", AdminOnly, ProcessRoles.Filtered),
+        ("POST", $"/Deployments/requests/{Id}/reject", AdminOnly, ProcessRoles.Filtered),
+        ("POST", $"/Deployments/requests/{Id}/retry", AdminOnly, ProcessRoles.Filtered),
     ];
+
+    /// <summary>
+    /// One body for every POST: whatever a request needs to get past its own validation, naming
+    /// process <c>k</c> where it names a process.
+    /// </summary>
+    private static readonly string Body = $$"""
+        {
+          "workflowId": "k", "processDefinitionKey": "k", "bpmnXml": "<bpmn/>",
+          "targetProcessDefinitionId": "k:2:20260102T000000.0000000Z", "instanceIds": ["{{Id}}"],
+          "messageName": "m", "signalName": "s", "variables": { "x": 1 },
+          "workflowInstanceId": "{{Id}}", "activityId": "a", "activityInstanceId": "{{Id}}", "errorCode": "E",
+          "requestedBy": "tester", "userId": "tester", "reason": "r"
+        }
+        """;
 
     private WebApplication? _app;
 
@@ -385,10 +401,18 @@ public class RoleAuthorizationTests
 
         builder.Services.AddControllers().AddApplicationPart(typeof(ExecutionController).Assembly);
         builder.Services.AddGrpc();
-        builder.Services.AddSingleton(Substitute.For<IWorkflowCommandService>());
+        // The real services over substituted grains: they refuse a process outside the caller's roles.
+        builder.Services.AddSingleton<IWorkflowCommandService, WorkflowCommandService>();
+        builder.Services.AddSingleton<IInstanceMigrationService, InstanceMigrationService>();
+        builder.Services.AddSingleton<StartEventLauncher>();
+        builder.Services.AddSingleton<StartEventSubscriptionCache>();
+        var converter = Substitute.For<IBpmnConverter>();
+        converter.ConvertFromXmlAsync(Arg.Any<string>())
+            .Returns(new WorkflowDefinition { WorkflowId = "k", Activities = [], SequenceFlows = [] });
+        builder.Services.AddSingleton(converter);
+        builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+        builder.Services.AddProblemDetails();
         builder.Services.AddSingleton(Substitute.For<IWorkflowQueryService>());
-        builder.Services.AddSingleton(Substitute.For<IBpmnConverter>());
-        builder.Services.AddSingleton(Substitute.For<IInstanceMigrationService>());
         builder.Services.AddSingleton(Substitute.For<IWorkflowInstancePurgeService>());
         builder.Services.AddSingleton(Substitute.For<IGrainFactory>());
         builder.Services.AddSingleton(new ExternalTaskWorkerConnections());
@@ -397,13 +421,8 @@ public class RoleAuthorizationTests
         builder.Services.AddSingleton(TimeProvider.System);
 
         _app = builder.Build();
-        // Substitutes return null/default, so authorized calls may throw — report those as 500
-        // instead of letting TestServer rethrow them.
-        _app.Use(async (ctx, next) =>
-        {
-            try { await next(); }
-            catch when (!ctx.Response.HasStarted) { ctx.Response.StatusCode = StatusCodes.Status500InternalServerError; }
-        });
+        // Substitutes return null/default, so authorized calls may throw: those answer 500.
+        _app.UseExceptionHandler();
         if (authEnabled)
             _app.UseAuthentication();
         _app.UseAuthorization();
@@ -439,7 +458,7 @@ public class RoleAuthorizationTests
             }
             : new HttpRequestMessage(new HttpMethod(method), path)
             {
-                Content = method == "GET" ? null : new StringContent("{}", Encoding.UTF8, "application/json"),
+                Content = method == "GET" ? null : new StringContent(Body, Encoding.UTF8, "application/json"),
             };
         if (token is not null)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
