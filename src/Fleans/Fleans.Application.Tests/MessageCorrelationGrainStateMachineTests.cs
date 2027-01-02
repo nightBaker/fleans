@@ -74,7 +74,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         var grain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>("sm-test/key5");
 
         dynamic variables = new ExpandoObject();
-        var result = await grain.DeliverMessage(variables) is not null;
+        var result = await grain.DeliverMessage(variables, ProcessScope.All) is not null;
 
         Assert.IsFalse(result);
     }
@@ -118,7 +118,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
 
         dynamic variables = new ExpandoObject();
         variables.orderId = "test-1";
-        var instanceIds = await StartEvents.StartByMessage("sm-test-deliver-msg", variables);
+        var instanceIds = await StartEvents.StartByMessage("sm-test-deliver-msg", variables, ProcessScope.All);
 
         Assert.IsTrue(instanceIds.Count > 0);
 
@@ -127,7 +127,7 @@ public class MessageCorrelationGrainStateMachineTests : WorkflowTestBase
         var correlationGrain = Cluster.GrainFactory.GetGrain<IMessageCorrelationGrain>(
             MessageCorrelationKey.Build("sm-test-deliver-msg", "test-1"));
         dynamic vars2 = new ExpandoObject();
-        var result = await correlationGrain.DeliverMessage(vars2) is not null;
+        var result = await correlationGrain.DeliverMessage(vars2, ProcessScope.All) is not null;
         Assert.IsFalse(result);
     }
 

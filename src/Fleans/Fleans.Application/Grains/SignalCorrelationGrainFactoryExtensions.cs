@@ -14,16 +14,17 @@ public static class SignalCorrelationGrainFactoryExtensions
     /// <summary>
     /// Broadcasts <paramref name="signalName"/> to all <see cref="SignalCorrelationOptions.BucketCount"/>
     /// buckets in parallel. A bucket that fails does not stop the others: its failure is counted
-    /// in the result, and the delivered count covers the buckets that answered.
+    /// in the result, and the delivered count covers the buckets that answered. Only subscribers in
+    /// <paramref name="scope"/> receive it (#1269).
     /// </summary>
     public static async Task<SignalBroadcastResult> BroadcastSignal(
-        this IGrainFactory grainFactory, string signalName, SignalCorrelationOptions options)
+        this IGrainFactory grainFactory, string signalName, SignalCorrelationOptions options, ProcessScope scope)
     {
         var buckets = Enumerable.Range(0, options.BucketCount).Select(async bucket =>
         {
             try
             {
-                var delivered = await grainFactory.GetGrain<ISignalCorrelationGrain>(bucket, signalName).BroadcastSignal();
+                var delivered = await grainFactory.GetGrain<ISignalCorrelationGrain>(bucket, signalName).BroadcastSignal(scope);
                 return (Delivered: delivered, Error: (Exception?)null);
             }
             catch (Exception ex)

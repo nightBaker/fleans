@@ -231,7 +231,7 @@
                 dryRun,
                 requestId,
                 continuation);
-            report = await Migrations.MigrateAsync(request);
+            report = await Migrations.MigrateAsync(request, ProcessScope.All);
             if (!dryRun && report.Results.Any(x => x.Outcome == InstanceMigrationOutcome.Migrated))
                 await OnMigrated.InvokeAsync();
         }

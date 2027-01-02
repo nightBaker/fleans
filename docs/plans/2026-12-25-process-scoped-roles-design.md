@@ -1,6 +1,6 @@
 # Process-scoped roles: grant a role for some processes only
 
-**Status:** in progress (delivery steps 1 and 2 of 4 done) · **Date:** 2026-12-25 · **Issue:** [#1269](https://github.com/nightBaker/fleans/issues/1269)
+**Status:** in progress (delivery steps 1 to 3 of 4 done) · **Date:** 2026-12-25 · **Issue:** [#1269](https://github.com/nightBaker/fleans/issues/1269)
 
 ## Problem
 
@@ -143,6 +143,11 @@ value, so a missed call site does not compile. Engine-internal callers pass `Pro
 The user-task commands are the exception: the controller first reads the task within the scope, and the
 instance id it passes on comes from that row.
 
+A write refuses in the service, not in the endpoint, so that REST, MCP and the Admin UI share the
+check: `ProcessOutsideScopeException` for a key and `IdOutsideScopeException` for an id, which the
+API's `GlobalExceptionHandler` turns into the `403` and `404` above and logs. A read refuses a key with
+the same exception, from the controller, so every `403` has one body.
+
 `All` returns before any lookup or predicate, so callers with global roles run the same queries as
 today.
 
@@ -153,7 +158,8 @@ today.
   only moves an instance between versions of one process, so the key never changes and checking it
   before the call is safe.
 - **Definition, deploy request, start-event registration:** the row has the key.
-- **Deploy:** the key in the submitted BPMN, checked after parsing.
+- **Deploy:** the key in the submitted BPMN, checked after parsing. Submitting a request parses it
+  before looking for an open request with the same XML, which could be another team's.
 
 Lists filter in SQL: equality or `IN` for exact keys, a substring comparison for prefixes. Not
 `StartsWith`: EF makes it a `LIKE`, which ignores case on SQLite, so `orders-*` would open `Orders-1`.
@@ -224,7 +230,9 @@ as not found: the report carries the source definition id, which would otherwise
 - At startup each host logs whether process roles are on, and the claim name.
 - A `403` by scope logs the operation, the process key and the client id at `Warning`. A `404` to a
   caller with process roles logs the operation, the id and the client id at `Information`: an id that
-  does not exist looks the same, so it is not a sign of misuse.
+  does not exist looks the same, so it is not a sign of misuse. An instance of a batch migration is
+  logged the same way. The API and Admin UI set this category to `Information` in `appsettings.json`,
+  because their default level is `Warning`.
 - New columns on `UserTasks`, `MessageSubscriptions`, `SignalSubscriptions` and
   `MessageDeduplications`: a Postgres migration, and a fresh database for existing setups (pre-1.0).
 - The journal is unchanged.
@@ -279,8 +287,8 @@ Each PR is safe to merge alone: the switch is off, and what is not converted ref
    subscriptions, user tasks and deduplication records, with the migration.
 2. **Reads and user tasks** (done) in REST, and lifecycle events. The Admin UI and MCP pass
    `ProcessScope.All` until step 4, behind their global policies.
-3. **Writes** in REST: start, messages, signals, conditions, activities, deploy, disable/enable,
-   migrate.
+3. **Writes** (done) in REST: start, messages, signals, conditions, activities, deploy, disable/enable,
+   migrate. The Admin UI and MCP pass `ProcessScope.All` here too.
 4. **MCP and Admin UI**, then the user documentation.
 
 The switch is documented on the website only in PR 4, when it covers every surface. PR 4 updates

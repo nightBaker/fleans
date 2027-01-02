@@ -475,7 +475,7 @@
 
             // Sent as typed: padding is rejected (400 over REST) rather than trimmed, here too.
             var businessId = string.IsNullOrEmpty(startBusinessId) ? null : startBusinessId;
-            var instanceId = await CommandService.StartWorkflowByProcessDefinitionId(version.ProcessDefinitionId, businessId, variables);
+            var instanceId = await CommandService.StartWorkflowByProcessDefinitionId(version.ProcessDefinitionId, ProcessScope.All, businessId, variables);
             LogProcessStarted(version.ProcessDefinitionId, instanceId);
             actionSuccessMessage = L["Message.Started", version.ProcessDefinitionKey, version.Version, instanceId]
                 + (businessId is null ? "" : L["Message.BusinessId", businessId]);
@@ -518,12 +518,12 @@
 
             if (definition.IsActive)
             {
-                await CommandService.DisableProcess(definition.ProcessDefinitionKey);
+                await CommandService.DisableProcess(definition.ProcessDefinitionKey, ProcessScope.All);
                 actionSuccessMessage = L["Message.Disabled", definition.ProcessDefinitionKey];
             }
             else
             {
-                await CommandService.EnableProcess(definition.ProcessDefinitionKey);
+                await CommandService.EnableProcess(definition.ProcessDefinitionKey, ProcessScope.All);
                 actionSuccessMessage = L["Message.Enabled", definition.ProcessDefinitionKey];
             }
 

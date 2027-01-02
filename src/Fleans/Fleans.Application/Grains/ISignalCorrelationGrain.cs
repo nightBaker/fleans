@@ -14,8 +14,11 @@ public interface ISignalCorrelationGrain : IGrainWithIntegerCompoundKey
     ValueTask Subscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId, string processDefinitionKey);
     ValueTask Unsubscribe(Guid workflowInstanceId, string activityId, Guid hostActivityInstanceId);
 
-    /// <summary>Delivers to every subscriber of this bucket; returns how many were delivered.</summary>
-    ValueTask<int> BroadcastSignal();
+    /// <summary>
+    /// Delivers to the subscribers of this bucket whose process is in <paramref name="scope"/>
+    /// (#1269) and returns how many; the others keep waiting.
+    /// </summary>
+    ValueTask<int> BroadcastSignal(ProcessScope scope);
 
     /// <summary>
     /// Puts back the subscriptions of streamed deliveries that failed transiently, so they receive

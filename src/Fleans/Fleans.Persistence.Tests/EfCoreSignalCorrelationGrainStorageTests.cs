@@ -561,4 +561,58 @@ public class EfCoreSignalCorrelationGrainStorageTests : PersistenceTestBase
         {
             State = new SignalCorrelationState()
         };
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task TakeSubscriptionsOfOneProcess_DeletesOnlyItsRows(PersistenceProvider provider)
+    {
+        // Arrange
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var storage = new EfCoreSignalCorrelationGrainStorage(fixture.CommandFactory);
+        var grainId = NewGrainId("scopedBroadcast");
+        var state = CreateGrainState(
+            new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "orders" },
+            new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "billing" });
+        await WriteAsync(storage, grainId, state);
+
+        // Act
+        state.State.TakeSubscriptions(s => s.ProcessDefinitionKey == "orders");
+        await WriteAsync(storage, grainId, state);
+
+        // Assert
+        var read = await ReadAsync(storage, grainId);
+        Assert.AreEqual("billing", read.State.Subscriptions.Single().ProcessDefinitionKey);
+    }
+
+    [DataTestMethod]
+    [DataRow(PersistenceProvider.Sqlite)]
+    [DataRow(PersistenceProvider.Postgres)]
+    public async Task TakeManySubscriptionsOfOneProcess_DeletesThemInChunks(PersistenceProvider provider)
+    {
+        // Arrange — more than one chunk of 1000 under activity "a", a second activity, and two rows
+        // that stay: another process, and one sharing a taken row's instance and activity
+        await using var fixture = await TestFixtureFactory.CreateAsync(provider);
+        var (storage, sql) = CreateRecordingStorage(fixture);
+        var grainId = NewGrainId("bigScopedBroadcast");
+        var taken = Enumerable.Range(0, 1006)
+            .Select(i => new SignalSubscription(Guid.NewGuid(), i < 1001 ? "a" : "b", Guid.NewGuid()) { ProcessDefinitionKey = "orders" })
+            .ToList();
+        var foreign = new SignalSubscription(Guid.NewGuid(), "a", Guid.NewGuid()) { ProcessDefinitionKey = "billing" };
+        var sibling = taken[0] with { HostActivityInstanceId = Guid.NewGuid(), ProcessDefinitionKey = "billing" };
+        var state = CreateGrainState([.. taken, foreign, sibling]);
+        await WriteAsync(storage, grainId, state);
+        sql.Clear();
+
+        // Act
+        state.State.TakeSubscriptions(s => s.ProcessDefinitionKey == "orders");
+        await WriteAsync(storage, grainId, state);
+
+        // Assert
+        Assert.AreEqual(3, sql.Count(c => IsDelete(c) && TouchesSubscriptions(c)), string.Join("\n", sql));
+        var read = await ReadAsync(storage, grainId);
+        CollectionAssert.AreEquivalent(
+            new[] { foreign.HostActivityInstanceId, sibling.HostActivityInstanceId },
+            read.State.Subscriptions.Select(s => s.HostActivityInstanceId).ToList());
+    }
 }

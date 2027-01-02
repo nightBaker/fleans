@@ -276,7 +276,7 @@
 
     private Task ApproveAsync() => ActAsync(async (id, user) =>
     {
-        var result = await CommandService.ApproveDeployment(id, user, await ActingUser.GetGroupsAsync(), decisionNote);
+        var result = await CommandService.ApproveDeployment(id, user, await ActingUser.GetGroupsAsync(), decisionNote, ProcessScope.All);
         successMessage = result.Status switch
         {
             DeploymentRequestStatus.Deployed => $"Approved — {result.ProcessDefinitionKey} deployed as v{result.DeployedVersion}.",
@@ -287,19 +287,19 @@
 
     private Task RejectAsync() => ActAsync(async (id, user) =>
     {
-        await CommandService.RejectDeployment(id, user, await ActingUser.GetGroupsAsync(), decisionNote!);
+        await CommandService.RejectDeployment(id, user, await ActingUser.GetGroupsAsync(), decisionNote!, ProcessScope.All);
         successMessage = "Request rejected.";
     });
 
     private Task WithdrawAsync() => ActAsync(async (id, user) =>
     {
-        await CommandService.WithdrawDeployment(id, user);
+        await CommandService.WithdrawDeployment(id, user, ProcessScope.All);
         successMessage = "Request withdrawn.";
     });
 
     private Task RetryAsync() => ActAsync(async (id, _) =>
     {
-        var result = await CommandService.RetryDeployment(id);
+        var result = await CommandService.RetryDeployment(id, ProcessScope.All);
         successMessage = result.Status == DeploymentRequestStatus.Deployed
             ? $"{result.ProcessDefinitionKey} deployed as v{result.DeployedVersion}."
             : $"The deploy failed again: {result.DeployError}";

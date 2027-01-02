@@ -38,24 +38,24 @@ public sealed partial class StartEventLauncher
         _logger = logger;
     }
 
-    /// <summary>Starts one instance of every enabled process with a message start event for <paramref name="messageName"/>.</summary>
-    public async Task<List<Guid>> StartByMessage(string messageName, ExpandoObject variables, string? businessId = null)
+    /// <summary>Starts one instance of every enabled process in <paramref name="scope"/> with a message start event for <paramref name="messageName"/>.</summary>
+    public async Task<List<Guid>> StartByMessage(string messageName, ExpandoObject variables, ProcessScope scope, string? businessId = null)
     {
         // Reject an invalid id up front: inside the per-process catch below it would surface as
         // "not delivered" instead of a validation error.
         BusinessIdRules.Validate(businessId);
 
-        var plan = await PlanMessageStarts(messageName);
+        var plan = await PlanMessageStarts(messageName, scope);
         return await StartEach(StartEventKind.Message, messageName, plan, variables, businessId);
     }
 
     /// <summary>
-    /// Picks the instance id each process subscribed to <paramref name="messageName"/> will get,
+    /// Picks the instance id each process in <paramref name="scope"/> subscribed to <paramref name="messageName"/> will get,
     /// without starting anything — so a caller can persist the ids first and start them with
     /// <see cref="StartPlanned"/>, repeatedly if it must (#743).
     /// </summary>
-    public async Task<List<PlannedStart>> PlanMessageStarts(string messageName)
-        => Plan(StartEventKind.Message, messageName, await _subscriptions.GetMessageStartProcesses(messageName));
+    public async Task<List<PlannedStart>> PlanMessageStarts(string messageName, ProcessScope scope)
+        => Plan(StartEventKind.Message, messageName, await _subscriptions.GetMessageStartProcesses(messageName), scope);
 
     /// <summary>
     /// Starts the instances of a <see cref="PlanMessageStarts"/> plan. Starting a planned instance
@@ -68,20 +68,20 @@ public sealed partial class StartEventLauncher
         return StartEach(StartEventKind.Message, messageName, plan, variables, businessId);
     }
 
-    /// <summary>Starts one instance of every enabled process with a signal start event for <paramref name="signalName"/>.</summary>
-    public async Task<List<Guid>> StartBySignal(string signalName)
+    /// <summary>Starts one instance of every enabled process in <paramref name="scope"/> with a signal start event for <paramref name="signalName"/>.</summary>
+    public async Task<List<Guid>> StartBySignal(string signalName, ProcessScope scope)
     {
-        var plan = Plan(StartEventKind.Signal, signalName, await _subscriptions.GetSignalStartProcesses(signalName));
+        var plan = Plan(StartEventKind.Signal, signalName, await _subscriptions.GetSignalStartProcesses(signalName), scope);
         return await StartEach(StartEventKind.Signal, signalName, plan, variables: null, businessId: null);
     }
 
     /// <summary>
-    /// Evaluates every conditional start event — or only those of <paramref name="workflowId"/> —
-    /// against <paramref name="variables"/> and starts an instance for each that holds.
+    /// Evaluates every conditional start event in <paramref name="scope"/> — or only those of
+    /// <paramref name="workflowId"/> — against <paramref name="variables"/> and starts an instance for each that holds.
     /// </summary>
-    public async Task<EvaluateConditionsResult> StartByConditions(string? workflowId, ExpandoObject variables)
+    public async Task<EvaluateConditionsResult> StartByConditions(string? workflowId, ExpandoObject variables, ProcessScope scope)
     {
-        IEnumerable<ConditionalStartEntry> entries = await _subscriptions.GetConditionalStarts();
+        var entries = (await _subscriptions.GetConditionalStarts()).Where(e => scope.Contains(e.ProcessDefinitionKey));
         if (!string.IsNullOrWhiteSpace(workflowId))
             entries = entries.Where(e => e.ProcessDefinitionKey == workflowId);
 
@@ -137,8 +137,9 @@ public sealed partial class StartEventLauncher
         return (null, $"{entry.ProcessDefinitionKey}:{entry.ActivityId}: {ex.Message}");
     }
 
-    private List<PlannedStart> Plan(StartEventKind kind, string eventName, IReadOnlyList<string> processKeys)
+    private List<PlannedStart> Plan(StartEventKind kind, string eventName, IReadOnlyList<string> subscribed, ProcessScope scope)
     {
+        var processKeys = subscribed.Where(scope.Contains).ToList();
         if (processKeys.Count == 0)
             LogNoSubscribedProcesses(kind, eventName);
         else if (processKeys.Count > HighProcessCountThreshold)

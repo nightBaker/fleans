@@ -100,10 +100,10 @@ public class SignalEffectHandlerTests
             .Select(_ => Substitute.For<ISignalCorrelationGrain>()).ToArray();
         for (var b = 0; b < buckets.Length; b++)
         {
-            buckets[b].BroadcastSignal().Returns(ValueTask.FromResult(b + 1));
+            buckets[b].BroadcastSignal(ProcessScope.All).Returns(ValueTask.FromResult(b + 1));
             grainFactory.GetGrain<ISignalCorrelationGrain>(b, "GlobalAlert", null).Returns(buckets[b]);
         }
-        buckets[2].BroadcastSignal().Returns<ValueTask<int>>(_ => throw new TimeoutException("bucket down"));
+        buckets[2].BroadcastSignal(ProcessScope.All).Returns<ValueTask<int>>(_ => throw new TimeoutException("bucket down"));
         context.GrainFactory.Returns(grainFactory);
 
         var handler = new SignalEffectHandler(Substitute.For<ILogger<SignalEffectHandler>>(), Options.Create(signals));
@@ -112,6 +112,6 @@ public class SignalEffectHandlerTests
         await handler.HandleAsync(new ThrowSignalEffect("GlobalAlert"), context);
 
         foreach (var bucket in buckets)
-            await bucket.Received(1).BroadcastSignal();
+            await bucket.Received(1).BroadcastSignal(ProcessScope.All);
     }
 }

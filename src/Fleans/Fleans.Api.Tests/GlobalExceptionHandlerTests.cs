@@ -1,3 +1,4 @@
+using Fleans.Application;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans.Runtime;
@@ -11,7 +12,7 @@ public class GlobalExceptionHandlerTests
     public async Task Gateway_shedding_load_answers_503()
     {
         // Arrange — a silo gateway with Fleans:LoadShedding on rejects client calls when CPU is high.
-        var handler = new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance);
+        var handler = new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance, TestProcessAccess.ProcessRolesOn);
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
 
@@ -55,9 +56,28 @@ public class GlobalExceptionHandlerTests
     {
         var context = new DefaultHttpContext();
         context.Response.Body = new MemoryStream();
-        return (new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance), context);
+        return (new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance, TestProcessAccess.ProcessRolesOn), context);
     }
 
     private static string Body(DefaultHttpContext context) =>
         System.Text.Encoding.UTF8.GetString(((MemoryStream)context.Response.Body).ToArray());
+
+    [TestMethod]
+    public async Task A_process_outside_the_callers_roles_answers_403_and_an_id_404()
+    {
+        // Arrange (#1269)
+        var (handler, process) = Create();
+        var (_, id) = Create();
+        var instanceId = Guid.NewGuid();
+
+        // Act
+        await handler.TryHandleAsync(process, new ProcessOutsideScopeException("billing"), CancellationToken.None);
+        await handler.TryHandleAsync(id, IdOutsideScopeException.ForInstance(instanceId), CancellationToken.None);
+
+        // Assert
+        Assert.AreEqual(StatusCodes.Status403Forbidden, process.Response.StatusCode);
+        Assert.Contains("billing", Body(process));
+        Assert.AreEqual(StatusCodes.Status404NotFound, id.Response.StatusCode);
+        Assert.Contains($"{instanceId}", Body(id));
+    }
 }

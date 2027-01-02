@@ -244,7 +244,7 @@ public abstract class WorkflowTestBase
     /// </summary>
     protected async Task<int> BroadcastSignal(string signalName)
     {
-        var result = await Cluster.GrainFactory.BroadcastSignal(signalName, new SignalCorrelationOptions());
+        var result = await Cluster.GrainFactory.BroadcastSignal(signalName, new SignalCorrelationOptions(), ProcessScope.All);
         if (result.Failure is not null)
             throw result.Failure;
         return result.DeliveredCount;
@@ -428,6 +428,7 @@ public abstract class WorkflowTestBase
                     services.AddSingleton<IEventStore>(sp =>
                         new FaultInjectingEventStore(sp.GetRequiredService<EfCoreEventStore>()));
                     services.AddApplication();
+                    services.AddSingleton(NSubstitute.Substitute.For<Fleans.Application.Bpmn.IBpmnConverter>());
                     services.Configure<ExternalTaskOptions>(o =>
                     {
                         o.HeartbeatInterval = TestWorkerHeartbeatInterval;

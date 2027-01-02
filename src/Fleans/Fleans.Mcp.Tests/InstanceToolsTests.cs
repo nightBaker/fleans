@@ -102,7 +102,7 @@ public class InstanceToolsTests
         var converter = Substitute.For<IBpmnConverter>();
         converter.ConvertFromXmlAsync("<bpmn/>").Returns(definition);
         var commandService = Substitute.For<IWorkflowCommandService>();
-        commandService.DeployWorkflow(definition, "<bpmn/>")
+        commandService.DeployWorkflow(definition, "<bpmn/>", ProcessScope.All)
             .Returns(new ProcessDefinitionSummary("order:3:x", "order", 3, DateTimeOffset.UtcNow, 0, 0));
 
         // Act

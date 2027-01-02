@@ -100,7 +100,7 @@ public partial class SignalCorrelationGrain : Grain, ISignalCorrelationGrain
 
     private const int PublishPageSize = 50;
 
-    public async ValueTask<int> BroadcastSignal()
+    public async ValueTask<int> BroadcastSignal(ProcessScope scope)
     {
         var signalName = SignalName;
         List<SignalSubscription> subscribers;
@@ -108,13 +108,13 @@ public partial class SignalCorrelationGrain : Grain, ISignalCorrelationGrain
         await _mutex.WaitAsync();
         try
         {
-            if (_state.State.Subscriptions.Count == 0)
+            if (!_state.State.Subscriptions.Any(sub => scope.Contains(sub.ProcessDefinitionKey)))
             {
                 LogBroadcastNoSubscribers(signalName);
                 return 0;
             }
 
-            subscribers = _state.State.TakeAllSubscriptions();
+            subscribers = _state.State.TakeSubscriptions(sub => scope.Contains(sub.ProcessDefinitionKey));
             try
             {
                 await WriteStateAsync();
@@ -227,7 +227,7 @@ public partial class SignalCorrelationGrain : Grain, ISignalCorrelationGrain
 
 
     [LoggerMessage(EventId = 9114, Level = LogLevel.Debug,
-        Message = "Signal '{SignalName}' broadcast — no subscribers")]
+        Message = "Signal '{SignalName}' broadcast — no subscribers the sender may reach")]
     private partial void LogBroadcastNoSubscribers(string signalName);
 
 

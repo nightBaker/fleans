@@ -323,9 +323,9 @@ public class InstanceMigrationTests : WorkflowTestBase
             [new ActivityMapping("review", "approve")], RequestId: "req-1");
 
         // Act
-        var dryRun = await service.MigrateAsync(request with { DryRun = true });
-        var migrated = await service.MigrateAsync(request);
-        var retried = await service.MigrateAsync(request with { InstanceIds = ids, SourceProcessDefinitionId = null });
+        var dryRun = await service.MigrateAsync(request with { DryRun = true }, ProcessScope.All);
+        var migrated = await service.MigrateAsync(request, ProcessScope.All);
+        var retried = await service.MigrateAsync(request with { InstanceIds = ids, SourceProcessDefinitionId = null }, ProcessScope.All);
 
         // Assert
         Assert.HasCount(3, dryRun.Results);
@@ -342,7 +342,7 @@ public class InstanceMigrationTests : WorkflowTestBase
         var target = await Deploy(Linear("mig-batch-unknown", Task("review")));
         var service = GetSiloService<IInstanceMigrationService>();
 
-        var result = await service.MigrateAsync(new InstanceMigrationRequest([Guid.NewGuid()], null, target.ProcessDefinitionId));
+        var result = await service.MigrateAsync(new InstanceMigrationRequest([Guid.NewGuid()], null, target.ProcessDefinitionId), ProcessScope.All);
 
         Assert.AreEqual(InstanceMigrationOutcome.Failed, result.Results.Single().Outcome);
     }

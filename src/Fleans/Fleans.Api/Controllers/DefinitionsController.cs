@@ -49,8 +49,7 @@ namespace Fleans.Api.Controllers
         public async Task<IActionResult> GetMigrationPreview(string key, int from, [FromQuery] int? to = null)
         {
             var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
-            if (this.RefuseOutside(_access, scope, nameof(GetMigrationPreview), key) is { } refusal)
-                return refusal;
+            scope.Require(key);
 
             var target = to ?? await _workflowQueryService.GetMaxVersionByKeyAsync(key, scope);
             var preview = await _migrationService.PreviewAsync(key, from, target, scope);
@@ -66,7 +65,7 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("workflow-mutation")]
-        [Authorize(Policy = FleansPolicies.RequireDeploy)]
+        [Authorize(Policy = FleansPolicies.RequireDeployOfProcess)]
         [HttpPost("deploy", Name = "DeployWorkflow")]
         public async Task<IActionResult> DeployWorkflow([FromBody] DeployBpmnRequest request)
         {
@@ -86,7 +85,8 @@ namespace Fleans.Api.Controllers
 
             try
             {
-                var summary = await _commandService.DeployWorkflow(workflow, request.BpmnXml);
+                var summary = await _commandService.DeployWorkflow(
+                    workflow, request.BpmnXml, _access.ScopeOf(User, FleansPolicies.RequireDeploy));
                 return Ok(new DeployBpmnResponse(summary.ProcessDefinitionKey, summary.Version, summary.Warnings, summary.Unchanged));
             }
             catch (DeploymentApprovalRequiredException ex)
@@ -129,10 +129,7 @@ namespace Fleans.Api.Controllers
                 return BadRequest(new ErrorResponse($"At most {MaxLatestKeys} keys per request."));
             var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
             foreach (var key in keys)
-            {
-                if (this.RefuseOutside(_access, scope, nameof(ListLatestVersions), key) is { } refusal)
-                    return refusal;
-            }
+                scope.Require(key);
 
             var latest = await _workflowQueryService.GetVersionFingerprints(keys.Distinct().ToList(), latestOnly: true, scope);
             return Ok(latest);
@@ -152,8 +149,7 @@ namespace Fleans.Api.Controllers
             [FromQuery] string? businessId = null)
         {
             var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
-            if (this.RefuseOutside(_access, scope, nameof(ListInstancesByKey), key) is { } refusal)
-                return refusal;
+            scope.Require(key);
 
             var request = new PageRequest(page, pageSize, sorts, filters);
             var result = await _workflowQueryService.GetInstancesByKey(key, request, scope, businessId);
@@ -172,8 +168,7 @@ namespace Fleans.Api.Controllers
             [FromQuery] string? businessId = null)
         {
             var scope = _access.ScopeOf(User, FleansPolicies.RequireViewer);
-            if (this.RefuseOutside(_access, scope, nameof(ListInstancesByKeyAndVersion), key) is { } refusal)
-                return refusal;
+            scope.Require(key);
 
             var request = new PageRequest(page, pageSize, sorts, filters);
             var result = await _workflowQueryService.GetInstancesByKeyAndVersion(key, version, request, scope, businessId);
@@ -181,26 +176,28 @@ namespace Fleans.Api.Controllers
         }
 
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("disable", Name = "DisableProcess")]
         public async Task<IActionResult> DisableProcess([FromBody] ProcessDefinitionKeyRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.ProcessDefinitionKey))
                 return BadRequest(new ErrorResponse("ProcessDefinitionKey is required"));
 
-            var summary = await _commandService.DisableProcess(request.ProcessDefinitionKey);
+            var summary = await _commandService.DisableProcess(
+                request.ProcessDefinitionKey, _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             return Ok(summary);
         }
 
         [EnableRateLimiting("admin")]
-        [Authorize(Policy = FleansPolicies.RequireAdmin)]
+        [Authorize(Policy = FleansPolicies.RequireAdminOfProcess)]
         [HttpPost("enable", Name = "EnableProcess")]
         public async Task<IActionResult> EnableProcess([FromBody] ProcessDefinitionKeyRequest request)
         {
             if (request == null || string.IsNullOrWhiteSpace(request.ProcessDefinitionKey))
                 return BadRequest(new ErrorResponse("ProcessDefinitionKey is required"));
 
-            var summary = await _commandService.EnableProcess(request.ProcessDefinitionKey);
+            var summary = await _commandService.EnableProcess(
+                request.ProcessDefinitionKey, _access.ScopeOf(User, FleansPolicies.RequireAdmin));
             return Ok(summary);
         }
     }

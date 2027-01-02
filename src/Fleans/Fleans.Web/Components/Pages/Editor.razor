@@ -1273,10 +1273,10 @@
         {
             isDeploying = true;
 
-            var deployed = await CommandService.DeployWorkflow(pendingWorkflow, pendingBpmnXml);
+            var deployed = await CommandService.DeployWorkflow(pendingWorkflow, pendingBpmnXml, ProcessScope.All);
             deployWarnings = deployed.Warnings ?? [];
             if (deployDisabled)
-                deployed = await CommandService.DisableProcess(deployed.ProcessDefinitionKey) with { Unchanged = deployed.Unchanged };
+                deployed = await CommandService.DisableProcess(deployed.ProcessDefinitionKey, ProcessScope.All) with { Unchanged = deployed.Unchanged };
             deployedResult = deployed;
             deployConflictVersion = null;
             ActiveTab.ProcessKey = deployed.ProcessDefinitionKey;
@@ -1319,7 +1319,7 @@
         {
             isDeploying = true;
             errorMessage = null;
-            var submission = await CommandService.SubmitDeployment(pendingBpmnXml!, requestedBy, deployComment, deployDisabled);
+            var submission = await CommandService.SubmitDeployment(pendingBpmnXml!, requestedBy, deployComment, deployDisabled, ProcessScope.All);
             deployRequest = submission.Request;
             deployWarnings = deployRequest.Warnings;
             deployConflictVersion = null;

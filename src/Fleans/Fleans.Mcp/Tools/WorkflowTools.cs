@@ -28,7 +28,7 @@ public static class WorkflowTools
         try
         {
             var workflow = await bpmnConverter.ConvertFromXmlAsync(bpmnXml);
-            var summary = await commandService.DeployWorkflow(workflow, bpmnXml);
+            var summary = await commandService.DeployWorkflow(workflow, bpmnXml, ProcessScope.All);
             return JsonSerializer.Serialize(summary, JsonOptions);
         }
         catch (McpException)

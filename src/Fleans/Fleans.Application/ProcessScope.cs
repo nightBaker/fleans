@@ -24,4 +24,11 @@ public sealed record ProcessScope(
         IsAll
         || Keys.Contains(processDefinitionKey, StringComparer.Ordinal)
         || Prefixes.Any(prefix => processDefinitionKey.StartsWith(prefix, StringComparison.Ordinal));
+
+    /// <summary>Throws <see cref="ProcessOutsideScopeException"/> for a process outside the scope.</summary>
+    public void Require(string processDefinitionKey)
+    {
+        if (!Contains(processDefinitionKey))
+            throw new ProcessOutsideScopeException(processDefinitionKey);
+    }
 }

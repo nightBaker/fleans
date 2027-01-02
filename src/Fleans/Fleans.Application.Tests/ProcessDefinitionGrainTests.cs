@@ -363,6 +363,7 @@ namespace Fleans.Application.Tests
                         services.AddSingleton<IEventStore, InMemoryEventStore>();
                         services.AddSingleton<IWorkflowStateProjection, InMemoryWorkflowStateProjection>();
                         services.AddApplication();
+                        services.AddSingleton(NSubstitute.Substitute.For<Fleans.Application.Bpmn.IBpmnConverter>());
                         // Deploys compile conditions and scripts (#975).
                         services.AddSingleton<IConditionExpressionEvaluator, DynamicExpressoConditionExpressionEvaluator>();
                         services.AddSingleton<IScriptExpressionExecutor, DynamicExpressoScriptExpressionExecutor>();

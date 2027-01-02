@@ -1,3 +1,4 @@
+using Fleans.Application.Bpmn;
 using Fleans.Application.Deployments;
 using Fleans.Application.Grains;
 using Fleans.Application.QueryModels;
@@ -19,11 +20,13 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     private readonly SignalCorrelationOptions _signals;
     private readonly StartEventLauncher _startEvents;
     private readonly IWorkflowQueryService _queries;
+    private readonly IBpmnConverter _bpmnConverter;
 
     public WorkflowCommandService(IGrainFactory grainFactory, ILogger<WorkflowCommandService> logger,
         IOptions<DeploymentApprovalOptions> deploymentApprovals, IOptions<SignalCorrelationOptions> signals,
-        StartEventLauncher startEvents, IWorkflowQueryService queries)
+        StartEventLauncher startEvents, IWorkflowQueryService queries, IBpmnConverter bpmnConverter)
     {
+        _bpmnConverter = bpmnConverter;
         _queries = queries;
         _grainFactory = grainFactory;
         _logger = logger;
@@ -32,12 +35,13 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         _startEvents = startEvents;
     }
 
-    public async Task<Guid> StartWorkflow(string workflowId, ExpandoObject? initialVariables = null, string? businessId = null)
+    public async Task<Guid> StartWorkflow(string workflowId, ProcessScope scope, ExpandoObject? initialVariables = null, string? businessId = null)
     {
         LogStartingWorkflow(workflowId);
         // Fail fast: a bad id is a 400 before any definition lookup (404/409) or grain activation.
         BusinessIdRules.Validate(businessId);
 
+        scope.Require(workflowId);
         var processGrain = _grainFactory.GetGrain<IProcessDefinitionGrain>(workflowId);
         var definition = await processGrain.GetStartableDefinition()
             ?? throw new ProcessDisabledException(workflowId);
@@ -45,13 +49,14 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         return await StartInstance(definition, initialVariables, businessId);
     }
 
-    public async Task<Guid> StartWorkflowByProcessDefinitionId(string processDefinitionId, string? businessId = null, ExpandoObject? initialVariables = null)
+    public async Task<Guid> StartWorkflowByProcessDefinitionId(string processDefinitionId, ProcessScope scope, string? businessId = null, ExpandoObject? initialVariables = null)
     {
         LogStartingWorkflowByDefinition(processDefinitionId);
         // Fail fast: a bad id is a 400 before any definition lookup (404/409) or grain activation.
         BusinessIdRules.Validate(businessId);
 
         var key = ProcessDefinition.ExtractKeyFromId(processDefinitionId);
+        scope.Require(key);
         var processGrain = _grainFactory.GetGrain<IProcessDefinitionGrain>(key);
         var definition = await processGrain.GetStartableDefinition(processDefinitionId)
             ?? throw new ProcessDisabledException(key);
@@ -79,16 +84,18 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         return instanceId;
     }
 
-    public async Task CompleteActivity(Guid workflowInstanceId, string activityId, ExpandoObject variables)
+    public async Task CompleteActivity(Guid workflowInstanceId, string activityId, ExpandoObject variables, ProcessScope scope)
     {
+        await RequireInstanceInScope(workflowInstanceId, scope);
         LogCompletingActivity(workflowInstanceId, activityId);
 
         await _grainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId)
                      .CompleteActivity(activityId, variables);
     }
 
-    public async Task CompleteActivity(Guid workflowInstanceId, string activityId, Guid activityInstanceId, ExpandoObject variables)
+    public async Task CompleteActivity(Guid workflowInstanceId, string activityId, Guid activityInstanceId, ExpandoObject variables, ProcessScope scope)
     {
+        await RequireInstanceInScope(workflowInstanceId, scope);
         LogCompletingActivityInstance(workflowInstanceId, activityId, activityInstanceId);
 
         await _grainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId)
@@ -96,13 +103,20 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     }
 
     public async Task FailActivity(Guid workflowInstanceId, string activityId, Guid activityInstanceId,
-        string errorCode, string errorMessage, ExpandoObject? variables)
+        string errorCode, string errorMessage, ExpandoObject? variables, ProcessScope scope)
     {
+        await RequireInstanceInScope(workflowInstanceId, scope);
         LogFailingActivityInstance(workflowInstanceId, activityId, activityInstanceId, errorCode);
 
         await _grainFactory.GetGrain<IWorkflowInstanceGrain>(workflowInstanceId)
                      .FailActivity(activityId, activityInstanceId,
                          new CustomTaskFailedActivityException(errorCode, errorMessage), variables);
+    }
+
+    private async Task RequireInstanceInScope(Guid workflowInstanceId, ProcessScope scope)
+    {
+        if (!await _queries.IsInstanceInScope(workflowInstanceId, scope))
+            throw IdOutsideScopeException.ForInstance(workflowInstanceId);
     }
 
     public async Task<ExpandoObject?> GetActiveActivityVariables(
@@ -112,8 +126,9 @@ public partial class WorkflowCommandService : IWorkflowCommandService
                 .GetActiveActivityVariables(activityInstanceId)
             : null;
 
-    public async Task<ProcessDefinitionSummary> DeployWorkflow(WorkflowDefinition workflow, string bpmnXml)
+    public async Task<ProcessDefinitionSummary> DeployWorkflow(WorkflowDefinition workflow, string bpmnXml, ProcessScope scope)
     {
+        scope.Require(workflow.WorkflowId);
         if (_deploymentApprovals.RequiredApprovals > 0)
             throw new DeploymentApprovalRequiredException(_deploymentApprovals.RequiredApprovals);
 
@@ -142,7 +157,7 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     [LoggerMessage(EventId = 7022, Level = LogLevel.Information, Message = "Failing activity {ActivityId} ({ActivityInstanceId}) for workflow instance {WorkflowInstanceId} with error {ErrorCode}")]
     private partial void LogFailingActivityInstance(Guid workflowInstanceId, string activityId, Guid activityInstanceId, string errorCode);
 
-    public async Task<SendMessageResult> SendMessage(string messageName, string? correlationKey, ExpandoObject variables,
+    public async Task<SendMessageResult> SendMessage(string messageName, string? correlationKey, ExpandoObject variables, ProcessScope scope,
         string? businessId = null, string? idempotencyKey = null,
         IReadOnlyDictionary<string, string>? correlationKeys = null)
     {
@@ -157,17 +172,17 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         {
             var deduplicationKey = MessageDeduplicationKey.Build(messageName, idempotencyKey);
             return await _grainFactory.GetGrain<IMessageDeduplicationGrain>(deduplicationKey)
-                .Send(correlationValues, variables, businessId);
+                .Send(correlationValues, variables, businessId, scope);
         }
 
         // Correlation-based delivery first, when the send names something to correlate by. A business
         // id restricts it to an instance with that business id (#1238).
-        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationValues, businessId, variables)
+        if (await MessageDelivery.TryCorrelate(_grainFactory, messageName, correlationValues, businessId, variables, scope)
             is { } receiver)
             return SendMessageResult.CorrelatedTo(receiver.WorkflowInstanceId);
 
         // Fallthrough: message start events, which give the instances they create the businessId (#824).
-        var instanceIds = await _startEvents.StartByMessage(messageName, variables, businessId);
+        var instanceIds = await _startEvents.StartByMessage(messageName, variables, scope, businessId);
 
         if (instanceIds.Count > 0)
             return new SendMessageResult(Delivered: true, WorkflowInstanceIds: instanceIds);
@@ -181,7 +196,7 @@ public partial class WorkflowCommandService : IWorkflowCommandService
     [LoggerMessage(EventId = 7004, Level = LogLevel.Information, Message = "Sending message '{MessageName}' with correlation key '{CorrelationKey}'")]
     private partial void LogSendingMessage(string messageName, string? correlationKey);
 
-    public async Task<SendSignalResult> SendSignal(string signalName)
+    public async Task<SendSignalResult> SendSignal(string signalName, ProcessScope scope)
     {
         LogSendingSignal(signalName);
 
@@ -192,7 +207,7 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         // Fan-out: broadcast to running instances AND create new instances
         // Both always execute independently
         // Fans out to every bucket; the buckets that answered still count when some fail.
-        var broadcast = await _grainFactory.BroadcastSignal(signalName, _signals);
+        var broadcast = await _grainFactory.BroadcastSignal(signalName, _signals, scope);
         deliveredCount = broadcast.DeliveredCount;
         if (broadcast.Failure is not null)
         {
@@ -204,7 +219,7 @@ public partial class WorkflowCommandService : IWorkflowCommandService
 
         try
         {
-            instanceIds = await _startEvents.StartBySignal(signalName);
+            instanceIds = await _startEvents.StartBySignal(signalName, scope);
             if (instanceIds.Count == 0)
                 instanceIds = null;
         }
@@ -262,15 +277,17 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         await grain.CancelUserTask(activityInstanceId, reason);
     }
 
-    public async Task<ProcessDefinitionSummary> DisableProcess(string processDefinitionKey)
+    public async Task<ProcessDefinitionSummary> DisableProcess(string processDefinitionKey, ProcessScope scope)
     {
+        scope.Require(processDefinitionKey);
         LogDisablingProcess(processDefinitionKey);
         var processGrain = _grainFactory.GetGrain<IProcessDefinitionGrain>(processDefinitionKey);
         return await processGrain.Disable();
     }
 
-    public async Task<ProcessDefinitionSummary> EnableProcess(string processDefinitionKey)
+    public async Task<ProcessDefinitionSummary> EnableProcess(string processDefinitionKey, ProcessScope scope)
     {
+        scope.Require(processDefinitionKey);
         LogEnablingProcess(processDefinitionKey);
         var processGrain = _grainFactory.GetGrain<IProcessDefinitionGrain>(processDefinitionKey);
         return await processGrain.Enable();
@@ -296,17 +313,24 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         Message = "Cancelling user task: WorkflowInstanceId={WorkflowInstanceId}, ActivityInstanceId={ActivityInstanceId}")]
     private partial void LogCancellingUserTask(Guid workflowInstanceId, Guid activityInstanceId);
 
-    public async Task<EvaluateConditionsResult> EvaluateConditions(string? workflowId, ExpandoObject variables)
+    public async Task<EvaluateConditionsResult> EvaluateConditions(string? workflowId, ExpandoObject variables, ProcessScope scope)
     {
+        if (!string.IsNullOrWhiteSpace(workflowId))
+            scope.Require(workflowId);
         LogEvaluatingConditions(workflowId);
-        return await _startEvents.StartByConditions(workflowId, variables);
+        return await _startEvents.StartByConditions(workflowId, variables, scope);
     }
 
     [LoggerMessage(EventId = 7013, Level = LogLevel.Information, Message = "Evaluating conditional start events (workflowId={WorkflowId})")]
     private partial void LogEvaluatingConditions(string? workflowId);
 
-    public async Task<DeploymentSubmission> SubmitDeployment(string bpmnXml, string requestedBy, string? comment, bool deployDisabled)
+    public async Task<DeploymentSubmission> SubmitDeployment(string bpmnXml, string requestedBy, string? comment, bool deployDisabled, ProcessScope scope)
     {
+        // Before the lookup of an open request, which would name another team's. The request grain
+        // parses the XML again, so a caller with a global role pays for one parse, as before.
+        if (!scope.IsAll)
+            scope.Require(await ProcessKeyOf(bpmnXml));
+
         // Idempotent (#1230): a sync applying one commit before it is approved finds its own request.
         // Two submits racing past this check can both create one; GitOps runs don't overlap.
         if (!string.IsNullOrWhiteSpace(bpmnXml)
@@ -324,17 +348,38 @@ public partial class WorkflowCommandService : IWorkflowCommandService
         return new DeploymentSubmission(submitted, AlreadyOpen: false);
     }
 
-    public Task<DeploymentRequestState> ApproveDeployment(Guid requestId, string userId, IReadOnlyList<string> userGroups, string? comment) =>
-        _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId).Approve(userId, userGroups.ToList(), comment);
+    private async Task<string> ProcessKeyOf(string bpmnXml)
+    {
+        if (string.IsNullOrWhiteSpace(bpmnXml))
+            throw new ArgumentException("BpmnXml is required.", nameof(bpmnXml));
+        try
+        {
+            return (await _bpmnConverter.ConvertFromXmlAsync(bpmnXml)).WorkflowId;
+        }
+        catch (Exception ex) when (ex is not ArgumentException)
+        {
+            throw new ArgumentException($"Invalid BPMN: {ex.Message}", nameof(bpmnXml), ex);
+        }
+    }
 
-    public Task<DeploymentRequestState> RejectDeployment(Guid requestId, string userId, IReadOnlyList<string> userGroups, string reason) =>
-        _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId).Reject(userId, userGroups.ToList(), reason);
+    public async Task<DeploymentRequestState> ApproveDeployment(Guid requestId, string userId, IReadOnlyList<string> userGroups, string? comment, ProcessScope scope) =>
+        await (await DeploymentInScope(requestId, scope)).Approve(userId, userGroups.ToList(), comment);
 
-    public Task<DeploymentRequestState> WithdrawDeployment(Guid requestId, string userId) =>
-        _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId).Withdraw(userId);
+    public async Task<DeploymentRequestState> RejectDeployment(Guid requestId, string userId, IReadOnlyList<string> userGroups, string reason, ProcessScope scope) =>
+        await (await DeploymentInScope(requestId, scope)).Reject(userId, userGroups.ToList(), reason);
 
-    public Task<DeploymentRequestState> RetryDeployment(Guid requestId) =>
-        _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId).RetryDeployment();
+    public async Task<DeploymentRequestState> WithdrawDeployment(Guid requestId, string userId, ProcessScope scope) =>
+        await (await DeploymentInScope(requestId, scope)).Withdraw(userId);
+
+    public async Task<DeploymentRequestState> RetryDeployment(Guid requestId, ProcessScope scope) =>
+        await (await DeploymentInScope(requestId, scope)).RetryDeployment();
+
+    private async Task<IDeploymentRequestGrain> DeploymentInScope(Guid requestId, ProcessScope scope)
+    {
+        if (!scope.IsAll && await _queries.GetDeploymentRequest(requestId, scope) is null)
+            throw new IdOutsideScopeException(requestId, "Deployment request not found.");
+        return _grainFactory.GetGrain<IDeploymentRequestGrain>(requestId);
+    }
 
     [LoggerMessage(EventId = 7011, Level = LogLevel.Information, Message = "Disabling process {ProcessDefinitionKey}")]
     private partial void LogDisablingProcess(string processDefinitionKey);
